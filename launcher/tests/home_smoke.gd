@@ -145,6 +145,18 @@ func run_checks() -> void:
 	root.add_child(ui)
 	await process_frame
 	assert(ui.get_node("Play").disabled)
+	var menu = ui.get_node("RidgeMenu")
+	assert(menu.visible and menu.get_node("Play").disabled)
+	for key in ["Play", "Instances", "Mods", "Settings", "Accounts", "VR", "Flat"]:
+		assert(menu.get_node(key).icon != null)
+	menu.get_node("Flat").pressed.emit()
+	assert(ui.play_mode == "flat" and ui.get_node("PlayMode").selected == 1)
+	menu.get_node("VR").pressed.emit()
+	assert(ui.play_mode == "vr" and ui.get_node("PlayMode").selected == 0)
+	menu.get_node("Instances").pressed.emit()
+	assert(not menu.visible and ui.library_home.visible)
+	ui.get_node("ReturnToMenu").pressed.emit()
+	assert(menu.visible)
 	assert(ui.get_node("AccountTitle").text == "Not Signed In")
 	assert(ui.get_node_or_null("Avatar") == null)
 	assert(ui.get_node_or_null("NewsCard0") == null)

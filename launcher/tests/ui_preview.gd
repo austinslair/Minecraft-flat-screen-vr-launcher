@@ -33,6 +33,10 @@ func capture() -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(output.path_join("dashboard.png"))
+	ui._return_to_menu()
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(output.path_join("ridge.png"))
 	ui._open_section("Mods")
 	await process_frame
 	await process_frame

@@ -11,7 +11,7 @@ const ACTIVE_AUTH_STATES := ["starting", "waiting_for_user", "exchanging"]
 const HOME_CONTENT_NODES := [
 	"HeroEyebrow", "HeroTitle", "LibraryEyebrow",
 	"InstancePanel", "InstanceEmpty", "InstanceDescription", "ChangeInstance",
-	"HomeHelpTitle", "HomeHelpBody", "HomeTools", "HomeToolsInstances", "HomeToolsMods", "HomeBadge"
+	"HomeHelpTitle", "HomeHelpBody"
 ]
 
 var nav_buttons: Array[Button] = []
@@ -99,6 +99,8 @@ var microphone_status: Label
 var renderer_status: Label
 var microphone_grant_button: Button
 
+var ridge_menu: TextureRect
+
 func _ready() -> void:
 	theme = preload("res://scripts/ui_theme.gd").create()
 	for caption in [$AccountTitle, $AccountSubtitle]:
@@ -123,10 +125,10 @@ func _ready() -> void:
 
 	for item in find_children("*", "Button", true, false):
 		style_button(item)
-	_build_home_tools()
 	_build_library_home()
 	_apply_library_shell()
 
+	_build_ridge_menu()
 	_select_nav($Home)
 	_set_home_content_visible(false)
 	library_home.visible = true
@@ -235,6 +237,36 @@ func _make_label(text: String, font_size := 18, muted := false) -> Label:
 	)
 	return label
 
+func _build_ridge_menu() -> void:
+	$Brand.hide()
+	$BrandCaption.hide()
+	var back := Button.new()
+	back.name = "ReturnToMenu"
+	back.position = Vector2(30, 18)
+	back.size = Vector2(235, 60)
+	back.text = "←  Main menu"
+	add_child(back)
+	style_button(back)
+	back.pressed.connect(_return_to_menu)
+	ridge_menu = preload("res://scripts/ridge_menu.gd").new()
+	ridge_menu.name = "RidgeMenu"
+	add_child(ridge_menu)
+	ridge_menu.connect("navigate", _open_section)
+	ridge_menu.connect("launch", _on_play_pressed)
+	ridge_menu.connect("mode_changed", _set_mode)
+	$Minimize.move_to_front()
+	$Close.move_to_front()
+
+func _return_to_menu() -> void:
+	_open_section("Home")
+	ridge_menu.show()
+	$RidgeMenu/Profile.grab_focus()
+
+func _set_mode(index: int) -> void:
+	$PlayMode.select(index)
+	play_mode = "flat" if index == 1 else "vr"
+	_update_play()
+
 func _build_play_mode() -> void:
 	var mode := OptionButton.new()
 	mode.name = "PlayMode"
@@ -243,10 +275,7 @@ func _build_play_mode() -> void:
 	mode.add_item("Virtual reality")
 	mode.add_item("Flatscreen")
 	mode.tooltip_text = "Choose VR or flatscreen for the selected instance."
-	mode.item_selected.connect(func(index: int):
-		play_mode = "flat" if index == 1 else "vr"
-		_update_play()
-	)
+	mode.item_selected.connect(_set_mode)
 	add_child(mode)
 
 func _build_workspace() -> void:
@@ -302,33 +331,6 @@ func _build_inline_account_status() -> void:
 	account_code.add_theme_color_override("font_color", Color(0.95, 0.97, 0.94, 1))
 	add_child(account_code)
 
-func _build_home_tools() -> void:
-	var panel := Panel.new()
-	panel.name = "HomeTools"
-	panel.position = Vector2(974, 366)
-	panel.size = Vector2(514, 447)
-	panel.add_theme_stylebox_override("panel", style_box(Color("ffffff"), Color("d1dacb"), 16))
-	add_child(panel)
-	move_child(panel, $HomeHelpTitle.get_index())
-	var badge := _make_label("FABRIC  /  VIVECRAFT", 13)
-	badge.name = "HomeBadge"
-	badge.position = Vector2(80, 399)
-	badge.size = Vector2(420, 28)
-	badge.add_theme_color_override("font_color", Color("b8d7ab"))
-	badge.add_theme_font_override("font", preload("res://assets/fonts/DejaVuSans-Bold.ttf"))
-	add_child(badge)
-	var browse := _make_button("Browse instances     →", _open_section.bind("Instances"))
-	browse.name = "HomeToolsInstances"
-	browse.position = Vector2(1006, 604)
-	browse.size = Vector2(450, 60)
-	browse.custom_minimum_size = Vector2.ZERO
-	add_child(browse)
-	var mods := _make_button("Discover Fabric mods     →", _open_section.bind("Mods"))
-	mods.name = "HomeToolsMods"
-	mods.position = Vector2(1006, 680)
-	mods.size = Vector2(450, 60)
-	mods.custom_minimum_size = Vector2.ZERO
-	add_child(mods)
 
 func _apply_library_shell() -> void:
 	$Canvas.color = Color("ffffff")
@@ -612,6 +614,7 @@ func _navigate(button: Button) -> void:
 	_open_section(str(button.name))
 
 func _open_section(section: String) -> void:
+	ridge_menu.hide()
 	if is_instance_valid(modrinth_timer) and section != "Mods":
 		modrinth_timer.stop()
 		modrinth_icon_queue.clear()
@@ -774,6 +777,11 @@ func _update_play() -> void:
 	$QuickEmpty.text = "No version selected" if selected.is_empty() else "Minecraft %s · %s" % [str(selected.get("version", "")), "Flatscreen" if play_mode == "flat" else "VR"]
 	if is_instance_valid(library_launch_button):
 		library_launch_button.disabled = $Play.disabled
+	if is_instance_valid(ridge_menu):
+		var detail := "Choose or add an instance"
+		if not selected.is_empty():
+			detail = "%s  ·  %s" % [_loader_label(selected), str(selected.get("version", ""))]
+		ridge_menu.call("sync", selected_name, detail, $PlaybarCaption.text, $Play, play_mode)
 
 func _page_card(parent: Control, heading: String, description := "") -> VBoxContainer:
 	var panel := PanelContainer.new()
