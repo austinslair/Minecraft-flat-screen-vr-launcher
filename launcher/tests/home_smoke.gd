@@ -288,7 +288,8 @@ func run_checks() -> void:
 	await process_frame
 	assert(ui.modrinth_sort.size.y < 65)
 	assert(ui.modrinth_category.size.y < 65)
-	assert(not ui.get_node("HomeTools").visible)
+	assert(not ui.has_node("HomeTools"))
+	assert(not menu.visible and ui.workspace.visible)
 	assert(ui.mods_list.get_item_count() == 2)
 	assert(ui.mods_list.get_item_icon(0) != null)
 	ui.mods_list.select(1)
