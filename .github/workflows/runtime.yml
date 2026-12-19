@@ -59,8 +59,7 @@ jobs:
             -o build/runtime/lib/$ABI/libvoxyhost.so
       - name: Package and verify standalone Android diagnostic
         run: bash renderer/runtime/package.sh build/runtime
-      - name: Build standalone Quest multiview explorer
-        if: matrix.abi == 'arm64-v8a'
+      - name: Build Quest multiview explorer or emulator setup harness
         run: bash renderer/explorer/build.sh build/runtime
       - uses: actions/upload-artifact@v4
         if: matrix.abi == 'arm64-v8a'
@@ -70,14 +69,12 @@ jobs:
           if-no-files-found: error
       - name: Run Android app in emulator
         if: matrix.abi == 'x86_64'
-        run: bash renderer/runtime/emulator.sh
+        run: bash renderer/runtime/emulator.sh explorer
       - uses: actions/upload-artifact@v4
         if: always() && matrix.abi == 'x86_64'
         with:
-          name: Android-terrain-preview
-          path: |
-            terrain.png
-            rotated.png
+          name: Android-Explorer-setup
+          path: setup.png
       - uses: actions/upload-artifact@v4
         if: matrix.abi == 'arm64-v8a' 
         with:

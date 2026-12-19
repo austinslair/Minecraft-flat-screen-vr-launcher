@@ -72,6 +72,7 @@ int main(int argc,char** argv){
     eglDestroyContext(display,ctx);
     eglDestroySurface(display,surface);
     eglTerminate(display);
+    motion.position.y=400; // A movement test above any generated cliff.
     motion.move={0,1};
     for(int i=1;i<=120;i++) motion.update(land,eyes,1+i*8333333LL,local);
     assert(std::abs(motion.position.z-21.5f)<.001f);

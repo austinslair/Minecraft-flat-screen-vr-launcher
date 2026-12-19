@@ -19,8 +19,13 @@ for i in {1..90}; do
   sleep 2
 done
 adb shell input keyevent 82
+if [[ "${1:-}" == explorer ]]; then
+  adb install build/runtime/VoxyQuest-Overworld-VR.apk
+  adb shell am start -W -n dev.voxyquest.explorer/dev.voxyquest.runtime.ExplorerActivity
+else
 adb install build/runtime/VoxyQuest-Runtime-Check.apk
 adb shell am start -W -n dev.voxyquest.runtime/.RuntimeActivity
+fi
 snapshot() {
   adb shell uiautomator dump /sdcard/screen.xml >/dev/null
   adb exec-out cat /sdcard/screen.xml > screen.xml
@@ -39,6 +44,15 @@ adb shell input tap "$x" "$y"
 for i in {1..64}; do
   sleep 2
   snapshot
+  if [[ "${1:-}" == explorer ]] && grep -qi 'enter vr' screen.xml; then
+    adb exec-out screencap -p > setup.png
+    adb shell am force-stop dev.voxyquest.explorer
+    adb shell am start -W -n dev.voxyquest.explorer/dev.voxyquest.runtime.ExplorerActivity
+    snapshot
+    grep -qi 'enter vr' screen.xml
+    echo "Explorer setup and cached restart passed"
+    exit 0
+  fi
   if grep -q 'Overworld.*Seed 12345' screen.xml; then
     sleep 2
     adb exec-out screencap -p > terrain.png

@@ -25,6 +25,7 @@ struct Motion {
             latched=true;
         }
         float s=std::sin(yaw),c=std::cos(yaw);
+        auto old=position;
         float dx=head.x-previous.x,dz=head.z-previous.z;
         if(dx*dx+dz*dz<.25f && std::abs(head.y-previous.y)<.5f){
             position.x+=c*dx+s*dz;position.z+=c*dz-s*dx;
@@ -50,6 +51,9 @@ struct Motion {
         position.x=std::clamp(position.x,1.f,47.f);
         position.z=std::clamp(position.z,1.f,47.f);
         if(std::abs(look.y)>.25f && std::abs(look.x)<.5f) position.y+=look.y*dt*3;
+        // A tall cliff should stop the stick, never lift the camera to the summit.
+        if(land.floorAt(position.x,old.z)+.8f>position.y) position.x=old.x;
+        if(land.floorAt(position.x,position.z)+.8f>position.y) position.z=old.z;
         position.y=std::clamp(position.y,land.floorAt(position.x,position.z)+.8f,420.f);
     }
 };

@@ -2,7 +2,8 @@
 set -euo pipefail
 src="$(cd "$(dirname "$0")" && pwd)"
 cd "$1"
-lib=lib/arm64-v8a
+lib=lib/${ABI:-arm64-v8a}
+if [[ "$lib" == lib/arm64-v8a ]]; then
 curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/khronos/openxr/openxr_loader_for_android/1.1.43/openxr_loader_for_android-1.1.43.aar -o xr.aar
 unzip -qo xr.aar 'prefab/modules/headers/include/*' 'prefab/modules/openxr_loader/libs/android.arm64-v8a/*'
 cp prefab/modules/openxr_loader/libs/android.arm64-v8a/libopenxr_loader.so "$lib/"
@@ -11,6 +12,7 @@ cp prefab/modules/openxr_loader/libs/android.arm64-v8a/libopenxr_loader.so "$lib
     -Iprefab/modules/headers/include "$src/explorer.cpp" "$src/../stereo.cpp" \
     -L"$lib" -lopenxr_loader -lGLESv3 -lEGL -landroid -llog -Wl,--no-undefined,-z,max-page-size=16384 \
     -o "$lib/libexplorer.so"
+fi
 tools="$ANDROID_HOME/build-tools/35.0.0"
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
 "$tools/aapt2" link -I "$platform" --manifest "$src/AndroidManifest.xml" -A assets -o vr-raw.apk
@@ -25,5 +27,8 @@ apk=VoxyQuest-Overworld-VR.apk
 "$tools/apksigner" verify --verbose "$apk"
 unzip -tq "$apk"
 unzip -Z1 "$apk" > vrfiles.txt
-for entry in classes.dex assets/runtime.zip assets/bootstrap.jar "$lib"/lib{explorer,openxr_loader,voxyhost}.so; do grep -Fx "$entry" vrfiles.txt; done
+for entry in classes.dex assets/runtime.zip assets/bootstrap.jar "$lib/libvoxyhost.so"; do grep -Fx "$entry" vrfiles.txt; done
+if [[ "$lib" == lib/arm64-v8a ]]; then
+  for entry in "$lib"/lib{explorer,openxr_loader}.so; do grep -Fx "$entry" vrfiles.txt; done
+fi
 if grep -E 'client.jar|libstereo_test|MobileGlues' vrfiles.txt; then exit 1; fi
