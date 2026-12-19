@@ -19,6 +19,9 @@ var runtime: RefCounted = VoxyQuestRuntimeBridge.new()
 const SELECTION_FILE := "user://instance_selection.cfg"
 var selection_loaded := false
 var saved_selection := ""
+var mode_instance := ""
+var mode_preferences := ConfigFile.new()
+const MODES_FILE := "user://play_modes.cfg"
 var selected_name := ""
 var play_mode := "vr"
 const RENDERERS := [["mobileglues", "MobileGlues (faster with mods)"], ["ltw", "LightThinWrapper (original)"]]
@@ -84,9 +87,8 @@ var modrinth_hits: Array = []
 var modrinth_timer: Timer
 var last_modrinth_results := ""
 var last_modrinth_install_state := ""
-var modrinth_icon_queue: Array = []
-var modrinth_icon_active := 0
-var modrinth_icon_cache: Dictionary = {}
+var icons := preload("res://scripts/mod_icons.gd").new()
+var inventory := preload("res://scripts/mod_inventory.gd").new()
 
 var account_page_title: Label
 var account_page_status: Label
@@ -128,11 +130,13 @@ func _ready() -> void:
 		nav_buttons.append(button)
 		button.pressed.connect(_navigate.bind(button))
 
+	mode_preferences.load(MODES_FILE)
 	_build_play_mode()
 	_build_workspace()
 	_build_inline_account_status()
 	_build_remove_confirmation()
 	_build_install_timer()
+	add_child(icons)
 	modrinth_timer = Timer.new()
 	modrinth_timer.wait_time = 0.5
 	modrinth_timer.timeout.connect(_poll_modrinth)
@@ -294,6 +298,9 @@ func _return_to_menu() -> void:
 func _set_mode(index: int) -> void:
 	$PlayMode.select(index)
 	play_mode = "flat" if index == 1 else "vr"
+	if not selected_name.is_empty():
+		mode_preferences.set_value("modes", selected_name.uri_encode(), play_mode)
+		mode_preferences.save(MODES_FILE)
 	_update_play()
 
 func _build_play_mode() -> void:
@@ -658,7 +665,7 @@ func _open_section(section: String) -> void:
 	ridge_menu.hide()
 	if is_instance_valid(modrinth_timer) and section != "Mods":
 		modrinth_timer.stop()
-		modrinth_icon_queue.clear()
+		icons.queue.clear()
 	var nav_button := get_node_or_null(section)
 	if nav_button is Button and nav_button in nav_buttons:
 		_select_nav(nav_button)
@@ -801,6 +808,12 @@ func _refresh_instances() -> void:
 			selected_name = ""
 		if not selected_name.is_empty() and selected_name != saved_selection:
 			_remember_selection()
+		if mode_instance != selected_name:
+			mode_instance = selected_name
+			if not selected_name.is_empty():
+				var preferred := str(mode_preferences.get_value("modes", selected_name.uri_encode(), "vr"))
+				play_mode = "flat" if preferred == "flat" else "vr"
+				$PlayMode.select(1 if play_mode == "flat" else 0)
 
 	if not bool(snapshot.get("available", false)):
 		$InstanceEmpty.text = "No instances available"
@@ -1198,8 +1211,8 @@ func _poll_install() -> void:
 
 func _render_mods_page() -> void:
 	_clear_workspace()
-	modrinth_icon_queue.clear()
-	workspace_title.text = "Mod workshop"
+	icons.queue.clear()
+	workspace_title.text = "Mods"
 	workspace_subtitle.text = "Find compatible mods and manage what is installed in your world."
 	if selected_name.is_empty():
 		var empty := _page_card(workspace_body, "Start with an instance", "Mods belong to a Minecraft instance. Pick one to browse compatible releases and manage its JAR files.")
@@ -1210,160 +1223,11 @@ func _render_mods_page() -> void:
 		return
 
 	var selected := _selected_instance()
-	var loader := _loader_label(selected)
-	var context := PanelContainer.new()
-	context.add_theme_stylebox_override("panel", preload("res://scripts/ui_theme.gd").surface(Color("133939"), Color("133939")))
-	workspace_body.add_child(context)
-	var context_row := HBoxContainer.new()
-	context_row.add_theme_constant_override("separation", 20)
-	context.add_child(context_row)
-	var context_text := VBoxContainer.new()
-	context_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	context_text.add_theme_constant_override("separation", 3)
-	context_row.add_child(context_text)
-	var eyebrow := _make_label("ACTIVE INSTANCE  /  %s" % loader.to_upper(), 12)
-	eyebrow.add_theme_color_override("font_color", Color("f3d6a6"))
-	context_text.add_child(eyebrow)
-	var identity := _make_label("%s   ·   Minecraft %s" % [selected_name, str(selected.get("version", ""))], 21)
-	identity.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
-	identity.add_theme_color_override("font_color", Color.WHITE)
-	context_text.add_child(identity)
-	var change := _make_button("Change instance", _open_section.bind("Instances"))
-	change.custom_minimum_size = Vector2(170, 42)
-	change.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	context_row.add_child(change)
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 16)
-	workspace_body.add_child(columns)
-	var browser := _page_card(columns, "Discover", "Compatible %s mods from Modrinth" % loader)
-	browser.custom_minimum_size.x = 805
+	workspace_subtitle.text = "%s   ·   %s %s" % [selected_name, _loader_label(selected), str(selected.get("version", ""))]
 	last_modrinth_results = ""
-	var search_row := HBoxContainer.new()
-	search_row.add_theme_constant_override("separation", 10)
-	browser.add_child(search_row)
-	modrinth_search = LineEdit.new()
-	modrinth_search.placeholder_text = "Search by name or keyword"
-	modrinth_search.custom_minimum_size.y = 44
-	modrinth_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	modrinth_search.text_submitted.connect(func(_text: String): _search_modrinth())
-	search_row.add_child(modrinth_search)
-	modrinth_search_button = _make_button("Find mods  →", _search_modrinth, true)
-	modrinth_search_button.custom_minimum_size = Vector2(150, 44)
-	search_row.add_child(modrinth_search_button)
-	var filters := HBoxContainer.new()
-	filters.add_theme_constant_override("separation", 10)
-	filters.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	browser.add_child(filters)
-	modrinth_sort = OptionButton.new()
-	for label in ["Relevance", "Most downloaded", "Most followed", "Newest", "Recently updated"]:
-		modrinth_sort.add_item(label)
-	modrinth_sort.custom_minimum_size = Vector2(220, 42)
-	modrinth_sort.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	modrinth_sort.item_selected.connect(func(_index: int): _search_modrinth())
-	filters.add_child(modrinth_sort)
-	modrinth_category = OptionButton.new()
-	for label in ["All categories", "Optimization", "Utility", "Adventure", "Library", "Decoration"]:
-		modrinth_category.add_item(label)
-	modrinth_category.custom_minimum_size = Vector2(220, 42)
-	modrinth_category.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	modrinth_category.item_selected.connect(func(_index: int): _search_modrinth())
-	filters.add_child(modrinth_category)
-	var compatibility := _make_label("MATCHES YOUR VERSION", 12, true)
-	compatibility.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	compatibility.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	compatibility.custom_minimum_size.y = 42
-	compatibility.autowrap_mode = TextServer.AUTOWRAP_OFF
-	compatibility.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	filters.add_child(compatibility)
-	var results_scroll := ScrollContainer.new()
-	results_scroll.custom_minimum_size.y = 112
-	results_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	results_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	browser.add_child(results_scroll)
-	modrinth_results = VBoxContainer.new()
-	modrinth_results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	modrinth_results.add_theme_constant_override("separation", 8)
-	results_scroll.add_child(modrinth_results)
-	_show_modrinth_empty("Find something new", "Search the catalog to see mods that match this loader and Minecraft version.")
-	modrinth_status = _make_label("Choose a result to see details.", 14, true)
-	modrinth_status.custom_minimum_size.y = 22
-	modrinth_status.autowrap_mode = TextServer.AUTOWRAP_OFF
-	modrinth_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	browser.add_child(modrinth_status)
-	modrinth_details = _make_label("Select a result for its description and categories.", 13, true)
-	modrinth_details.custom_minimum_size.y = 32
-	modrinth_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	browser.add_child(modrinth_details)
-	var discover_actions := HBoxContainer.new()
-	discover_actions.add_theme_constant_override("separation", 10)
-	browser.add_child(discover_actions)
-	modrinth_install_button = _make_button("Install mod  ↓", _install_modrinth, true)
-	modrinth_install_button.custom_minimum_size = Vector2(185, 44)
-	modrinth_install_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	modrinth_install_button.disabled = true
-	discover_actions.add_child(modrinth_install_button)
-	modrinth_project_button = _make_button("Project page  ↗", _open_modrinth_project)
-	modrinth_project_button.custom_minimum_size = Vector2(170, 44)
-	modrinth_project_button.disabled = true
-	discover_actions.add_child(modrinth_project_button)
-	var collection := _page_card(columns, "Installed", "Mods in this instance")
-	collection.custom_minimum_size.x = 535
-	var collection_actions := HBoxContainer.new()
-	collection_actions.add_theme_constant_override("separation", 8)
-	collection.add_child(collection_actions)
-	var import_button := _make_button("+  Import JAR", _add_mod, true)
-	import_button.custom_minimum_size = Vector2(165, 42)
-	collection_actions.add_child(import_button)
-	var refresh_button := _make_button("Refresh", _refresh_mods_page)
-	refresh_button.custom_minimum_size = Vector2(120, 42)
-	collection_actions.add_child(refresh_button)
-	installed_mod_search = LineEdit.new()
-	installed_mod_search.placeholder_text = "Filter your installed mods"
-	installed_mod_search.custom_minimum_size.y = 42
-	installed_mod_search.text_changed.connect(func(_text: String): _refresh_mods_page())
-	collection.add_child(installed_mod_search)
-	var installed_filters := HBoxContainer.new()
-	installed_filters.add_theme_constant_override("separation", 8)
-	collection.add_child(installed_filters)
-	installed_mod_sort = OptionButton.new()
-	installed_mod_sort.add_item("Name A–Z")
-	installed_mod_sort.add_item("Name Z–A")
-	installed_mod_sort.custom_minimum_size.y = 42
-	installed_mod_sort.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	installed_mod_sort.item_selected.connect(func(_index: int): _refresh_mods_page())
-	installed_filters.add_child(installed_mod_sort)
-	installed_mod_filter = OptionButton.new()
-	for label in ["All mods", "Enabled", "Disabled"]:
-		installed_mod_filter.add_item(label)
-	installed_mod_filter.custom_minimum_size.y = 42
-	installed_mod_filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	installed_mod_filter.item_selected.connect(func(_index: int): _refresh_mods_page())
-	installed_filters.add_child(installed_mod_filter)
-	mods_list = ItemList.new()
-	mods_list.custom_minimum_size = Vector2(0, 100)
-	mods_list.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	mods_list.add_theme_font_size_override("font_size", 15)
-	mods_list.add_theme_stylebox_override("panel", style_box(Color("123538"), Color("486564")))
-	mods_list.item_selected.connect(_on_installed_mod_selected)
-	collection.add_child(mods_list)
-	installed_mod_details = _make_label("Select a mod to inspect its file and version.", 13, true)
-	installed_mod_details.custom_minimum_size.y = 22
-	installed_mod_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	collection.add_child(installed_mod_details)
-	mods_status = _make_label("", 13, true)
-	collection.add_child(mods_status)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 8)
-	collection.add_child(actions)
-	mod_toggle_button = _make_button("Disable", _toggle_selected_mod)
-	mod_toggle_button.custom_minimum_size = Vector2(160, 44)
-	mod_toggle_button.disabled = true
-	actions.add_child(mod_toggle_button)
-	mod_remove_button = _make_button("Remove", _request_remove_mod, false, true)
-	mod_remove_button.custom_minimum_size = Vector2(145, 44)
-	mod_remove_button.disabled = true
-	actions.add_child(mod_remove_button)
-	collection.add_child(_make_label("Required mods stay protected · removed mods are backed up.", 12, true))
+	modrinth_hits = []
+	modrinth_selected = -1
+	preload("res://scripts/mods_view.gd").build(self)
 	if not is_instance_valid(mod_remove_confirm):
 		mod_remove_confirm = ConfirmationDialog.new()
 		mod_remove_confirm.title = "Remove mod"
@@ -1381,7 +1245,7 @@ func _search_modrinth() -> void:
 	modrinth_selected = -1
 	if is_instance_valid(modrinth_details):
 		modrinth_details.text = "Select a result for its description and categories."
-	modrinth_icon_queue.clear()
+	icons.queue.clear()
 	for child in modrinth_results.get_children():
 		modrinth_results.remove_child(child)
 		child.queue_free()
@@ -1435,12 +1299,12 @@ func _poll_modrinth() -> void:
 		return
 	var search_state := str(snapshot.get("search_state", "unavailable"))
 	var results: Array = snapshot.get("results", [])
-	var signature := JSON.stringify(results)
+	var signature := JSON.stringify(results) if search_state == "ready" else ""
 	if search_state == "ready" and signature != last_modrinth_results:
 		last_modrinth_results = signature
 		modrinth_hits = results
 		modrinth_selected = -1
-		modrinth_icon_queue.clear()
+		icons.queue.clear()
 		for child in modrinth_results.get_children():
 			modrinth_results.remove_child(child)
 			child.queue_free()
@@ -1449,7 +1313,8 @@ func _poll_modrinth() -> void:
 		for index in results.size():
 			var hit: Dictionary = results[index]
 			var card := Button.new()
-			card.custom_minimum_size.y = 86
+			card.custom_minimum_size.y = 78
+			card.clip_text = true
 			card.toggle_mode = true
 			card.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			card.text = "%s\n%s  ·  %s downloads  ·  %s followers" % [
@@ -1469,7 +1334,7 @@ func _poll_modrinth() -> void:
 			card.icon = preload("res://assets/textures/mod_fallback.svg")
 			card.pressed.connect(_select_modrinth_result.bind(index))
 			modrinth_results.add_child(card)
-			_load_modrinth_icon(str(hit.get("icon_url", "")), card)
+			icons.fetch(str(hit.get("icon_url", "")), card)
 		modrinth_status.text = "%d compatible mod(s) found." % results.size() if not results.is_empty() else "No matching %s mods for this version." % _loader_label(_selected_instance())
 		modrinth_details.text = "Select a result for its description and categories."
 	elif search_state == "searching":
@@ -1503,7 +1368,7 @@ func _select_modrinth_result(index: int) -> void:
 	for i in modrinth_results.get_child_count():
 		var card := modrinth_results.get_child(i) as Button
 		card.button_pressed = i == index
-	modrinth_status.text = str(modrinth_hits[index].get("description", ""))
+	modrinth_status.text = str(modrinth_hits[index].get("title", "Project"))
 	var hit: Dictionary = modrinth_hits[index]
 	var categories: Array = hit.get("categories", [])
 	var labels: Array[String] = []
@@ -1539,50 +1404,6 @@ func _show_modrinth_empty(title: String, detail: String) -> void:
 	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(description)
 
-func _load_modrinth_icon(url: String, card: Button) -> void:
-	if not url.begins_with("https://cdn.modrinth.com/"):
-		return
-	if modrinth_icon_cache.has(url):
-		card.icon = modrinth_icon_cache[url]
-		return
-	modrinth_icon_queue.append({"url": url, "card": card})
-	_start_modrinth_icons()
-
-func _start_modrinth_icons() -> void:
-	# Decode at most two icons at once so result rendering remains responsive.
-	while modrinth_icon_active < 2 and not modrinth_icon_queue.is_empty():
-		var entry: Dictionary = modrinth_icon_queue.pop_front()
-		var card := entry["card"] as Button
-		if not is_instance_valid(card) or not card.is_inside_tree():
-			continue
-		_request_modrinth_icon(str(entry["url"]), card)
-
-func _request_modrinth_icon(url: String, card: Button) -> void:
-	var request := HTTPRequest.new()
-	add_child(request)
-	modrinth_icon_active += 1
-	request.request_completed.connect(func(result: int, response: int, _headers: PackedStringArray, body: PackedByteArray):
-		if is_instance_valid(card) and card.is_inside_tree() and result == HTTPRequest.RESULT_SUCCESS and response == 200 and body.size() < 524288:
-			var picture := Image.new()
-			var format_error := picture.load_png_from_buffer(body)
-			if format_error != OK:
-				format_error = picture.load_webp_from_buffer(body)
-			if format_error == OK:
-				picture.resize(48, 48)
-				var icon := ImageTexture.create_from_image(picture)
-				if modrinth_icon_cache.size() >= 128:
-					modrinth_icon_cache.erase(modrinth_icon_cache.keys()[0])
-				modrinth_icon_cache[url] = icon
-				card.icon = icon
-		request.queue_free()
-		modrinth_icon_active -= 1
-		_start_modrinth_icons()
-	)
-	if request.request(url) != OK:
-		request.queue_free()
-		modrinth_icon_active -= 1
-		_start_modrinth_icons()
-
 func _add_mod() -> void:
 	if selected_name.is_empty() or install_busy:
 		return
@@ -1594,57 +1415,41 @@ func _add_mod() -> void:
 func _refresh_mods_page() -> void:
 	if not is_instance_valid(mods_list):
 		return
+	inventory.read(runtime.get_instance_mods(selected_name))
+	_filter_mods()
+
+func _filter_mods() -> void:
 	mods_list.clear()
-	displayed_mods.clear()
-	if is_instance_valid(installed_mod_details):
-		installed_mod_details.text = "Select a mod to inspect its file and version."
-	if is_instance_valid(mod_toggle_button):
-		mod_toggle_button.disabled = true
-	if is_instance_valid(mod_remove_button):
-		mod_remove_button.disabled = true
-	var snapshot: Dictionary = runtime.get_instance_mods(selected_name)
-	var error := str(snapshot.get("error", ""))
-	var mods: Array = snapshot.get("mods", [])
-	if not error.is_empty():
-		mods_status.text = error
-		return
-	var profiles: Array = snapshot.get("profiles", [])
-	var entries: Array = []
-	for index in mods.size():
-		var mod_name := str(mods[index])
-		var profile: Dictionary = profiles[index] if index < profiles.size() and profiles[index] is Dictionary else {}
-		var title := str(profile.get("title", mod_name))
-		var version := str(profile.get("version", ""))
-		var description := str(profile.get("description", ""))
-		var enabled := bool(profile.get("enabled", true))
-		if is_instance_valid(installed_mod_filter) and installed_mod_filter.selected == 1 and not enabled:
-			continue
-		if is_instance_valid(installed_mod_filter) and installed_mod_filter.selected == 2 and enabled:
-			continue
-		if is_instance_valid(installed_mod_search) and not installed_mod_search.text.is_empty() and \
-			installed_mod_search.text.to_lower() not in (title + " " + mod_name + " " + description).to_lower():
-			continue
-		entries.append({"title": title, "filename": mod_name, "version": version, "description": description, "enabled": enabled})
-	entries.sort_custom(func(a: Dictionary, b: Dictionary):
-		return str(a.title).nocasecmp_to(str(b.title)) < 0
-	)
-	if is_instance_valid(installed_mod_sort) and installed_mod_sort.selected == 1:
-		entries.reverse()
-	for entry in entries:
-		displayed_mods.append(entry)
-		mods_list.add_item("%s%s  %s\n%s" % ["" if entry.enabled else "[Disabled] ", entry.title, entry.version, str(entry.description).left(85)], preload("res://assets/textures/mod_fallback.svg"))
+	mod_toggle_button.disabled = true
+	mod_remove_button.disabled = true
+	installed_mod_details.text = "Select a mod to inspect its version, description and file."
+	displayed_mods = inventory.matching(installed_mod_search.text, installed_mod_filter.selected, installed_mod_sort.selected == 1)
+	for entry in displayed_mods:
+		var state := "Protected" if entry.required else ("Enabled" if entry.enabled else "Disabled")
+		var hint := "   ·   Same title" if entry.duplicate else ""
+		mods_list.add_item("%s   %s    ·    %s%s" % [entry.title, entry.version, state, hint], preload("res://assets/textures/mod_fallback.svg"))
 		mods_list.set_item_tooltip(mods_list.item_count - 1, "%s\n%s" % [entry.description, entry.filename])
-	var enabled_count := 0
-	for profile in profiles:
-		if profile is Dictionary and bool(profile.get("enabled", true)):
-			enabled_count += 1
-	mods_status.text = "%d shown · %d enabled · %d disabled" % [entries.size(), enabled_count, mods.size() - enabled_count] if not mods.is_empty() else "No mod JARs found in this instance."
+	mods_status.text = "%d shown   ·   %d enabled   ·   %d disabled" % [displayed_mods.size(), inventory.enabled_count, inventory.rows.size() - inventory.enabled_count]
+	if not inventory.error.is_empty():
+		mods_status.text = inventory.error
+	elif inventory.rows.is_empty():
+		mods_status.text = "No mods installed. Open Discover or import a file."
+	elif displayed_mods.is_empty():
+		mods_status.text = "No matches. Try clearing your search or filter."
+
+func _copy_mod_list() -> void:
+	if inventory.rows.is_empty():
+		mods_status.text = "No mods to copy."
+		return
+	var report := workspace_subtitle.text + "\n" + inventory.manifest()
+	DisplayServer.clipboard_set(report)
+	mods_status.text = "Copied %d mods with versions and file names." % inventory.rows.size()
 
 func _on_installed_mod_selected(index: int) -> void:
 	if not is_instance_valid(mod_toggle_button) or index < 0 or index >= displayed_mods.size():
 		return
 	var entry: Dictionary = displayed_mods[index]
-	var protected := str(entry.filename).to_lower() in ["vivecraft.jar", "vivecraft.jar.disabled"]
+	var protected := bool(entry.required)
 	mod_toggle_button.disabled = protected or install_busy
 	mod_remove_button.disabled = protected or install_busy
 	mod_toggle_button.text = "Disable" if bool(entry.enabled) else "Enable"
@@ -1659,6 +1464,8 @@ func _toggle_selected_mod() -> void:
 	if selected_items.is_empty() or selected_items[0] >= displayed_mods.size():
 		return
 	var entry: Dictionary = displayed_mods[selected_items[0]]
+	if entry.required or install_busy:
+		return
 	var result: String = runtime.set_mod_enabled(selected_name, str(entry.filename), not bool(entry.enabled))
 	_refresh_mods_page()
 	mods_status.text = result
@@ -1666,6 +1473,8 @@ func _toggle_selected_mod() -> void:
 func _request_remove_mod() -> void:
 	var selected_items := mods_list.get_selected_items()
 	if selected_items.is_empty() or selected_items[0] >= displayed_mods.size():
+		return
+	if install_busy or displayed_mods[selected_items[0]].required:
 		return
 	pending_mod_remove = str(displayed_mods[selected_items[0]].filename)
 	mod_remove_confirm.dialog_text = "Remove %s from %s? A backup will be kept in this instance." % [pending_mod_remove, selected_name]

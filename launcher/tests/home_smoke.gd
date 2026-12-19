@@ -17,6 +17,7 @@ class FakeRuntime extends RefCounted:
 	var last_sort := ""
 	var last_category := ""
 	var modrinth_installed := ""
+	var mod_reads := 0
 	var mod_changed := ""
 	var mod_removed := ""
 	var log_exported := false
@@ -67,6 +68,7 @@ class FakeRuntime extends RefCounted:
 				return true
 		return false
 	func get_instance_mods(_name: String) -> Dictionary:
+		mod_reads += 1
 		return {"available": true, "mods": ["Vivecraft.jar", "example.jar"], "profiles": [
 			{"enabled": true, "title": "Vivecraft"}, {"enabled": true, "title": "Example"}], "error": ""}
 	func set_mod_enabled(_name: String, filename: String, enabled: bool) -> String:
@@ -124,6 +126,14 @@ func _initialize() -> void:
 	call_deferred("run_checks")
 
 func run_checks() -> void:
+	var catalog := preload("res://scripts/mod_inventory.gd").new()
+	catalog.read({"mods": ["a.jar", "b.jar.disabled", "c.jar"], "profiles": [
+		{"title": "Tool", "version": "1.8"}, {"title": "Tool"}]})
+	assert(catalog.enabled_count == 2)
+	assert(catalog.matching("", 3, false).size() == 2)
+	assert(catalog.matching("1.8", 1, false).size() == 1)
+	assert(catalog.matching("b.jar", 2, false).size() == 1)
+	assert(catalog.manifest().contains("disabled | b.jar.disabled"))
 	create_timer(10).timeout.connect(func(): quit(1))
 	var bridge := VoxyQuestRuntimeBridge.new()
 	bridge._plugin = null
@@ -293,11 +303,20 @@ func run_checks() -> void:
 	assert(ui.modrinth_category.size.y < 65)
 	assert(not ui.has_node("HomeTools"))
 	assert(not menu.visible and ui.workspace.visible)
+	var reads := fake.mod_reads
+	ui.installed_mod_search.text = "example"
+	ui._filter_mods()
+	assert(ui.mods_list.item_count == 1 and fake.mod_reads == reads)
+	ui.installed_mod_search.text = ""
+	ui._filter_mods()
 	assert(ui.mods_list.get_item_count() == 2)
 	assert(ui.mods_list.get_item_icon(0) != null)
 	ui.mods_list.select(1)
 	ui._on_installed_mod_selected(1)
 	assert(ui.mod_toggle_button.disabled and ui.mod_remove_button.disabled)
+	ui._toggle_selected_mod()
+	ui._request_remove_mod()
+	assert(fake.mod_changed.is_empty() and ui.pending_mod_remove.is_empty())
 	ui.mods_list.select(0)
 	ui._on_installed_mod_selected(0)
 	assert(not ui.mod_toggle_button.disabled and not ui.mod_remove_button.disabled)
@@ -309,6 +328,11 @@ func run_checks() -> void:
 	assert(fake.mod_removed == "example.jar")
 	ui._add_mod()
 	assert(fake.imported == ui.selected_name)
+	var discover = ui.workspace_body.find_child("DiscoverTab", true, false)
+	discover.button_pressed = true
+	discover.pressed.emit()
+	await process_frame
+	assert(ui.modrinth_search.is_visible_in_tree() and not ui.mods_list.is_visible_in_tree())
 	ui.modrinth_search.text = "Sodium"
 	ui.modrinth_sort.select(1)
 	ui.modrinth_category.select(1)

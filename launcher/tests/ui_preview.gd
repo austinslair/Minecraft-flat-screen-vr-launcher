@@ -41,6 +41,16 @@ func capture() -> void:
 	await process_frame
 	await process_frame
 	await RenderingServer.frame_post_draw
+	ui.mods_list.select(0)
+	ui._on_installed_mod_selected(0)
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(output.path_join("installed.png"))
+	var discover = ui.workspace_body.find_child("DiscoverTab", true, false)
+	discover.button_pressed = true
+	discover.pressed.emit()
+	ui._select_modrinth_result(0)
+	await process_frame
+	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(output.path_join("mod_browser.png"))
 	# Match the wider floating window on Quest while keeping the CI display size.
 	root.size = Vector2i(1440, 900)
