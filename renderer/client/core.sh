@@ -29,8 +29,17 @@ prefix="$work/deps"
 )
 cp lwjgl/LICENSE.md "$out/LWJGL.txt"
 cp ffi/LICENSE "$out/libffi.txt"
+# LWJGL queries all ABI constants, even those absent on this CPU. Keep
+# unsupported calling conventions outside libffi's valid enum range.
+unsupported="STDCALL THISCALL FASTCALL MS_CDECL PASCAL REGISTER VFP"
+case "$arch" in
+  aarch64) unsupported+=" GNUW64 UNIX64 EFI64";;
+  x86_64) unsupported+=" SYSV";;
+  *) exit 2;;
+esac
+for abi in $unsupported; do echo "#define FFI_${abi} (-1)"; done > "$work/absent.h"
 cd lwjgl/modules/lwjgl/core/src
-"$CC" -O2 -fPIC -shared -DLWJGL_LINUX -D_GNU_SOURCE -I"$prefix/include" -Imain/c -Imain/c/linux \
+"$CC" -O2 -fPIC -shared -include "$work/absent.h" -DLWJGL_LINUX -D_GNU_SOURCE -I"$prefix/include" -Imain/c -Imain/c/linux \
   -Wno-incompatible-pointer-types -Wno-macro-redefined main/c/*.c generated/c/*.c \
   generated/c/linux/org_lwjgl_system_linux_DynamicLinkLoader.c \
   "$prefix/lib/libffi.a" -ldl -lm -Wl,--no-undefined,-z,max-page-size=16384 -o "$out/liblwjgl.so"

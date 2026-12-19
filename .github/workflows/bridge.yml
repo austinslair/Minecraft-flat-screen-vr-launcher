@@ -47,7 +47,11 @@ jobs:
             ${{ runner.temp }}/client/timings.txt
           if-no-files-found: error
   core:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash renderer/client/core.sh "$RUNNER_TEMP" aarch64
+      - run: bash renderer/client/core.sh "$RUNNER_TEMP" "${{ matrix.arch }}"
