@@ -5,5 +5,6 @@ jar="$1"
 javap -classpath "$jar" -protected \
     com.mojang.blaze3d.systems.GpuDevice com.mojang.blaze3d.systems.CommandEncoder \
     com.mojang.blaze3d.buffers.GpuBuffer com.mojang.blaze3d.textures.{GpuTexture,GpuTextureView,AddressMode,FilterMode,TextureFormat} \
-    fzf fyy
+    fzf fyy fyh 'fyh$a' com.mojang.blaze3d.buffers.GpuBufferSlice 'com.mojang.blaze3d.buffers.GpuBuffer$MappedView'
 javap -classpath "$jar" -p -c com.mojang.blaze3d.systems.RenderSystem | grep -A26 'void initRenderer('
+javap -classpath "$jar" -p -c ilc | grep -E 'GpuTexture|CommandEncoder|fyh\.' 

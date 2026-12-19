@@ -72,6 +72,13 @@ with ThreadPoolExecutor(6) as pool:
 print('Java dependencies',len(lines))
 
 mapping = verified(version['downloads']['client_mappings']).decode()
+if "client" in sys.argv[3:]:
+    native=False
+    for line in mapping.splitlines():
+        if not line.startswith(" ") and line.endswith(":"):
+            native=line.startswith("com.mojang.blaze3d.platform.NativeImage")
+        elif native and " -> " in line and any(k in line for k in ("getWidth()", "getHeight()", "getPointer()", "format()", "components()", "pixels", "getPixels(", "isClosed()", "getBuffer(")):
+            print("NativeImage API",line)
 symbols = {}
 classes = {'net.minecraft.SharedConstants':'version',
            'net.minecraft.server.Bootstrap':'bootstrap',
