@@ -174,10 +174,16 @@ struct Test {
         for (auto& image : images) names.push_back(image.image);
         voxy::Stereo renderer;
         Scene scene;
-        if (!scene.init() || !renderer.attach(session, space, chain, ci.width, ci.height, names.data(), count)) return false;
+        if (!scene.init()) {
+            INFO("Compatibility scene initialization failed: %s",scene.error.c_str());
+            return false;
+        }
+        if (!renderer.attach(session, space, chain, ci.width, ci.height, names.data(), count)) return false;
         bool active = false;
         unsigned pairs = 0;
         auto start = std::chrono::steady_clock::now();
+        auto previous = decltype(start){};
+        double maxGap=0;
         while (!stop) {
             XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
             XrResult result = xrPollEvent(instance, &event);
@@ -198,6 +204,8 @@ struct Test {
                     active = true;
                     start = std::chrono::steady_clock::now();
                     pairs = 0;
+                    previous={};
+                    maxGap=0;
                 } else if (state == XR_SESSION_STATE_STOPPING && active) {
                     active = false;
                     CHECK(xrEndSession(session));
@@ -221,6 +229,11 @@ struct Test {
             if (frame!=XR_SUCCESS) return false;
             pairs += sent;
             auto now = std::chrono::steady_clock::now();
+            if(sent){
+                if(previous!=decltype(start){})
+                    maxGap=std::max(maxGap,std::chrono::duration<double,std::milli>(now-previous).count());
+                previous=now;
+            }
             double seconds = std::chrono::duration<double>(now-start).count();
             if (seconds >= 2) {
                 GLenum error=glGetError();
@@ -228,7 +241,9 @@ struct Test {
                 int hz=currentHz();
                 INFO("display %d Hz, draw CPU %.1f ms, GPU %.1f ms, chunk replacements %u",
                      hz,scene.timing.cpu()/10.,scene.timing.gpu()/10.,scene.nextChunk-8);
-                scene.results(hz,int(std::round(pairs/seconds)));
+                scene.results(hz,int(std::round(pairs/seconds)),int(std::round(10*maxGap)));
+                INFO("Max submission gap %.1f ms",maxGap);
+                maxGap=0;
                 INFO("%.1f submitted pairs/s at %ux%u per eye", pairs/seconds, ci.width, ci.height);
                 pairs = 0;
                 start = now;
@@ -267,7 +282,7 @@ extern "C" void ANativeActivity_onCreate(ANativeActivity* activity, void*, size_
     };
     test->worker = std::thread([activity,test] {
         journal.open(activity->internalDataPath);
-        INFO("%s","Valley stability test started");
+        INFO("%s","GL compatibility test started");
         JNIEnv* env = nullptr;
         if (activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
             ANativeActivity_finish(activity);

@@ -1,6 +1,7 @@
 #pragma once
 #include "../stereo.h"
 #include "atlas.h"
+#include "shaders.h"
 #include "timing.h"
 
 namespace valley {
@@ -8,7 +9,7 @@ struct Batch {
     GLuint vao=0,buffer=0;
     GLsizei count=0;
     ~Batch(){glDeleteBuffers(1,&buffer); glDeleteVertexArrays(1,&vao);}
-    void upload(const Mesh& mesh) {
+    void upload(const Mesh& mesh, voxy::compat::Quads* quads=nullptr) {
         if(!vao) {
             glGenVertexArrays(1,&vao);
             glGenBuffers(1,&buffer);
@@ -21,11 +22,16 @@ struct Batch {
         }
         glBindBuffer(GL_ARRAY_BUFFER,buffer);
         glBufferData(GL_ARRAY_BUFFER,mesh.size()*sizeof(Vertex),mesh.data(),GL_STATIC_DRAW);
-        count=mesh.size();
+        if(quads) {
+            glBindVertexArray(vao);
+            quads->bind(mesh.size());
+            count=GLsizei(mesh.size()/4*6);
+        } else count=GLsizei(mesh.size());
     }
     void draw(GLenum mode=GL_TRIANGLES) const {
         glBindVertexArray(vao);
-        glDrawArrays(mode,0,count);
+        if(mode==GL_POINTS) glDrawArrays(GL_POINTS,0,count);
+        else glDrawElements(GL_TRIANGLES,count,GL_UNSIGNED_INT,nullptr);
     }
 };
 }
@@ -40,16 +46,18 @@ struct Scene {
     unsigned nextChunk=0;
     XrTime first=0,lastLoad=0;
     Timing timing;
+    std::string error;
+    voxy::compat::Quads indices;
 
     void stream(){
         // Replace just one outer chunk per step. Inner terrain never moves.
         int i=nextChunk%8;
-        int z=(nextChunk/8)%2?-4:-3;
+        constexpr int z=-3; // Recycle in place; never open a gap in the visible ridge.
         landScratch.clear();
         riverScratch.clear();
         valley::chunk(landScratch,riverScratch,i-4,z);
-        edges[i].land.upload(landScratch);
-        edges[i].river.upload(riverScratch);
+        edges[i].land.upload(landScratch,&indices);
+        edges[i].river.upload(riverScratch,&indices);
         ++nextChunk;
     }
     void build(){
@@ -67,67 +75,13 @@ struct Scene {
             float z=-1-int(noise(i,3)%180)*.05f;
             dust.push_back({{x,(i%35)*.1f,z},0,0,Spark,1});
         }
-        terrain.upload(solid);
-        water.upload(liquid);
-        glass.upload(pane);
+        terrain.upload(solid,&indices);
+        water.upload(liquid,&indices);
+        glass.upload(pane,&indices);
         particles.upload(dust);
         for(int i=0;i<8;i++) stream();
     }
-    bool init(){
-        program=glCreateProgram();
-        auto add=[&](GLenum stage,const char* src){
-            GLuint s=glCreateShader(stage);
-            glShaderSource(s,1,&src,nullptr);
-            glCompileShader(s);
-            glAttachShader(program,s);
-            glDeleteShader(s);
-        };
-        add(GL_VERTEX_SHADER,R"(#version 300 es
-        layout(location=0) in vec3 position;
-        layout(location=1) in vec4 attributes;
-        uniform vec3 origin;
-        uniform vec4 rotation,angles;
-        uniform float seconds;
-        out vec4 tex;
-        out float fog;
-        void main(){
-            tex=attributes;
-            vec3 p=position;
-            if(tex.z==8.){
-                p.y=mod(p.y+seconds*.18,3.5);
-                p.x+=sin(seconds+p.z)*.23;
-                tex.w=.6+.4*sin(3.*seconds+p.x*6.);
-            }
-            p=p*.65-vec3(0,1.52,0)-origin;
-            fog=smoothstep(7.,16.,length(p));
-            vec3 q=-rotation.xyz;
-            vec3 v=p+2.*cross(q,cross(q,p)+rotation.w*p);
-            float w=-v.z;
-            vec2 xy=(2.*v.xy-w*(angles.zw+angles.xy))/(angles.zw-angles.xy);
-            const float n=.045, f=48.;
-            gl_Position=vec4(xy,((f+n)*w-2.*f*n)/(f-n),w);
-            gl_PointSize=clamp(28./max(w,.1),2.,15.);
-        })");
-        add(GL_FRAGMENT_SHADER,R"(#version 300 es
-        precision highp float;
-        uniform highp sampler2DArray atlas;
-        uniform sampler2D panel;
-        uniform float seconds;
-        in vec4 tex;
-        in float fog;
-        out vec4 pixel;
-        void main(){
-            vec2 uv=tex.xy;
-            if(tex.z==6.) uv+=vec2(seconds*.07,seconds*.024);
-            vec4 c=tex.z==9.?texture(panel,uv):texture(atlas,vec3(uv,tex.z));
-            if(tex.z==5. && c.a<.48) discard;
-            if(tex.z==8.) c.a=tex.w;
-            pixel=vec4(mix(c.rgb*tex.w,vec3(.60,.80,.91),fog),c.a);
-        })");
-        glLinkProgram(program);
-        GLint ok;
-        glGetProgramiv(program,GL_LINK_STATUS,&ok);
-        if(!ok) return false;
+    void bindProgram(){
         glUseProgram(program);
         origin=glGetUniformLocation(program,"origin");
         rotation=glGetUniformLocation(program,"rotation");
@@ -135,12 +89,18 @@ struct Scene {
         seconds=glGetUniformLocation(program,"seconds");
         glUniform1i(glGetUniformLocation(program,"atlas"),0);
         glUniform1i(glGetUniformLocation(program,"panel"),1);
+    }
+    bool init(GLuint original=0){
+        program=original ? original : voxy::compat::link(valley::vertex,valley::fragment,error);
+        if(!program) return false;
+        bindProgram();
         glActiveTexture(GL_TEXTURE0);
         atlasId=valley::atlas();
+        if(!atlasId) return false;
         glGenTextures(1,&panel);
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D,panel);
-        glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,40,32);
+        glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,40,40);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
         results(0,0);
@@ -148,10 +108,10 @@ struct Scene {
         build();
         return glGetError()==GL_NO_ERROR;
     }
-    void results(int hz,int fps){
+    void results(int hz,int fps,int gap=0){
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D,panel);
-        valley::board(hz,fps,timing.cpu(),timing.gpu());
+        valley::board(hz,fps,timing.cpu(),timing.gpu(),gap);
         timing.reset();
     }
     ~Scene(){

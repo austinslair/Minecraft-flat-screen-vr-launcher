@@ -19,6 +19,6 @@ cp prefab/modules/openxr_loader/libs/android.arm64-v8a/libopenxr_loader.so lib/a
 zip -q raw.apk lib/arm64-v8a/*.so
 "$tools/zipalign" -f 4 raw.apk aligned.apk
 keytool -genkeypair -keystore test.jks -storepass android -keypass android -alias stereo -keyalg RSA -validity 365 -dname "CN=Stereo Test"
-"$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out VoxyQuest-Valley-Test.apk aligned.apk
-"$tools/apksigner" verify --verbose VoxyQuest-Valley-Test.apk
-"$tools/aapt" dump badging VoxyQuest-Valley-Test.apk | head -30 || true
+"$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out VoxyQuest-GL-Test.apk aligned.apk
+"$tools/apksigner" verify --verbose VoxyQuest-GL-Test.apk
+"$tools/aapt" dump badging VoxyQuest-GL-Test.apk | head -30 || true

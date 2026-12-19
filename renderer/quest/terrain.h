@@ -17,7 +17,7 @@ inline uint32_t noise(int x, int z) {
 }
 
 inline void quad(Mesh& m, Point p, Point a, Point b, Material mat, float light=1) {
-    for (int i : {0,1,3,0,3,2}) {
+    for (int i : {0,1,3,2}) {
         float u=i&1, v=i>>1;
         m.push_back({{p.x+u*a.x+v*b.x,p.y+u*a.y+v*b.y,p.z+u*a.z+v*b.z},u,v,float(mat),light});
     }

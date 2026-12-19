@@ -1,3 +1,4 @@
+#include "compat.h"
 #include "../quest/scene.h"
 #include "../stereo.h"
 #include <EGL/egl.h>
@@ -109,6 +110,7 @@ int main() {
     EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     auto ctx = eglCreateContext(d, cfg, EGL_NO_CONTEXT, version);
     assert(eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx));
+    checkDesktopInputs();
 
     auto program = glCreateProgram();
     auto attach = [&](GLenum stage, const char* source) {
