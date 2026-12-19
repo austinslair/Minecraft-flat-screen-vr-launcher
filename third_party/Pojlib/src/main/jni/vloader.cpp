@@ -5,11 +5,6 @@
 #include <atomic>
 #include <jni.h>
 
-// QuestCraft's shutdown hook asks Unity to resume. This launcher has no Unity
-// session and must not restart OpenXR or touch EGL while Minecraft tears down.
-extern "C" JNIEXPORT void JNICALL
-Java_org_lwjgl_glfw_CallbackBridge_restartUnitySession(JNIEnv*, jclass) {}
-
 // Only the Vivecraft client thread may mutate VRState. The panel posts a single request.
 enum SwitchState { UNAVAILABLE, READY, REQUESTED, CONNECTING };
 static std::atomic<int> switchState{UNAVAILABLE};
