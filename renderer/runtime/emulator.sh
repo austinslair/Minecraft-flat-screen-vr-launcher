@@ -59,6 +59,8 @@ for i in {1..64}; do
       grep -Fxq "LWJGL core loaded" history.txt
       grep -Fxq "GLFW event callback passed" history.txt
       grep -Fxq "Starting Minecraft 1.21.11 demo" history.txt
+      grep -Fxq "Minecraft event window 854x480" history.txt
+      echo "Client window milestone only. World rendering is not tested here."
       exit 0
     fi
     continue

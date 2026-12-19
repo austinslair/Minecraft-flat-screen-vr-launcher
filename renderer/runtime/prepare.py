@@ -77,6 +77,7 @@ classes = {'net.minecraft.SharedConstants':'version',
            'net.minecraft.server.Bootstrap':'bootstrap',
            'net.minecraft.core.registries.BuiltInRegistries':'registries',
            'net.minecraft.client.Minecraft':'game',
+           'com.mojang.blaze3d.platform.Window':'window',
            'net.minecraft.client.gui.screens.TitleScreen':'title'}
 wanted = {'version':'tryDetectVersion()', 'bootstrap':'bootStrap()', 'registries':'BLOCK'}
 current = None

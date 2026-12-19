@@ -2,7 +2,7 @@ name: Android Java runtime
 on:
   push:
     branches: [renderer/native-stereo]
-    paths: ['renderer/explorer/**', 'renderer/tests/explorer.cpp', 'renderer/*.h', 'renderer/stereo.*', 'renderer/quest/session.h', 'renderer/runtime/**', '.github/workflows/runtime.yml', 'renderer/menu.*', 'renderer/eye.h']
+    paths: ['renderer/explorer/**', 'renderer/tests/explorer.cpp', 'renderer/*.h', 'renderer/stereo.*', 'renderer/quest/session.h', 'renderer/quest/openxr.sh', 'renderer/runtime/**', '.github/workflows/runtime.yml', 'renderer/menu.*', 'renderer/eye.h']
   workflow_dispatch:
 permissions:
   contents: read

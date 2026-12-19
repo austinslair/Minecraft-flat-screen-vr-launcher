@@ -31,6 +31,6 @@ jobs:
         run: python3 renderer/runtime/prepare.py build/client "$ABI" client
       - name: Compile native bindings and package client
         run: bash renderer/client/build.sh
-      - name: Check Android native dispatch and record client startup boundary
+      - name: Verify real Minecraft event window on Android
         if: matrix.target == 'x86_64'
         run: bash renderer/runtime/emulator.sh client

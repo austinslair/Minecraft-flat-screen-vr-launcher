@@ -141,7 +141,8 @@ string launch(const string& root,const string& home,const string& natives={}) {
         "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
     const bool client=!natives.empty();
-    string platform[]={"-Djava.library.path="+natives,"-Dorg.lwjgl.librarypath="+natives,
+    string platform[]={"--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
+        "-javaagent:"+root+"/bootstrap.jar","-Djava.library.path="+natives,"-Dorg.lwjgl.librarypath="+natives,
         "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true"};
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});

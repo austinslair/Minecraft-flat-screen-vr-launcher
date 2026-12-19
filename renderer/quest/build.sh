@@ -7,9 +7,7 @@ mkdir -p "$dst/lib/arm64-v8a"
 cp AndroidManifest.xml "$dst"
 src="$PWD"
 cd "$dst"
-curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/khronos/openxr/openxr_loader_for_android/1.1.43/openxr_loader_for_android-1.1.43.aar -o xr.aar
-unzip -qo xr.aar 'prefab/modules/headers/include/*' 'prefab/modules/openxr_loader/libs/android.arm64-v8a/*'
-cp prefab/modules/openxr_loader/libs/android.arm64-v8a/libopenxr_loader.so lib/arm64-v8a/
+bash "$src/openxr.sh"
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" \
     -std=c++17 -O2 -Wall -Werror -Wno-missing-field-initializers -shared -fPIC -static-libstdc++ \
     -Iprefab/modules/headers/include "$src/quest.cpp" "$src/../bridge/upload.cpp" "$src/../stereo.cpp" \
