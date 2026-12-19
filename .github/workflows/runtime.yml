@@ -35,7 +35,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y libgles-dev libegl-dev libopenxr-dev libgl1-mesa-dri
           dst="$PWD/build/runtime"
-          javac --release 21 -d "$dst/classes" renderer/runtime/Bootstrap.java
+          javac --release 21 -d "$dst/classes" renderer/runtime/Bootstrap.java renderer/runtime/Overworld.java
           jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" . -C "$dst" client.properties
           cp "$dst/assets/bootstrap.jar" "$dst"
           g++ -O2 -std=c++17 -Wall -Werror -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
@@ -43,6 +43,7 @@ jobs:
           EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 timeout 120 "$dst/probe" "$dst" "$JAVA_HOME"
           grep -Fx "OpenJDK shutdown" "$dst/stage"
           test -f "$dst/logs/latest.log"
+          test "$(stat -c %s "$dst/terrain.bin")" = 4628
       - name: Compile Android runtime host
         run: |
           mkdir -p build/include build/runtime/lib/$ABI

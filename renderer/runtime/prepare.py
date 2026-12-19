@@ -91,16 +91,19 @@ for line in mapping.splitlines():
         if left.split()[-1].split(':')[0] == wanted[current]:
             symbols[current+'Member'] = target
 assert len(symbols)==len(classes)+len(wanted), symbols
-(root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))
-
 # Continuation lines in JAR manifests begin with one extra space.
 paths = ['libraries/'+line.split()[0] for line in lines]
 (root/'client.mf').write_text('Class-Path: '+' \n '.join(paths)+'\n')
 
+# Keep the world generator bindings scoped to the signed 1.21.11 client.
+types = {'VanillaRegistries','WorldPresets','WorldDimensions','ChunkGenerator','NoiseGeneratorSettings',
+         'HolderGetter$Provider','HolderLookup$Provider','LevelHeightAccessor','RandomState',
+         'NoiseColumn','BlockBehaviour$BlockStateBase','ResourceKey'}
 for line in mapping.splitlines():
     if line.endswith(':') and not line.startswith(' ') and ' -> ' in line:
-        current=line.split(' -> ')[0].split('.')[-1]
-        if current in ['VanillaRegistries','RegistryAccess','WorldPresets','RandomState','LevelHeightAccessor','NoiseColumn','HolderLookup$Provider','ChunkGenerator','NoiseBasedChunkGenerator','WorldDimensions','NoiseGeneratorSettings','Registries','HolderGetter','Holder','BlockBehaviour$BlockStateBase']:
-            print(current,line)
-    elif current in ['VanillaRegistries','RegistryAccess','WorldPresets','RandomState','LevelHeightAccessor','NoiseColumn','HolderLookup$Provider','ChunkGenerator','NoiseBasedChunkGenerator','WorldDimensions','NoiseGeneratorSettings','Registries','HolderGetter','Holder','BlockBehaviour$BlockStateBase'] and any(k in line for k in ['create','lookupOrThrow','overworld(','getBaseColumn','getBlockState(','getBlock(','isAir(','getOrThrow',' value(',' NOISE',' OVERWORLD','generatorSettings']):
-        print(current,line)
+        name, target = line[:-1].split(' -> ')
+        key = name.split('.')[-1]
+        if key in types and name.startswith('net.minecraft.'):
+            symbols[key] = target
+assert types <= symbols.keys()
+(root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))

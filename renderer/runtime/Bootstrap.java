@@ -34,6 +34,7 @@ public final class Bootstrap {
         var loader = ClassLoader.getSystemClassLoader();
         Class.forName(names.getProperty("game"), false, loader);
         Class.forName(names.getProperty("title"), false, loader);
+        new Overworld(names).generate();
         return count;
     }
 
