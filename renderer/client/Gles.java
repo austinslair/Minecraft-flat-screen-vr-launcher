@@ -45,12 +45,14 @@ public final class Gles implements AutoCloseable {
         var classes=new java.net.URLClassLoader(new java.net.URL[]{
             java.net.URI.create("jar:"+location.toExternalForm()+"!/device/").toURL()
         },Gles.class.getClassLoader());
-        return (GpuDevice)Class.forName("VoxyDevice",true,classes).getConstructor().newInstance();
+        return (GpuDevice)Class.forName("VoxyDevice",true,classes).getConstructor(Object.class).newInstance(shaders);
     }
     public static void imageVerified(int width,int height){
         try{ClientEntry.stage("Minecraft texture verified "+width+"x"+height);}
         catch(Exception e){throw new IllegalStateException(e);}
     }
+    public static native int link(String vertex,String fragment,String[] attributes);
+    public static native void releaseProgram(int program);
     private static native long open();
     private static native void destroy(long handle);
     private static native int integer(int key);

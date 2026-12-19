@@ -15,8 +15,9 @@ public final class VoxyDevice implements GpuDevice {
     private final Gles gl;
 
     private final Transfers transfers;
-    public VoxyDevice() throws Exception {
+    public VoxyDevice(Object shaders) throws Exception {
         gl=new Gles();
+        programs=new Programs(gl,(fyy)shaders);
         transfers=new Transfers(gl);
     }
     public String getImplementationInformation(){return gl.version+" / "+gl.renderer;}
@@ -30,7 +31,7 @@ public final class VoxyDevice implements GpuDevice {
     public int getMaxSupportedAnisotropy(){return 1;}
     public boolean isDebuggingEnabled(){return false;}
     public List<String> getLastDebugMessages(){return List.of();}
-    public void close(){gl.close();}
+    public void close(){programs.clear();gl.close();}
 
     final class Buffer extends GpuBuffer {
         int id;
@@ -121,11 +122,11 @@ public final class VoxyDevice implements GpuDevice {
         if(anisotropy>1) throw new UnsupportedOperationException("Anisotropic sampler");
         return new Sampler(u,v,min,mag,max);
     }
-    // Never report successful compilation or submit an empty command stream.
+    private final Programs programs;
     public CompiledRenderPipeline precompilePipeline(RenderPipeline pipeline,fyy source){
-        throw new UnsupportedOperationException("GLES pipeline compilation pending");
+        return programs.compile(pipeline,source);
     }
-    public void clearPipelineCache(){gl.check();}
+    public void clearPipelineCache(){programs.clear();}
     public CommandEncoder createCommandEncoder(){
         gl.check();
         return transfers;

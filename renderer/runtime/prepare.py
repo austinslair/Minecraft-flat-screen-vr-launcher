@@ -72,8 +72,6 @@ with ThreadPoolExecutor(6) as pool:
 print('Java dependencies',len(lines))
 
 mapping = verified(version['downloads']['client_mappings']).decode()
-for signature in mapping.splitlines():
-    if "ShaderDefines ->" in signature or "asSourceDirectives()" in signature: print(signature)
 symbols = {}
 classes = {'net.minecraft.SharedConstants':'version',
            'net.minecraft.server.Bootstrap':'bootstrap',

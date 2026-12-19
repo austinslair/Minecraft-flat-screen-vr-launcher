@@ -8,7 +8,7 @@ import org.lwjgl.glfw.GLFWWindowSizeCallback;
 
 /** OpenJDK process only. Use an isolated official demo profile until account integration. */
 public final class ClientEntry {
-    static void stage(String value) throws Exception {
+    public static void stage(String value) throws Exception {
         Files.writeString(Path.of("client-stage"),value);
         Files.writeString(Path.of("client-history"),value+"\n",java.nio.file.StandardOpenOption.CREATE,
                           java.nio.file.StandardOpenOption.APPEND);

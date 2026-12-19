@@ -1,3 +1,4 @@
+#include <string>
 #include <jni.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -192,3 +193,52 @@ JNIEXPORT jboolean JNICALL GPU(clear)(JNIEnv*,jclass,jint color,jint rgba,jint d
     return ok && glGetError()==GL_NO_ERROR;
 }
 }
+
+namespace {
+bool checkStatus(JNIEnv* env,GLuint id,bool program,const char* label){
+    GLint ok=0;
+    if(program) glGetProgramiv(id,GL_LINK_STATUS,&ok);
+    else glGetShaderiv(id,GL_COMPILE_STATUS,&ok);
+    if(ok) return true;
+    char log[2048]={};
+    if(program) glGetProgramInfoLog(id,sizeof(log),nullptr,log);
+    else glGetShaderInfoLog(id,sizeof(log),nullptr,log);
+    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),(std::string(label)+log).c_str());
+    return false;
+}
+bool attach(JNIEnv* env,GLuint program,GLenum type,jstring source){
+    const char* text=env->GetStringUTFChars(source,nullptr);
+    if(!text) return false;
+    GLuint shader=glCreateShader(type);
+    glShaderSource(shader,1,&text,nullptr);
+    env->ReleaseStringUTFChars(source,text);
+    glCompileShader(shader);
+    bool ok=checkStatus(env,shader,false,type==GL_VERTEX_SHADER?"Vertex: ":"Fragment: ");
+    if(ok) glAttachShader(program,shader);
+    glDeleteShader(shader);
+    return ok;
+}
+}
+extern "C" JNIEXPORT jint JNICALL GPU(link)(JNIEnv* env,jclass,jstring vs,jstring fs,jobjectArray names){
+    GLuint program=glCreateProgram();
+    if(!program) return 0;
+    if(attach(env,program,GL_VERTEX_SHADER,vs) && attach(env,program,GL_FRAGMENT_SHADER,fs)){
+        jsize count=env->GetArrayLength(names);
+        for(jsize i=0;i<count;++i){
+            auto name=static_cast<jstring>(env->GetObjectArrayElement(names,i));
+            if(!name) break;
+            const char* p=env->GetStringUTFChars(name,nullptr);
+            if(!p) break;
+            glBindAttribLocation(program,i,p);
+            env->ReleaseStringUTFChars(name,p);
+            env->DeleteLocalRef(name);
+        }
+        if(!env->ExceptionCheck()){
+            glLinkProgram(program);
+            if(checkStatus(env,program,true,"Link: ")) return program;
+        }
+    }
+    glDeleteProgram(program);
+    return 0;
+}
+extern "C" JNIEXPORT void JNICALL GPU(releaseProgram)(JNIEnv*,jclass,jint id){glDeleteProgram(id);}

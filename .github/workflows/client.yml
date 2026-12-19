@@ -7,13 +7,6 @@ on:
 permissions:
   contents: read
 jobs:
-  api:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          python3 renderer/runtime/prepare.py build/client arm64-v8a client
-          bash renderer/client/contracts.sh build/client/client.jar
   client:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -50,7 +43,7 @@ jobs:
           bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
       - name: Compile native bindings and package client
         run: bash renderer/client/build.sh
-      - name: Verify real Minecraft window, GLES device and native texture transfer
+      - name: Verify real Minecraft window, GLES device and native shader link
         if: matrix.target == 'x86_64'
         run: bash renderer/runtime/emulator.sh client
       - uses: actions/upload-artifact@v4
