@@ -18,8 +18,10 @@ def get(url):
     with urlopen(url, timeout=90) as response:
         return response.read()
 
+arch = {'arm64-v8a': ('bin-arm64','b6174af74965ebccd496861deef87aa0bf98181a'),
+        'x86_64': ('bin-x86_64','9fe02ecc527e3def905a054bd6f774117d283a8a')}[sys.argv[2]]
 for part, expected in [('universal','8fed1cf274f148fd100017980aba11eb01389f9d'),
-                       ('bin-arm64','b6174af74965ebccd496861deef87aa0bf98181a')]:
+                       arch]:
     data = get(f'{source}/{part}.tar.xz')
     if hashlib.sha1(f'blob {len(data)}\0'.encode()+data).hexdigest() != expected:
         raise ValueError('Unexpected Java runtime archive')
