@@ -11,14 +11,54 @@ import android.widget.*;
 
 public final class RuntimeActivity extends Activity implements ServiceConnection {
     private TextView status;
+    private RuntimeTerrain terrain;
     private Button start;
     private boolean bound;
     private long startedAt;
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         status.append("\n"+message.getData().getString("step"));
-        if (message.what == 1) release();
+        if (message.what == 1) {
+            release();
+            if (message.getData().getString("step").startsWith("PASS ")) {
+                try { preview(); }
+                catch (Exception error) { status.setText("Preview failed: "+error); }
+            }
+        }
         return true;
     }));
+
+    private void preview() throws IOException {
+        terrain = new RuntimeTerrain(this);
+        FrameLayout panel = new FrameLayout(this);
+        panel.addView(terrain);
+        TextView label = new TextView(this);
+        label.setText("Overworld   ·   Seed "+terrain.seed+"   ·   X "+terrain.x0+"   Z "+terrain.z0+"\nBase terrain   /   Drag to rotate");
+        label.setTextColor(0xffffefcf);
+        label.setBackgroundColor(0xe0062421);
+        label.setPadding(20,12,20,12);
+        panel.addView(label,new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.START));
+        LinearLayout controls=new LinearLayout(this);
+        for (String action : new String[]{"−","+","Close"}) {
+            Button button=new Button(this);
+            button.setText(action);
+            button.setOnClickListener(v -> {
+                if(action.equals("Close")) finish();
+                else terrain.zoom(action.equals("+")?1.25f:.8f);
+            });
+            controls.addView(button);
+        }
+        panel.addView(controls,new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.BOTTOM|android.view.Gravity.END));
+        setContentView(panel);
+    }
+
+    @Override protected void onPause() {
+        if(terrain!=null) terrain.onPause();
+        super.onPause();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if(terrain!=null) terrain.onResume();
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -28,7 +68,7 @@ public final class RuntimeActivity extends Activity implements ServiceConnection
         panel.setPadding(pad,pad,pad,pad);
         panel.setBackgroundColor(0xff062421);
         TextView title = new TextView(this);
-        title.setText("VoxyQuest   /   Java 21   ·   0.3");
+        title.setText("VoxyQuest   /   Java 21   ·   0.4");
         title.setTextSize(26);
         title.setTextColor(0xffffedc3);
         panel.addView(title);
@@ -36,10 +76,10 @@ public final class RuntimeActivity extends Activity implements ServiceConnection
         status.setTextSize(17);
         status.setTextColor(0xffcce7dc);
         status.setPadding(0,pad,0,pad);
-        status.setText("This check downloads the official Minecraft 1.21.11 client and Java libraries from Mojang. It starts game initialization in a separate folder. No worlds or accounts are used.");
+        status.setText("Preview Minecraft 1.21.11 Overworld terrain. First use downloads the client and libraries from Mojang. Your saves and mods stay untouched.");
         panel.addView(status);
         start = new Button(this);
-        start.setText("Run check");
+        start.setText("Generate terrain");
         start.setOnClickListener(view -> {
             startedAt = System.currentTimeMillis();
             start.setEnabled(false);

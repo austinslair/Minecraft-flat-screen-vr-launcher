@@ -50,7 +50,7 @@ public final class RuntimeService extends Service {
             client(root);
             report(ui,0,"3   Installing verified Java libraries");
             libraries(root);
-            report(ui,0,"4   Starting Minecraft 1.21.11");
+            report(ui,0,"4   Generating 48 × 48 Overworld columns");
             System.loadLibrary("voxyhost");
             report(ui,1,startVM(root.toString()));
         } catch (Exception | LinkageError failure) {

@@ -157,3 +157,18 @@ https://github.com/ZalithLauncher/ZalithLauncher2/tree/51ad6fb6981445d9af6f782fc
 with the diagnostic's ARM64 pointer-tagging compatibility setting.
 If the runtime exits, the UI reports the last native stage and available
 Android or HotSpot exit details. Uninstalling the diagnostic removes its data.
+
+### 0.4 Overworld preview
+
+Choose Generate terrain. The embedded client runs its 1.21.11 vanilla
+world preset and chunk generator on seed 12345. Sparse probes choose a
+region, then getBaseColumn supplies the top non-air height and water flag
+of every column in a 48 by 48 patch. No save is created. The viewer reads
+the results from private storage and displays them on a GLES surface.
+Drag to orbit and use the bottom buttons to zoom or close.
+
+This is base noise terrain. Biome surfaces, features, entities, lighting
+and gameplay are absent. The viewer assigns preview grass, sand, stone and
+water materials using the verified installation at runtime. The desktop
+title capture is a separate GitHub Actions artifact. It is never drawn in
+place of live content on Android.

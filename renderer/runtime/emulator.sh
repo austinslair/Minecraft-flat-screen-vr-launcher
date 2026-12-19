@@ -39,7 +39,23 @@ adb shell input tap "$x" "$y"
 for i in {1..64}; do
   sleep 2
   snapshot
-  if grep -Eq 'PASS +Java 21.*1166 blocks registered' screen.xml; then cat screen.xml; echo "Android registries and GLES passed"; exit 0; fi
+  if grep -q 'Overworld.*Seed 12345' screen.xml; then
+    sleep 2
+    adb exec-out screencap -p > terrain.png
+    adb shell input swipe 100 210 240 240 450
+    sleep 1
+    adb exec-out screencap -p > rotated.png
+    /usr/bin/python3 - <<'PYTEST'
+from PIL import Image, ImageChops
+a,b=[Image.open(name).convert("RGB") for name in ("terrain.png","rotated.png")]
+w,h=a.size
+diff=ImageChops.difference(a,b).crop((0,h//4,w,h*3//4)).convert("L")
+n=sum(diff.histogram()[13:])
+print("Terrain rotation changed",n,"pixels")
+assert n>w*h*.02
+PYTEST
+    exit 0
+  fi
   if grep -iq 'text="close"' screen.xml; then break; fi
 done
 cat screen.xml

@@ -33,7 +33,7 @@ jobs:
       - name: Exercise embedded HotSpot, official client class and GLES
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libgles-dev libegl-dev libopenxr-dev libgl1-mesa-dri
+          sudo apt-get install -y libgles-dev libegl-dev libopenxr-dev libgl1-mesa-dri python3-pil
           dst="$PWD/build/runtime"
           javac --release 21 -d "$dst/classes" renderer/runtime/Bootstrap.java renderer/runtime/Overworld.java
           jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" . -C "$dst" client.properties
@@ -57,6 +57,13 @@ jobs:
       - name: Run Android app in emulator
         if: matrix.abi == 'x86_64'
         run: bash renderer/runtime/emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.abi == 'x86_64'
+        with:
+          name: Android-terrain-preview
+          path: |
+            terrain.png
+            rotated.png
       - uses: actions/upload-artifact@v4
         if: matrix.abi == 'arm64-v8a' 
         with:
