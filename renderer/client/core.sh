@@ -64,3 +64,11 @@ python3 "$src/events.py"
 llvm-nm -D --defined-only "$out/libglfw.so" > "$work/events"
 grep -q ' glfwCreateWindow$' "$work/events"
 grep -q ' glfwPollEvents$' "$work/events"
+
+# Minecraft loads the native image decoder after creating its first textures.
+cd "$work/lwjgl"
+git sparse-checkout add modules/lwjgl/stb/src
+cd modules/lwjgl
+"$CC" -O2 -fPIC -shared -DLWJGL_LINUX -Icore/src/main/c -Icore/src/main/c/linux -Istb/src/main/c \
+  stb/src/generated/c/org_lwjgl_stb_{LibSTB,STBImage,STBImageWrite}.c -lm \
+  -Wl,--no-undefined,-z,max-page-size=16384 -o "$out/liblwjgl_stb.so"

@@ -4,6 +4,7 @@ dst="$PWD/build/client"
 lib="$dst/lib/$ABI"
 mkdir -p "$lib" "$dst/assets/licenses"
 bash renderer/client/core.sh "$lib" "$TARGET"
+cp "$RUNNER_TEMP/audio-$ABI"/{libopenal.so,OpenAL-Soft.txt} "$lib/"
 mv "$lib/"*.txt "$dst/assets/licenses"
 case "$TARGET" in
   aarch64) jna=android-aarch64; expected=3355b63c87ad50b6d04ef0c600c206680c792d39;;

@@ -31,6 +31,16 @@ jobs:
         run: python3 renderer/runtime/prepare.py build/client "$ABI" client
       - name: Inspect graphics contracts before compiling the Android device
         run: bash renderer/client/contracts.sh build/client/client.jar
+      - uses: actions/cache@v4
+        id: audio
+        with:
+          path: ${{ runner.temp }}/audio-${{ matrix.abi }}
+          key: android-audio-${{ matrix.abi }}-${{ hashFiles('renderer/client/audio.sh') }}
+      - name: Build OpenAL Soft with the Android OpenSL audio backend
+        if: steps.audio.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/audio-$ABI"
+          bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
       - name: Compile native bindings and package client
         run: bash renderer/client/build.sh
       - name: Verify real Minecraft window, GLES device and native texture transfer
