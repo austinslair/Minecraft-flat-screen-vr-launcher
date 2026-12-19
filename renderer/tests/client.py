@@ -160,3 +160,12 @@ for key in ('getX','getZ','level','player','getInstance', 'screen', 'getOverlay'
     if key not in symbols:
         raise ValueError('Missing client symbol '+key)
 (root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))
+
+# Inspect the vanilla mesh and atlas handoff for this client version.
+for line in mapping.splitlines():
+    if line.endswith(':') and not line.startswith(' ') and ' -> ' in line:
+        current = line.split(' -> ')[0]
+    name = current.rsplit('.',1)[-1]
+    if name in ('SectionCompiler','SectionCompiler$Results','ChunkSectionLayer','MeshData','AtlasManager','TextureAtlas','Minecraft','SectionPos','AbstractTexture','TextureManager','Vec3i'):
+        if ' -> ' in line and ('lambda$' not in line) and (not line.startswith(' ') or name in ('SectionCompiler','SectionCompiler$Results','ChunkSectionLayer','MeshData') or any(x in line for x in ['getTexture','getAtlas','BLOCKS','BLOCK_ATLAS',' x()', ' z()', ' y()', 'getX()', 'getZ()', 'getY()'])):
+            print('API',name,line)
