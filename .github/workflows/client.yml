@@ -33,6 +33,6 @@ jobs:
         run: bash renderer/client/contracts.sh build/client/client.jar
       - name: Compile native bindings and package client
         run: bash renderer/client/build.sh
-      - name: Verify real Minecraft window and GLES device startup on Android
+      - name: Verify real Minecraft window, GLES device and native texture transfer
         if: matrix.target == 'x86_64'
         run: bash renderer/runtime/emulator.sh client

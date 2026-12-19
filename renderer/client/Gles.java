@@ -47,6 +47,10 @@ public final class Gles implements AutoCloseable {
         },Gles.class.getClassLoader());
         return (GpuDevice)Class.forName("VoxyDevice",true,classes).getConstructor().newInstance();
     }
+    public static void imageVerified(int width,int height){
+        try{ClientEntry.stage("Minecraft texture verified "+width+"x"+height);}
+        catch(Exception e){throw new IllegalStateException(e);}
+    }
     private static native long open();
     private static native void destroy(long handle);
     private static native int integer(int key);
@@ -57,4 +61,12 @@ public final class Gles implements AutoCloseable {
     public static native void releaseTexture(int id);
     public static native int sampler(boolean u,boolean v,boolean min,boolean mag,float maxLod);
     public static native void releaseSampler(int id);
+    public static native boolean upload(int id,int layer,int layers,boolean cube,int level,int x,int y,
+                                         int width,int height,int channels,int stride,ByteBuffer data);
+    public static native boolean write(int id,long offset,ByteBuffer data);
+    public static native boolean copy(int src,long from,int dst,long to,long size);
+    public static native ByteBuffer map(int id,long offset,long bytes,boolean read,boolean write);
+    public static native boolean unmap(int id);
+    public static native boolean readPixel(int id,ByteBuffer dest);
+    public static native boolean clear(int color,int rgba,int depth,float value,int x,int y,int width,int height);
 }

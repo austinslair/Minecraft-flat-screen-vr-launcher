@@ -14,7 +14,11 @@ import java.util.function.Supplier;
 public final class VoxyDevice implements GpuDevice {
     private final Gles gl;
 
-    public VoxyDevice() throws Exception {gl=new Gles();}
+    private final Transfers transfers;
+    public VoxyDevice() throws Exception {
+        gl=new Gles();
+        transfers=new Transfers(gl);
+    }
     public String getImplementationInformation(){return gl.version+" / "+gl.renderer;}
     public String getVendor(){return gl.vendor;}
     public String getVersion(){return gl.version;}
@@ -30,6 +34,7 @@ public final class VoxyDevice implements GpuDevice {
 
     final class Buffer extends GpuBuffer {
         int id;
+        boolean mapped;
         Buffer(int usage,long size,ByteBuffer data){
             super(usage,size);
             gl.check();
@@ -37,7 +42,10 @@ public final class VoxyDevice implements GpuDevice {
             if(id==0) throw new IllegalStateException("Buffer allocation failed: "+size);
         }
         public boolean isClosed(){return id==0;}
-        public void close(){if(id!=0){gl.check();Gles.releaseBuffer(id);id=0;}}
+        public void close(){
+            if(mapped) throw new IllegalStateException("Close mapping first");
+            if(id!=0){gl.check();Gles.releaseBuffer(id);id=0;}
+        }
     }
     public GpuBuffer createBuffer(Supplier<String> label,int usage,long bytes){
         return new Buffer(usage,bytes,null);
@@ -119,6 +127,7 @@ public final class VoxyDevice implements GpuDevice {
     }
     public void clearPipelineCache(){gl.check();}
     public CommandEncoder createCommandEncoder(){
-        throw new UnsupportedOperationException("GLES command encoding pending");
+        gl.check();
+        return transfers;
     }
 }

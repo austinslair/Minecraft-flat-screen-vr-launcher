@@ -1,0 +1,155 @@
+import com.mojang.blaze3d.buffers.*;
+import com.mojang.blaze3d.systems.*;
+import com.mojang.blaze3d.textures.*;
+import dev.voxyquest.runtime.Gles;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.*;
+import java.util.function.Supplier;
+import org.lwjgl.system.MemoryUtil;
+
+/** GLES 3 transfers for Minecraft 1.21.11. All native work runs on the owning thread. */
+final class Transfers implements CommandEncoder {
+    private final Gles gl;
+    private boolean verified;
+
+    Transfers(Gles gl){this.gl=gl;}
+
+    private VoxyDevice.Buffer buffer(GpuBufferSlice slice){
+        gl.check();
+        var b=(VoxyDevice.Buffer)slice.buffer();
+        if(b.isClosed() || b.mapped || slice.offset()<0 || slice.length()<=0 ||
+           slice.offset()>b.size()-slice.length()) throw new IllegalStateException("Invalid buffer slice");
+        return b;
+    }
+    private static ByteBuffer direct(ByteBuffer src){
+        return src.isDirect()?src.slice():ByteBuffer.allocateDirect(src.remaining()).put(src.duplicate()).flip();
+    }
+    public void writeToBuffer(GpuBufferSlice dst,ByteBuffer src){
+        var b=buffer(dst);
+        if(src.remaining()>dst.length()) throw new IllegalArgumentException("Buffer write exceeds slice");
+        if(src.hasRemaining() && !Gles.write(b.id,dst.offset(),direct(src)))
+            throw new IllegalStateException("Buffer write failed");
+    }
+    public void copyToBuffer(GpuBufferSlice src,GpuBufferSlice dst){
+        var a=buffer(src);
+        var b=buffer(dst);
+        if(src.length()>dst.length()) throw new IllegalArgumentException("Buffer copy exceeds slice");
+        if(!Gles.copy(a.id,src.offset(),b.id,dst.offset(),src.length()))
+            throw new IllegalStateException("Buffer copy failed");
+    }
+    public GpuBuffer.MappedView mapBuffer(GpuBuffer b,boolean read,boolean write){
+        return mapBuffer(b.slice(),read,write);
+    }
+    public GpuBuffer.MappedView mapBuffer(GpuBufferSlice slice,boolean read,boolean write){
+        var b=buffer(slice);
+        if((!read && !write) || slice.length()>Integer.MAX_VALUE ||
+           (read && (b.usage()&GpuBuffer.USAGE_MAP_READ)==0) ||
+           (write && (b.usage()&GpuBuffer.USAGE_MAP_WRITE)==0))
+            throw new IllegalArgumentException("Unsupported buffer map");
+        var bytes=Gles.map(b.id,slice.offset(),slice.length(),read,write);
+        if(bytes==null) throw new IllegalStateException("Buffer map failed");
+        bytes.order(ByteOrder.nativeOrder());
+        b.mapped=true;
+        return new GpuBuffer.MappedView(){
+            private boolean closed;
+            public ByteBuffer data(){
+                gl.check();
+                if(closed) throw new IllegalStateException("Closed mapping");
+                return bytes;
+            }
+            public void close(){
+                if(closed) return;
+                gl.check();
+                closed=true;
+                b.mapped=false;
+                if(!Gles.unmap(b.id)) throw new IllegalStateException("Buffer mapping invalidated");
+            }
+        };
+    }
+
+    private VoxyDevice.Texture texture(GpuTexture t){
+        gl.check();
+        if(t.isClosed()) throw new IllegalStateException("Closed texture");
+        return (VoxyDevice.Texture)t;
+    }
+    private void upload(GpuTexture t,ByteBuffer data,int channels,int stride,
+                        int level,int layer,int x,int y,int width,int height){
+        int id=texture(t).id;
+        if(level<0 || level>=t.getMipLevels() || layer<0 || layer>=t.getDepthOrLayers() ||
+           width<=0 || height<=0 || x<0 || y<0 || x>t.getWidth(level)-width || y>t.getHeight(level)-height)
+            throw new IllegalArgumentException("Texture upload outside destination");
+        if(!((channels==4 && t.getFormat()==TextureFormat.RGBA8) ||
+             (channels==1 && t.getFormat()==TextureFormat.RED8)))
+            throw new UnsupportedOperationException("Image conversion to "+t.getFormat());
+        boolean cube=(t.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
+        if(!Gles.upload(id,layer,t.getDepthOrLayers(),cube,level,x,y,width,height,channels,stride,data))
+            throw new IllegalStateException("Texture upload failed: "+t.getLabel());
+    }
+    public void writeToTexture(GpuTexture t,fyh image){
+        writeToTexture(t,image,0,0,0,0,image.a(),image.b(),0,0);
+    }
+    public void writeToTexture(GpuTexture t,fyh image,int level,int layer,int x,int y,int w,int h,int sx,int sy){
+        int stride=image.a(),channels=image.c().a();
+        if(w<=0 || h<=0 || sx<0 || sy<0 || sx>stride-w || sy>image.b()-h || image.h()==0)
+            throw new IllegalArgumentException("Invalid source image");
+        int size=Math.toIntExact(((long)(h-1)*stride+w)*channels);
+        long start=image.h()+((long)sy*stride+sx)*channels;
+        var data=MemoryUtil.memByteBuffer(start,size);
+        try{
+            upload(t,data,channels,stride,level,layer,x,y,w,h);
+            // One readback in the isolated Android startup test, never in a headset frame.
+            if(!verified && level==0 && x==0 && y==0 && channels==4 && t.getDepthOrLayers()==1){
+                var pixel=ByteBuffer.allocateDirect(4);
+                if(!Gles.readPixel(texture(t).id,pixel)) throw new IllegalStateException("Texture readback failed");
+                for(int i=0;i<4;i++) if(pixel.get(i)!=data.get(i))
+                    throw new IllegalStateException("Native image pixel mismatch");
+                verified=true;
+                Gles.imageVerified(w,h);
+            }
+        } finally {java.lang.ref.Reference.reachabilityFence(image);}
+    }
+    public void writeToTexture(GpuTexture t,ByteBuffer data,fyh.a format,int level,int layer,int x,int y,int w,int h){
+        upload(t,direct(data),format.a(),w,level,layer,x,y,w,h);
+    }
+
+    private int attachment(GpuTexture t){
+        if(t==null) return 0;
+        if(t.getDepthOrLayers()!=1) throw new UnsupportedOperationException("Layered framebuffer");
+        return texture(t).id;
+    }
+    public void clearColorTexture(GpuTexture t,int color){
+        clearColorAndDepthTextures(t,color,null,1);
+    }
+    public void clearDepthTexture(GpuTexture t,double depth){
+        clearColorAndDepthTextures(null,0,t,depth);
+    }
+    public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z){
+        var size=t!=null?t:Objects.requireNonNull(depth);
+        clearColorAndDepthTextures(t,color,depth,z,0,0,size.getWidth(0),size.getHeight(0));
+    }
+    public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z,int x,int y,int w,int h){
+        if(!Gles.clear(attachment(t),color,attachment(depth),(float)z,x,y,w,h))
+            throw new IllegalStateException("Framebuffer clear failed");
+    }
+    // Fail at the first missing feature instead of placing blank frames in the swapchain.
+    public RenderPass createRenderPass(Supplier<String> name,GpuTextureView color,OptionalInt clear){
+        return createRenderPass(name,color,clear,null,OptionalDouble.empty());
+    }
+    public RenderPass createRenderPass(Supplier<String> name,GpuTextureView color,OptionalInt clear,GpuTextureView depth,OptionalDouble z){
+        throw new UnsupportedOperationException("Render pass: "+name.get());
+    }
+    public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level){
+        copyTextureToBuffer(t,dst,offset,done,level,0,0,t.getWidth(level),t.getHeight(level));
+    }
+    public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level,int x,int y,int w,int h){
+        throw new UnsupportedOperationException("Asynchronous texture readback");
+    }
+    public void copyTextureToTexture(GpuTexture src,GpuTexture dst,int level,int dx,int dy,int sx,int sy,int w,int h){
+        throw new UnsupportedOperationException("Texture copy");
+    }
+    public void presentTexture(GpuTextureView t){throw new UnsupportedOperationException("OpenXR presentation");}
+    public GpuFence createFence(){throw new UnsupportedOperationException("GPU fence");}
+    public GpuQuery timerQueryBegin(){throw new UnsupportedOperationException("Timer query");}
+    public void timerQueryEnd(GpuQuery query){throw new UnsupportedOperationException("Timer query");}
+}

@@ -101,4 +101,94 @@ JNIEXPORT void JNICALL GPU(releaseSampler)(JNIEnv*,jclass,jint id){
     GLuint name=id;
     glDeleteSamplers(1,&name);
 }
+JNIEXPORT jboolean JNICALL GPU(upload)(JNIEnv* env,jclass,jint id,jint layer,jint layers,jboolean cube,
+        jint level,jint x,jint y,jint w,jint h,jint channels,jint stride,jobject data){
+    if(w<1 || h<1 || stride<w || (channels!=1 && channels!=4) || !data) return false;
+    auto bytes=env->GetDirectBufferCapacity(data);
+    auto ptr=env->GetDirectBufferAddress(data);
+    if(!ptr || bytes/channels < jlong(h-1)*stride+w) return false;
+    GLenum target=cube?GL_TEXTURE_CUBE_MAP:layers>1?GL_TEXTURE_2D_ARRAY:GL_TEXTURE_2D;
+    GLenum format=channels==4?GL_RGBA:GL_RED;
+    glBindTexture(target,id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH,stride);
+    if(target==GL_TEXTURE_2D_ARRAY)
+        glTexSubImage3D(target,level,x,y,layer,w,h,1,format,GL_UNSIGNED_BYTE,ptr);
+    else glTexSubImage2D(cube?GL_TEXTURE_CUBE_MAP_POSITIVE_X+layer:target,level,x,y,w,h,format,GL_UNSIGNED_BYTE,ptr);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,4);
+    glBindTexture(target,0);
+    return glGetError()==GL_NO_ERROR;
+}
+JNIEXPORT jboolean JNICALL GPU(write)(JNIEnv* env,jclass,jint id,jlong offset,jobject data){
+    if(!data || offset<0) return false;
+    auto ptr=env->GetDirectBufferAddress(data);
+    auto size=env->GetDirectBufferCapacity(data);
+    if(!ptr || size<=0) return false;
+    glBindBuffer(GL_COPY_WRITE_BUFFER,id);
+    glBufferSubData(GL_COPY_WRITE_BUFFER,offset,size,ptr);
+    glBindBuffer(GL_COPY_WRITE_BUFFER,0);
+    return glGetError()==GL_NO_ERROR;
+}
+JNIEXPORT jboolean JNICALL GPU(copy)(JNIEnv*,jclass,jint src,jlong from,jint dst,jlong to,jlong bytes){
+    glBindBuffer(GL_COPY_READ_BUFFER,src);
+    glBindBuffer(GL_COPY_WRITE_BUFFER,dst);
+    glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,from,to,bytes);
+    glBindBuffer(GL_COPY_READ_BUFFER,0);
+    glBindBuffer(GL_COPY_WRITE_BUFFER,0);
+    return glGetError()==GL_NO_ERROR;
+}
+JNIEXPORT jobject JNICALL GPU(map)(JNIEnv* env,jclass,jint id,jlong offset,jlong bytes,jboolean read,jboolean write){
+    glBindBuffer(GL_COPY_WRITE_BUFFER,id);
+    auto ptr=glMapBufferRange(GL_COPY_WRITE_BUFFER,offset,bytes,
+        (read?GL_MAP_READ_BIT:0)|(write?GL_MAP_WRITE_BIT:0));
+    glBindBuffer(GL_COPY_WRITE_BUFFER,0);
+    if(!ptr) return nullptr;
+    return env->NewDirectByteBuffer(ptr,bytes);
+}
+JNIEXPORT jboolean JNICALL GPU(unmap)(JNIEnv*,jclass,jint id){
+    glBindBuffer(GL_COPY_WRITE_BUFFER,id);
+    bool ok=glUnmapBuffer(GL_COPY_WRITE_BUFFER);
+    glBindBuffer(GL_COPY_WRITE_BUFFER,0);
+    return ok;
+}
+JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject dest){
+    auto ptr=env->GetDirectBufferAddress(dest);
+    if(!ptr || env->GetDirectBufferCapacity(dest)<4) return false;
+    GLint old=0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&old);
+    GLuint read=0;
+    glGenFramebuffers(1,&read);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,id,0);
+    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(ok) glReadPixels(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,ptr);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,old);
+    glDeleteFramebuffers(1,&read);
+    return ok && glGetError()==GL_NO_ERROR;
+}
+JNIEXPORT jboolean JNICALL GPU(clear)(JNIEnv*,jclass,jint color,jint rgba,jint depth,jfloat value,
+                                       jint x,jint y,jint width,jint height){
+    GLint old=0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&old);
+    GLuint fbo=0;
+    glGenFramebuffers(1,&fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbo);
+    if(color) glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,0);
+    if(depth) glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,0);
+    bool ok=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(ok){
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x,y,width,height);
+        if(color){
+            GLfloat c[]={((rgba>>16)&255)/255.f,((rgba>>8)&255)/255.f,(rgba&255)/255.f,((rgba>>24)&255)/255.f};
+            glClearBufferfv(GL_COLOR,0,c);
+        }
+        if(depth) glClearBufferfv(GL_DEPTH,0,&value);
+        glDisable(GL_SCISSOR_TEST);
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,old);
+    glDeleteFramebuffers(1,&fbo);
+    return ok && glGetError()==GL_NO_ERROR;
+}
 }
