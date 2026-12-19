@@ -15,13 +15,15 @@ checkout(){
     test "$(git -C "$1" rev-parse HEAD)" = "$3"
 }
 checkout lwjgl LWJGL/lwjgl3 f0ec1437a6149dae00eaa27c47268e5e4efb129f modules/lwjgl/core/src
-checkout ffi libffi/libffi 3d0ce1e6fcf19f853894862abcbac0ae78a7be60
+curl -fsSL --retry 3 https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz -o ffi.tar.gz
+echo 'b0dea9df23c863a7a50e825440f3ebffabd65df1497108e5d437747843895a4e  ffi.tar.gz' | sha256sum -c -
+mkdir ffi
+tar -xf ffi.tar.gz -C ffi --strip-components=1
 export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
 export CC="$arch-linux-android29-clang" CXX="$arch-linux-android29-clang++" AR=llvm-ar RANLIB=llvm-ranlib
 prefix="$work/deps"
 (
   cd ffi
-  autoreconf -fi > ../autoreconf.log 2>&1 || { tail -40 ../autoreconf.log; exit 1; }
   ./configure --host="$arch-linux-android" --prefix="$prefix" --with-pic --disable-shared --enable-static --disable-docs > ../config.log
   make -j3 install > ../make.log
 )
