@@ -24,3 +24,8 @@ jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" . -C "$ds
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ -DVOXY_CLIENT_ONLY \
     renderer/runtime/host.cpp -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxyhost.so"
 bash renderer/runtime/package.sh "$dst" client
+
+# Track the pinned client's GPU integration surface as versions change.
+javap -classpath "$dst/client.jar" -public com.mojang.blaze3d.systems.GpuDevice
+javap -classpath "$dst/client.jar" -p -c com.mojang.blaze3d.systems.RenderSystem > "$dst/render-system.txt"
+grep -A18 'void initRenderer(' "$dst/render-system.txt"

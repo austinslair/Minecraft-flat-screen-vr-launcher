@@ -51,8 +51,18 @@ for i in {1..64}; do
     stage=$(adb shell run-as dev.voxyquest.client cat files/client-stage 2>/dev/null || true)
     echo "Android client stage: $stage"
     if grep -iq 'text="close"' screen.xml || [[ $stage == *Error* || $stage == *Exception* ]]; then
-      cat screen.xml
-      adb shell run-as dev.voxyquest.client cat files/demo/logs/latest.log 2>/dev/null | tail -40 | cut -c1-200 || true
+      # Main may call System.exit before the JVM host can return an exception.
+      # Keep only the startup cause and stack, never the environment dump.
+      for dir in files files/demo; do
+        adb shell run-as dev.voxyquest.client cat "$dir/logs/latest.log" 2>/dev/null |
+          grep -E 'ERROR|[Ee]xception|[Ee]rror:|[Ll]ibrary|[[:space:]]at ' | tail -35 | cut -c1-210 || true
+        report=$(adb shell run-as dev.voxyquest.client ls "$dir/crash-reports" 2>/dev/null |
+                 tr -d '\r' | grep -E '^crash-[0-9_.-]+-client.txt$' | tail -1 || true)
+        if [[ -n "$report" ]]; then
+          adb shell run-as dev.voxyquest.client cat "$dir/crash-reports/$report" |
+            sed '/^-- /,$d' | head -55 | cut -c1-210 || true
+        fi
+      done
       adb shell run-as dev.voxyquest.client cat files/client-history > history.txt
       cat history.txt
       adb logcat -d -s VoxyWindow:I AndroidRuntime:E | tail -40
