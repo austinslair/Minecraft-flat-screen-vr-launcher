@@ -1,3 +1,4 @@
+import dev.voxyquest.runtime.ClientEntry;
 import com.mojang.blaze3d.buffers.*;
 import com.mojang.blaze3d.systems.*;
 import com.mojang.blaze3d.textures.*;
@@ -190,7 +191,7 @@ final class Transfers implements CommandEncoder {
                 var channel=file.getChannel();
                 while(pixels.hasRemaining()) channel.write(pixels);
             }
-            dev.voxyquest.runtime.ClientEntry.stage("GLES frame "+w+"x"+h);
+            ClientEntry.stage("GLES frame "+w+"x"+h);
             java.nio.file.Files.move(tmp,java.nio.file.Path.of("frame.rgba"),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             // The Android host releases the one-use OpenJDK service after capture.
             new java.util.concurrent.CountDownLatch(1).await(15,java.util.concurrent.TimeUnit.SECONDS);
