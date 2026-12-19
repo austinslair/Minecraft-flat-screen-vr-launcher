@@ -49,6 +49,21 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
     fun isAndroidRuntimeReady(): Boolean = activity != null
 
     @UsedByGodot
+    fun hasVoxyPreview(): Boolean {
+        val host = activity ?: return false
+        return runCatching { host.assets.open("voxyclient/bootstrap.jar").close() }.isSuccess
+    }
+
+    @UsedByGodot
+    fun openVoxyPreview(): Boolean {
+        val host = activity ?: return false
+        if (!hasVoxyPreview()) return false
+        return runCatching {
+            host.startActivity(android.content.Intent().setClassName(host, "dev.voxyquest.runtime.ClientActivity"))
+        }.isSuccess
+    }
+
+    @UsedByGodot
     fun initializePojlib(): Boolean {
         val hostActivity = activity ?: return false
         return runCatching {

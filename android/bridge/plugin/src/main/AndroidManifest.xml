@@ -9,6 +9,11 @@
 
     <uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="false" />
     <application>
+        <activity android:name="dev.voxyquest.runtime.ClientActivity" android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+        <service android:name="dev.voxyquest.runtime.RuntimeService" android:exported="false"
+            android:process=":voxyclient" />
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
         <activity android:name="dev.voxyquest.bridge.LogExportActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />

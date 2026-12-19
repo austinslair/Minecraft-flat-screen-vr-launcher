@@ -41,6 +41,13 @@ func _plugin_has_method(plugin: Object, method_name: StringName) -> bool:
 		return bool(plugin.call("has_java_method", method_name))
 	return plugin.has_method(method_name)
 
+func has_voxy_preview() -> bool:
+	var plugin := _refresh_plugin()
+	return _plugin_has_method(plugin, &"hasVoxyPreview") and bool(plugin.call("hasVoxyPreview"))
+
+func open_voxy_preview() -> bool:
+	return has_voxy_preview() and bool(_plugin.call("openVoxyPreview"))
+
 func is_available() -> bool:
 	# On Android, keep launcher actions available while the Godot plugin finishes
 	# attaching. Individual actions still verify the singleton before invoking it.

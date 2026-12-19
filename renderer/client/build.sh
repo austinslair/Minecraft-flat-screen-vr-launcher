@@ -28,5 +28,5 @@ jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" . -C "$ds
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ -DVOXY_CLIENT_ONLY \
     renderer/runtime/host.cpp -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxyhost.so"
-bash renderer/runtime/package.sh "$dst" client
+if [[ "${1:-}" != embed ]]; then bash renderer/runtime/package.sh "$dst" client; fi
 

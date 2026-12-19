@@ -1808,6 +1808,15 @@ func _build_renderer_setting(parent: Control) -> void:
 	renderer_status = _make_label("Takes effect the next time you press Play.", 15, true)
 	card.add_child(renderer_status)
 	picker.item_selected.connect(_on_renderer_selected)
+	if runtime.has_voxy_preview():
+		var preview := _make_button("Test Voxy GLES", _open_voxy_preview)
+		preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		card.add_child(preview)
+		card.add_child(_make_label("1.21.11 demo startup only. Your Play settings stay unchanged.", 15, true))
+
+func _open_voxy_preview() -> void:
+	if not runtime.open_voxy_preview():
+		renderer_status.text = "Could not start the Voxy GLES preview."
 
 func _on_renderer_selected(index: int) -> void:
 	var saved: bool = runtime.set_renderer(str(RENDERERS[index][0]))

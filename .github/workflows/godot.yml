@@ -2,7 +2,7 @@ name: Godot Android smoke test
 
 on:
   push:
-    branches: [main, fix/vr-refresh-rate]
+    branches: [main, fix/vr-refresh-rate, renderer/native-stereo]
   pull_request:
   workflow_dispatch:
 
@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      ABI: arm64-v8a
+      TARGET: aarch64
       # Quest OpenXR Vivecraft sources for the bundled NeoForge builds. These and
       # scripts/prepare_neoforge_bundles.sh are the only inputs of the NeoForge bundle
       # cache, so unrelated workflow edits no longer force a full rebuild.
@@ -214,6 +216,35 @@ jobs:
             third_party/Pojlib/src/main/jniLibs/arm64-v8a/libsable_rapier.so
           key: ${{ steps.mod-natives.outputs.cache-primary-key }}
 
+      - name: Verify official demo dependencies
+        run: python3 renderer/runtime/prepare.py build/client "$ABI" client
+      - name: Inspect graphics contracts before compiling the Android device
+        run: bash renderer/client/contracts.sh build/client/client.jar
+      - uses: actions/cache@v4
+        id: audio
+        with:
+          path: ${{ runner.temp }}/audio-${{ env.ABI }}
+          key: android-audio-${{ env.ABI }}-${{ hashFiles('renderer/client/audio.sh') }}
+      - name: Build OpenAL Soft with the Android OpenSL audio backend
+        if: steps.audio.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/audio-$ABI"
+          bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
+      - uses: actions/cache@v4
+        id: bindings
+        with:
+          path: ${{ runner.temp }}/bindings-${{ env.ABI }}
+          key: android-bindings-${{ env.ABI }}-${{ hashFiles('renderer/client/core.sh', 'renderer/client/events.py') }}
+      - name: Build pinned event and JNI bindings
+        if: steps.bindings.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/bindings-$ABI"
+          bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
+      - name: Compile native bindings and package client
+        run: bash renderer/client/build.sh embed
+      - name: Stage private renderer in the launcher bridge
+        run: bash renderer/client/embed.sh
+
       - name: Build Godot + Pojlib Android runtime
         run: |
           bash scripts/rebuild_glfw_bridge.sh
@@ -406,10 +437,18 @@ jobs:
           KEYSTORE_SHA=$(keytool -list -v -keystore "$RUNNER_TEMP/voxyquest-alpha.keystore" -storepass android -alias voxyquestalpha | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
           test -n "$SIGNER_SHA"
           test "$SIGNER_SHA" = "$KEYSTORE_SHA"
+          unzip -Z1 "$APK" > "$RUNNER_TEMP/entries.txt"
+          for file in bootstrap.jar runtime.zip native/libvoxygpu.so native/libvoxyhost.so; do
+            grep -Fx "assets/voxyclient/$file" "$RUNNER_TEMP/entries.txt"
+          done
+          grep -F 'dev.voxyquest.runtime.ClientActivity' "$RUNNER_TEMP/voxyquest-manifest.xml"
+          grep -F 'dev.voxyquest.runtime.RuntimeService' "$RUNNER_TEMP/voxyquest-manifest.xml"
           unzip -p "$APK" 'classes*.dex' | strings > "$RUNNER_TEMP/voxyquest-dex-strings.txt"
           grep -Fq 'Lpojlib/install/VoxyQuestInstaller;' "$RUNNER_TEMP/voxyquest-dex-strings.txt"
           grep -Fq 'Ldev/voxyquest/bridge/LauncherOperations;' "$RUNNER_TEMP/voxyquest-dex-strings.txt"
           grep -Fq 'Ldev/voxyquest/bridge/ModrinthClient;' "$RUNNER_TEMP/voxyquest-dex-strings.txt"
+          grep -Fq 'openVoxyPreview' "$RUNNER_TEMP/voxyquest-dex-strings.txt"
+          grep -Fq 'Ldev/voxyquest/runtime/ClientActivity;' "$RUNNER_TEMP/voxyquest-dex-strings.txt"
           grep -Fq 'installInstance' "$RUNNER_TEMP/voxyquest-dex-strings.txt"
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libmobileglues.so'
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libltw.so'
