@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 /** Test-only observer. Never rewrite or repackage client classes. */
 public final class TitleProbe {
     public static void premain(String args, Instrumentation vm) {
+        vm.addTransformer(new FrameTimes());
         Thread.ofPlatform().daemon().start(() -> {
             try {
                 observe(vm);
@@ -76,6 +77,8 @@ public final class TitleProbe {
             var screenshot = new java.awt.Robot().createScreenCapture(window.get(10,TimeUnit.SECONDS));
             javax.imageio.ImageIO.write(screenshot, "png", Path.of("Minecraft-1.21.11.png").toFile());
             Files.createFile(Path.of("title.ready"));
+            new WorldProbe(game,names,window.get()).run();
+            Files.createFile(Path.of("world.ready"));
             var close = new FutureTask<>(() -> stop.invoke(game));
             game.execute(close);
             close.get(10, TimeUnit.SECONDS);
