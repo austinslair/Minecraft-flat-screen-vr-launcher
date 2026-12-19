@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source_dir="$(cd "$(dirname "$0")" && pwd)"
+cd "$1"
+mkdir game
+printf 'onboardAccessibility:false\n' > game/options.txt
+javac -proc:none -d probe "$source_dir/TitleProbe.java"
+echo 'Premain-Class: dev.voxyquest.tests.TitleProbe' > probe.mf
+jar cfm probe.jar probe.mf -C probe .
+export LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
+timeout 180s xvfb-run -a java -Xmx2G -javaagent:probe.jar -cp '*' \
+  net.minecraft.client.main.Main --demo --version 1.21.11 --gameDir "$PWD/game" \
+  --assetsDir "$PWD/assets" --assetIndex "$(cat asset-id)" --accessToken 0 \
+  --username VoxyTest --width 854 --height 480
+test -f title.ready

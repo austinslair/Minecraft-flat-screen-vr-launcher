@@ -115,3 +115,26 @@ def library(lib):
 
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
     list(pool.map(library, version['libraries']))
+
+# The title smoke test runs in an isolated game directory with no user files.
+index = version['assetIndex']
+indices = root/'assets'/'indexes'
+indices.mkdir(parents=True, exist_ok=True)
+(indices/(index['id']+'.json')).write_bytes(fetch(index))
+(root/'asset-id').write_text(index['id'])
+
+client = 'net.minecraft.client.Minecraft'
+title = 'net.minecraft.client.gui.screens.TitleScreen'
+symbols = {'client': classes[client], 'title': classes[title]}
+for line in mapping.splitlines():
+    if not line.startswith(' ') and line.endswith(':') and ' -> ' in line:
+        current = line.split(' -> ')[0]
+    elif current == client and ' -> ' in line:
+        left, right = line.split(' -> ')
+        token = left.split()[-1].split(':')[0]
+        if token in ('getInstance()', 'screen', 'getOverlay()', 'stop()'):
+            symbols[token.rstrip('()')] = right
+for key in ('getInstance', 'screen', 'getOverlay', 'stop'):
+    if key not in symbols:
+        raise ValueError('Missing client symbol '+key)
+(root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))

@@ -1,0 +1,69 @@
+package dev.voxyquest.tests;
+
+import java.lang.instrument.Instrumentation;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+import java.util.concurrent.Executor;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+/** Test-only observer. Never rewrite or repackage client classes. */
+public final class TitleProbe {
+    public static void premain(String args, Instrumentation vm) {
+        Thread.ofPlatform().daemon().start(() -> {
+            try {
+                observe(vm);
+            } catch (Throwable failure) {
+                failure.printStackTrace();
+                System.exit(1);
+            }
+        });
+    }
+
+    private static void observe(Instrumentation vm) throws Exception {
+        var names = new Properties();
+        try (var input = Files.newInputStream(Path.of("client.properties"))) {
+            names.load(input);
+        }
+        // Let the game initialize its own classes on the render thread.
+        while (!loaded(vm, names.getProperty("title"))) Thread.sleep(500);
+        Class<?> mc = Class.forName(names.getProperty("client"));
+        var screen = mc.getField(names.getProperty("screen"));
+        var overlay = mc.getMethod(names.getProperty("getOverlay"));
+        var stop = mc.getMethod(names.getProperty("stop"));
+        var instance = mc.getMethod(names.getProperty("getInstance"));
+        long readySince = 0;
+        while (true) {
+            Thread.sleep(250);
+            Executor game = (Executor) instance.invoke(null);
+            if (game == null) continue;
+            var check = new FutureTask<>(() -> {
+                Object active = screen.get(game);
+                return active == null ? "none" : active.getClass().getName()
+                    + (overlay.invoke(game) == null ? "" : " (loading)");
+            });
+            game.execute(check);
+            String state = check.get(45, TimeUnit.SECONDS);
+            if (!state.equals(names.getProperty("title"))) {
+                readySince = 0;
+                System.out.println("Client screen " + state);
+                continue;
+            }
+            if (readySince == 0) readySince = System.nanoTime();
+            if (System.nanoTime() - readySince < 3_000_000_000L) continue;
+            System.out.println("Verified Minecraft 1.21.11 TitleScreen with no loading overlay");
+            Files.createFile(Path.of("title.ready"));
+            var close = new FutureTask<>(() -> stop.invoke(game));
+            game.execute(close);
+            close.get(10, TimeUnit.SECONDS);
+            return;
+        }
+    }
+
+    private static boolean loaded(Instrumentation vm, String name) {
+        for (Class<?> type : vm.getAllLoadedClasses())
+            if (type.getName().equals(name)) return true;
+        return false;
+    }
+}
