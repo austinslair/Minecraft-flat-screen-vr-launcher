@@ -1,6 +1,19 @@
 # Play modes, installations, and mods
 
-In Instances, choose a supported catalog version and an instance name, then Install.
+In Manage, select a Minecraft version, loader, loader build and instance name, then Install.
+
+For an existing instance, select its tile under Manage, choose a build below the list and
+press **Apply build**. Auto checks the official catalog at launch once a day after a
+successful check. Existing instances default to Auto. A numbered selection pins that
+loader. NeoForge also offers the exact build packaged with this APK. Neither mode changes
+Minecraft versions or switches between Fabric and NeoForge. Fabric shows numbered builds
+from 0.14 onward. Auto uses the stable flag. NeoForge Auto excludes beta releases.
+
+Loader updates reuse the existing instance and its mods. A new loader can be incompatible
+with a mod. If this happens, pin the previous build under Manage. An unavailable catalog or
+failed automatic download leaves the saved loader selection intact. Installation needs
+internet. A NeoForge build must match the bundled Minecraft line and support the launcher’s
+bootstrap format. The installer checksum and profile are checked before use.
 The catalog contains the Minecraft versions with bundled Vivecraft/runtime mod entries;
 it is not an unrestricted list of every Minecraft release. Downloads run off the UI thread.
 Use Repair / resume selected to rerun installation for an existing instance with the same
@@ -26,7 +39,10 @@ libraries.
 Instances can be selected, renamed, removed with confirmation, or repaired. The play mode
 selector chooses Virtual reality or Flatscreen for the next launch. Home's Quick Info and
 Play tooltip reflect that choice. Sign in and finish installing before pressing Play.
-The mode is currently a launcher-session choice, not a persistent per-instance setting.
+Each instance remembers its play mode. For VR, the launcher shows live output in a panel
+until Vivecraft asks for the immersive Android activity. The handoff can still take time
+before the first eye frame. Startup no longer applies the performance-defaults migration
+to graphics or simulation preferences. Previous changes are not reversed.
 
 VR launches the existing OpenXR game activity. Flatscreen launches a separate Android
 SurfaceView activity backed by an EGL window surface, with keyboard and mouse input and

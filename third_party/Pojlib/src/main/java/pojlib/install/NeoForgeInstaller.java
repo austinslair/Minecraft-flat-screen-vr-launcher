@@ -130,11 +130,14 @@ final class NeoForgeInstaller {
             if (entry == null || entry.getSize() > 2000000) throw new IOException("Missing NeoForge profile");
             try (InputStreamReader reader = new InputStreamReader(jar.getInputStream(entry), StandardCharsets.UTF_8)) {
                 VersionInfo info = GsonUtils.GLOBAL_GSON.fromJson(reader, VersionInfo.class);
-                if (info == null || !("neoforge-" + build).equals(info.id) || !version.equals(info.inheritsFrom)
+                if (info == null || !("neoforge-" + build).equals(info.id) || (info.inheritsFrom != null && !version.equals(info.inheritsFrom))
                         || info.arguments == null || info.libraries == null
                         || !"cpw.mods.bootstraplauncher.BootstrapLauncher".equals(info.mainClass))
                     throw new IOException("Unsupported NeoForge profile for Minecraft " + version);
-                return info;
+                Object[] args = info.arguments.game;
+                if (args != null) for (int i = 0; i + 1 < args.length; i++)
+                    if ("--fml.mcVersion".equals(args[i]) && version.equals(args[i + 1])) return info;
+                throw new IOException("NeoForge game version does not match this instance");
             }
         }
     }

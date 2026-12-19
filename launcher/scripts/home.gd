@@ -637,7 +637,7 @@ func _refresh_library_home() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	library_inspector.add_child(title)
-	var detail := _make_label("Minecraft %s · %s" % [str(selected.get("version", "")), _loader_label(selected)], 16, true)
+	var detail := _make_label("Minecraft %s · %s %s" % [str(selected.get("version", "")), _loader_label(selected), str(selected.get("loader_build", ""))], 16, true)
 	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	library_inspector.add_child(detail)
 	_library_editor()
@@ -955,7 +955,7 @@ func _update_play() -> void:
 	if is_instance_valid(ridge_menu):
 		var detail := "Open Instances to install Minecraft" if installed_instances.is_empty() else "Select a saved instance"
 		if not selected.is_empty():
-			detail = "%s  ·  %s" % [_loader_label(selected), str(selected.get("version", ""))]
+			detail = "%s %s  ·  Minecraft %s" % [_loader_label(selected), str(selected.get("loader_build", "")), str(selected.get("version", ""))]
 		ridge_menu.call("sync", selected_name, detail, $PlaybarCaption.text, $Play, play_mode)
 
 func _page_card(parent: Control, heading: String, description := "") -> VBoxContainer:

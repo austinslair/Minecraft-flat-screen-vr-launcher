@@ -47,6 +47,7 @@ android {
 dependencies {
     implementation("org.godotengine:godot:4.7.2.stable")
     compileOnly(project(":pojlib"))
+    compileOnly("androidx.annotation:annotation:1.7.1")
 }
 
 val syncToGodot by tasks.registering(Copy::class) {

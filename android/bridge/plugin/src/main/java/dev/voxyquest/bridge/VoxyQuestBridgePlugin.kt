@@ -333,15 +333,23 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
     }
 
     private val catalogs = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val catalogTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val catalogWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     @UsedByGodot
     fun getLoaderBuilds(loader: String, minecraft: String): String {
         val key = "$loader/$minecraft"
+        val timestamp = catalogTimes[key]
+        if (timestamp != null && android.os.SystemClock.elapsedRealtime() - timestamp >= 3600000L) {
+            catalogTimes.remove(key)
+            catalogs.remove(key)
+        }
         catalogs.putIfAbsent(key, "pending")?.let { return it }
         catalogWorker.execute {
             catalogs[key] = runCatching {
-                JSONArray(pojlib.install.LoaderCatalog.builds(loader, minecraft)).toString()
+                val entries = pojlib.install.LoaderCatalog.builds(loader, minecraft)
+                catalogTimes[key] = android.os.SystemClock.elapsedRealtime()
+                JSONArray(entries).toString()
             }.getOrElse {
                 catalogs.remove(key)
                 return@execute

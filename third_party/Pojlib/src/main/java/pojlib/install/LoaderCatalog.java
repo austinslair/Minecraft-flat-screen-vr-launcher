@@ -60,6 +60,10 @@ public final class LoaderCatalog {
     }
 
     public static List<String> builds(String loader, String mc) throws IOException {
+        return builds(loader, mc, false);
+    }
+
+    private static List<String> builds(String loader, String mc, boolean automatic) throws IOException {
         List<String> result = new ArrayList<>();
         if ("neoforge".equals(loader)) {
             Matcher m = Pattern.compile("<version>([^<]+)</version>").matcher(read(NEO + "maven-metadata.xml"));
@@ -67,14 +71,14 @@ public final class LoaderCatalog {
         } else if ("fabric".equals(loader)) {
             FabricMeta.FabricVersion[] versions = GsonUtils.GLOBAL_GSON.fromJson(read(FABRIC), FabricMeta.FabricVersion[].class);
             for (FabricMeta.FabricVersion v : versions)
-                if (v.stable && v.version.matches("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}")) result.add(v.version);
+                if ((!automatic || v.stable) && v.version.matches("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}") && compare(v.version, "0.14.0") >= 0) result.add(v.version);
         } else throw new IOException("Unknown loader");
         result.sort((a,b) -> compare(b,a));
         return result;
     }
 
     static String resolve(String loader, String mc, String preference) throws IOException {
-        List<String> versions = builds(loader, mc);
+        List<String> versions = builds(loader, mc, "auto".equals(preference));
         if ("auto".equals(preference)) {
             for (String build : versions) if (!build.endsWith("-beta")) return build;
             throw new IOException("No stable loader available");
