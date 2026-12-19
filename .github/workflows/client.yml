@@ -29,6 +29,8 @@ jobs:
           java-version: '21'
       - name: Verify official demo dependencies
         run: python3 renderer/runtime/prepare.py build/client "$ABI" client
+      - name: Inspect graphics contracts before compiling the Android device
+        run: bash renderer/client/contracts.sh build/client/client.jar
       - name: Compile native bindings and package client
         run: bash renderer/client/build.sh
       - name: Verify real Minecraft event window on Android
