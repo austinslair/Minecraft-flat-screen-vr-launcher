@@ -17,3 +17,7 @@ jobs:
           java-version: '21'
       - name: Resolve verified client fixtures
         run: python3 renderer/tests/client.py "$RUNNER_TEMP/client"
+      - name: Compile vanilla vertex fixture
+        run: |
+          cd "$RUNNER_TEMP/client"
+          javac -proc:none -cp '*' -d . "$GITHUB_WORKSPACE/renderer/bridge/MeshBridge.java" Vanilla.java

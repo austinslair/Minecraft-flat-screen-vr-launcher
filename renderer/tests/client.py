@@ -23,10 +23,75 @@ version = json.loads(fetch(next(v for v in manifest['versions'] if v['id'] == '1
 (root/'client.jar').write_bytes(fetch(version['downloads']['client']))
 mapping = fetch(version['downloads']['client_mappings']).decode()
 (root/'client.map').write_text(mapping)
-with ZipFile(root/'client.jar') as jar:
-    for name in jar.namelist():
-        if 'shaders/core/position_tex' in name:
-            print(name,jar.read(name).decode()[:1200])
+# Compile against the original signed client, without repackaging game code.
+import concurrent.futures
+import re
+classes = {}
+members = {}
+current = ''
 for line in mapping.splitlines():
-    if line.startswith('com.mojang.blaze3d.vertex.') and ' -> ' in line:
-        print(line)
+    if not line.startswith(' ') and line.endswith(':') and ' -> ' in line:
+        current, name = line[:-1].split(' -> ')
+        classes[current] = name
+    elif current.startswith('com.mojang.blaze3d.vertex.') and ' -> ' in line:
+        left,right = line.split(' -> ')
+        members[current,left.split()[-1].split(')')[0]] = right
+
+def vertex(c):
+    return 'com.mojang.blaze3d.vertex.' + c
+
+def method(c, name):
+    return members[vertex(c), name]
+
+def cls(c):
+    return classes[vertex(c)].replace('$','.')
+
+# Mapped names come only from the pinned official client metadata.
+src = f"""
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import dev.voxyquest.bridge.MeshBridge;
+public class Vanilla {{
+    public static void main(String[] args) throws Exception {{
+        System.load(args[0]);
+        try (var storage = new {cls('ByteBufferBuilder')}(2048)) {{
+            var b = new {cls('BufferBuilder')}(storage,
+                {cls('VertexFormat$Mode')}.{method('VertexFormat$Mode','QUADS')},
+                {cls('DefaultVertexFormat')}.{method('DefaultVertexFormat','POSITION_TEX_COLOR')});
+            for(int i : new int[]{{0,1,3,2}}) {{
+                float x=i&1, y=i>>1;
+                b.{method('BufferBuilder','addVertex(float,float,float')}(x*2-1,y*2-1,0);
+                b.{method('BufferBuilder','setUv(float,float')}(x,y);
+                b.{method('BufferBuilder','setColor(int,int,int,int')}(255,128,255,255);
+            }}
+            try(var mesh=b.{method('BufferBuilder','buildOrThrow(')}()) {{
+                ByteBuffer v=mesh.{method('MeshData','vertexBuffer(')}();
+                if(v.remaining()!=96 || !v.isDirect()) throw new AssertionError("unexpected vertex layout");
+                ByteBuffer rgba=ByteBuffer.allocateDirect(16).order(ByteOrder.BIG_ENDIAN);
+                rgba.putInt(0xff0000ff).putInt(0x00ff00ff).putInt(0x0000ffff).putInt(0xffffff00).flip();
+                MeshBridge.verify(v,rgba, args[1],args[2]);
+                System.out.println("Java Edition 1.21.11 BufferBuilder to GLES pixel test passed");
+            }}
+        }}
+    }}
+}}
+"""
+(root/'Vanilla.java').write_text(src)
+with ZipFile(root/'client.jar') as jar:
+    for stage in ['vsh','fsh']:
+        name='position_tex_color.'+stage
+        (root/name).write_bytes(jar.read('assets/minecraft/shaders/core/'+name))
+
+def library(lib):
+    artifact = lib.get('downloads',{}).get('artifact')
+    if not artifact or not lib['name'].startswith(('org.lwjgl:', 'org.joml:', 'org.apache.logging.log4j:',
+        'com.mojang:logging:', 'org.slf4j:', 'com.google.guava:', 'com.google.code.gson:',
+        'it.unimi.dsi:', 'org.apache.commons:', 'com.mojang:datafixerupper:', 'org.jspecify:',
+        'com.mojang:authlib:', 'com.mojang:brigadier:', 'commons-io:', 'org.apache.logging:')):
+        return
+    if 'natives-' in lib['name'] and not lib['name'].endswith(':natives-linux'):
+        return
+    (root / Path(artifact['path']).name).write_bytes(fetch(artifact))
+
+with concurrent.futures.ThreadPoolExecutor(6) as pool:
+    list(pool.map(library, version['libraries']))
