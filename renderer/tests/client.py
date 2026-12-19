@@ -50,8 +50,32 @@ src = f"""
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import dev.voxyquest.bridge.MeshBridge;
+import dev.voxyquest.bridge.BlockSection;
 public class Vanilla {{
     public static void main(String[] args) throws Exception {{
+        BlockSection island=new BlockSection();
+        ByteBuffer packed=island.vertices();
+        try (var storage = new {cls('ByteBufferBuilder')}(packed.remaining()+4096)) {{
+            var chunk = new {cls('BufferBuilder')}(storage,
+                {cls('VertexFormat$Mode')}.{method('VertexFormat$Mode','QUADS')},
+                {cls('DefaultVertexFormat')}.{method('DefaultVertexFormat','BLOCK')});
+            island.emit((x,y,z,u,v,light,nx,ny,nz)->{{
+                chunk.{method('BufferBuilder','addVertex(float,float,float')}(x,y,z);
+                chunk.{method('BufferBuilder','setColor(int,int,int,int')}(255,255,255,255);
+                chunk.{method('BufferBuilder','setUv(float,float')}(u,v);
+                chunk.{method('BufferBuilder','setUv2(int,int')}(light,224);
+                chunk.{method('BufferBuilder','setNormal(float,float,float')}(nx,ny,nz);
+            }});
+            try(var mesh=chunk.{method('BufferBuilder','buildOrThrow(')}()) {{
+                ByteBuffer data=mesh.{method('MeshData','vertexBuffer(')}().slice();
+                if(data.remaining()!=packed.remaining() || data.remaining()<128*100)
+                    throw new AssertionError("BLOCK stride or face count");
+                for(int j=0;j<data.remaining();j++)
+                    if(j%32!=31 && packed.get(j)!=data.get(j))
+                        throw new AssertionError("BLOCK byte mismatch at "+j);
+                System.out.println("Matched vanilla BLOCK layout for "+data.remaining()/128+" quads");
+            }}
+        }}
         try (var storage = new {cls('ByteBufferBuilder')}(2048)) {{
             var b = new {cls('BufferBuilder')}(storage,
                 {cls('VertexFormat$Mode')}.{method('VertexFormat$Mode','QUADS')},

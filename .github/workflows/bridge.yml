@@ -20,7 +20,7 @@ jobs:
       - name: Compile vanilla vertex fixture
         run: |
           cd "$RUNNER_TEMP/client"
-          javac -proc:none -cp '*' -d . "$GITHUB_WORKSPACE/renderer/bridge/MeshBridge.java" "$GITHUB_WORKSPACE/renderer/tests/RunFixture.java"
+          javac -proc:none -cp '*' -d . "$GITHUB_WORKSPACE/renderer/bridge/MeshBridge.java" "$GITHUB_WORKSPACE/renderer/bridge/BlockSection.java" "$GITHUB_WORKSPACE/renderer/tests/RunFixture.java"
           javac -proc:none -cp ".:*" -d fixture Vanilla.java
       - name: Draw real client mesh with client shaders via JNI
         run: |
