@@ -25,6 +25,27 @@ struct Test {
     XrSwapchain chain{};
     XrSystemId system{};
 
+    PFN_xrGetDisplayRefreshRateFB readRate{};
+    PFN_xrRequestDisplayRefreshRateFB requestRate{};
+    PFN_xrEnumerateDisplayRefreshRatesFB listRates{};
+
+    int currentHz() const {
+        float hz=0;
+        return readRate && readRate(session,&hz)==XR_SUCCESS ? int(std::round(hz)) : 0;
+    }
+
+    void prefer120() {
+        uint32_t n=0;
+        if (!listRates || !requestRate || listRates(session,0,&n,nullptr)!=XR_SUCCESS || !n) return;
+        std::vector<float> rates(n);
+        if (listRates(session,n,&n,rates.data())!=XR_SUCCESS) return;
+        for (float hz:rates) if (std::abs(hz-120.f)<.1f) {
+            XrResult result=requestRate(session,hz);
+            INFO("120 Hz request result %d",result);
+            return;
+        }
+    }
+
     void close() {
         if (chain) xrDestroySwapchain(chain);
         if (space) xrDestroySpace(space);
@@ -49,13 +70,26 @@ struct Test {
         XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
         android.applicationVM = app->vm;
         android.applicationActivity = app->clazz;
-        const char* extensions[] = {"XR_KHR_android_create_instance", "XR_KHR_opengl_es_enable"};
+        const char* extensions[] = {"XR_KHR_android_create_instance", "XR_KHR_opengl_es_enable",
+                                    XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME};
+        uint32_t total=0;
+        CHECK(xrEnumerateInstanceExtensionProperties(nullptr,0,&total,nullptr));
+        std::vector<XrExtensionProperties> supported(total,XrExtensionProperties{XR_TYPE_EXTENSION_PROPERTIES});
+        CHECK(xrEnumerateInstanceExtensionProperties(nullptr,total,&total,supported.data()));
+        bool canRequest=false;
+        for(const auto& ext:supported)
+            if(!std::strcmp(ext.extensionName,extensions[2])) canRequest=true;
         XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO, &android};
         strcpy(ci.applicationInfo.applicationName, "VoxyQuest Stereo Test");
         ci.applicationInfo.apiVersion = XR_MAKE_VERSION(1,0,0);
-        ci.enabledExtensionCount = 2;
+        ci.enabledExtensionCount = canRequest ? 3 : 2;
         ci.enabledExtensionNames = extensions;
         CHECK(xrCreateInstance(&ci, &instance));
+        if(canRequest) {
+            xrGetInstanceProcAddr(instance,"xrGetDisplayRefreshRateFB",reinterpret_cast<PFN_xrVoidFunction*>(&readRate));
+            xrGetInstanceProcAddr(instance,"xrRequestDisplayRefreshRateFB",reinterpret_cast<PFN_xrVoidFunction*>(&requestRate));
+            xrGetInstanceProcAddr(instance,"xrEnumerateDisplayRefreshRatesFB",reinterpret_cast<PFN_xrVoidFunction*>(&listRates));
+        }
         XrSystemGetInfo sys{XR_TYPE_SYSTEM_GET_INFO};
         sys.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
         CHECK(xrGetSystem(instance, &sys, &system));
@@ -130,6 +164,8 @@ struct Test {
                     XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
                     begin.primaryViewConfigurationType = stereo;
                     CHECK(xrBeginSession(session, &begin));
+                    prefer120();
+                    scene.timing.reset();
                     active = true;
                     start = std::chrono::steady_clock::now();
                     pairs = 0;
@@ -149,7 +185,11 @@ struct Test {
             pairs += sent;
             auto now = std::chrono::steady_clock::now();
             double seconds = std::chrono::duration<double>(now-start).count();
-            if (seconds >= 5) {
+            if (seconds >= 2) {
+                int hz=currentHz();
+                INFO("display %d Hz, draw CPU %.1f ms, GPU %.1f ms, chunk replacements %u",
+                     hz,scene.timing.cpu()/10.,scene.timing.gpu()/10.,scene.nextChunk-8);
+                scene.results(hz,int(std::round(pairs/seconds)));
                 INFO("%.1f submitted pairs/s at %ux%u per eye", pairs/seconds, ci.width, ci.height);
                 pairs = 0;
                 start = now;

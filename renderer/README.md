@@ -27,29 +27,32 @@ The test uses simulated OpenXR calls with a real GLES context and checks blended
 pixel values in both layers. The readbacks are test-only. This test does not
 measure headset frame rate.
 
-## Remaining integration
+## Quest Valley Test
 
-The next gate is an on-device test scene with a native session host and measured
-CPU and GPU times. At 120 Hz each frame interval is 8.33 ms. Record missed frames
-and p95/p99 timings after warmup. Minecraft desktop GL translation, world rendering,
-controller input and mod compatibility still require separate integration.
+Download the VoxyQuest-Valley-Test artifact from the Native stereo renderer
+workflow and extract the ZIP. Install VoxyQuest-Valley-Test.apk with the same
+sideloading method as the sphere test. This APK has a separate package name
+and no Minecraft or account dependencies.
 
-## Test on a Quest
-
-Download the VoxyQuest-Stereo-Test artifact from Native stereo renderer in
-GitHub Actions. Extract the ZIP and install VoxyQuest-Stereo-Test.apk on an
-authorized developer headset. The other artifact is a static library for developers.
-
-    adb install VoxyQuest-Stereo-Test.apk
-    adb shell am start -n dev.voxyquest.stereotest/android.app.NativeActivity
+    adb install VoxyQuest-Valley-Test.apk
+    adb shell am start -n dev.voxyquest.valleytest/android.app.NativeActivity
     adb logcat -s VoxyStereo
 
-Look forward at the stationary red, yellow and teal spheres above the tiled floor.
-The nearest sphere is on the left. Check that all three objects appear in each eye
-and stay fixed in the room as you gently turn your head. Use the Quest menu to quit.
-Stop if an eye goes dark or the views disagree. This test uses the runtime's current
-refresh rate and reports submitted stereo pairs every five seconds. It does not
-launch Minecraft or measure Minecraft FPS.
+Face forward and allow the scene to warm up. Check the glass on your left,
+river, leaf cutouts, baked directional shadows and drifting sparks in both
+eyes. Gently look around for at least 30 seconds. An outer 8-by-8 chunk is
+replaced every half second to test mesh generation and buffer uploads. This
+is a fixed viewpoint with head tracking. No artificial locomotion is applied.
 
-The debug key is temporary per build. To replace a previous test signed by a
-different key, remove only dev.voxyquest.stereotest first. Keep your launcher installed.
+The board on your right updates every two seconds. HZ is the current OpenXR
+display rate. The test requests 120 Hz if supported. FPS counts stereo pairs
+submitted per second, not compositor presentation. CPU and GPU are mean draw
+times in milliseconds for both eyes combined. CPU measures the rendering
+thread's CPU time from the first eye callback to the end of the second. GPU
+uses asynchronous timer queries over the same span, excluding compositor work.
+The GPU average can lag behind CPU measurements. Dashes indicate unavailable
+data. A 120 Hz display has 8.33 ms per frame. This simple scene does not predict
+Minecraft performance. No Minecraft settings or mod files are touched.
+
+Use the Quest menu to exit. Debug builds use temporary keys. If a later build
+has a signature conflict, uninstall only dev.voxyquest.valleytest.

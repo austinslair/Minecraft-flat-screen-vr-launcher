@@ -36,6 +36,10 @@ XrResult xrLocateViews(XrSession, const XrViewLocateInfo* info, XrViewState* sta
     *count = 2;
     if (scenario != TrackingLost)
         state->viewStateFlags = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    for (int i=0;i<2;i++) {
+        views[i].pose.orientation.w=1;
+        views[i].fov={-.85f,.85f,.70f,-.70f};
+    }
     views[0].pose.position.x = -0.032f;
     views[1].pose.position.x = 0.032f;
     return XR_SUCCESS;
@@ -104,7 +108,7 @@ int main() {
     EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     auto ctx = eglCreateContext(d, cfg, EGL_NO_CONTEXT, version);
     assert(eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx));
-    { Scene scene; assert(scene.init()); }
+
     auto program = glCreateProgram();
     auto attach = [&](GLenum stage, const char* source) {
         auto shader = glCreateShader(stage);
@@ -146,6 +150,32 @@ int main() {
                 assert(rgba[eye] >= 127 && rgba[eye] <= 128 && !rgba[1-eye] && !rgba[2]);
             }
         }
+        {
+            Scene scene;
+            assert(scene.init());
+            scenario=Normal;
+            for(int frame=0;frame<18;frame++){
+                tick+=500000000;
+                calls.clear();
+                bool sent=false;
+                assert(renderer.frame(Scene::draw,&scene,sent)==XR_SUCCESS && sent);
+                assert(calls=="WBVAIRE");
+                assert(scene.nextChunk==unsigned(8+frame));
+                if(frame%4==0) scene.results(120,90);
+                glBindFramebuffer(GL_FRAMEBUFFER,read);
+                for(int eye=0;eye<2;eye++){
+                    glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,textures[image],0,eye);
+                    unsigned char rgba[size*size*4];
+                    glReadPixels(0,0,size,size,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+                    int colored=0;
+                    for(int k=0;k<size*size;k++)
+                        if(rgba[4*k+1]>20 && rgba[4*k+1]<190) ++colored;
+                    assert(colored>size*size/5);
+                }
+                assert(glGetError()==GL_NO_ERROR);
+            }
+        }
+        glUseProgram(program);
         glDeleteFramebuffers(1, &read);
         run(renderer, Hidden, "WBE", true, false);
         run(renderer, TrackingLost, "WBVE", true, false);
@@ -164,5 +194,5 @@ int main() {
     eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(d, ctx);
     eglTerminate(d);
-    puts("Stereo checks passed: 120 pairs, 3 images, 10 lifecycle cases");
+    puts("Stereo checks passed: 120 pairs, 3 images, 10 lifecycle cases, 18 valley pairs");
 }
