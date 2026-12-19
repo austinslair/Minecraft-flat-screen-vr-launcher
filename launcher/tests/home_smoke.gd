@@ -1,7 +1,7 @@
 extends SceneTree
 
 class FakeRuntime extends RefCounted:
-	var renderer := "mobileglues"
+	var renderer := "ltw"
 	var snapshot := {"available": true, "instances": [], "error": ""}
 	var auth := {"configured": true, "state": "idle", "signed_in": false, "device_code": "", "profile_name": ""}
 	var renamed := false
@@ -396,11 +396,11 @@ func run_checks() -> void:
 	var renderer_picker: OptionButton = ui.find_child("RendererPicker", true, false)
 	assert(renderer_picker != null and renderer_picker.selected == 0)
 	renderer_picker.item_selected.emit(1)
-	assert(fake.renderer == "ltw")
-	assert(ui.renderer_status.text.contains("LightThinWrapper"))
+	assert(fake.renderer == "mobileglues")
+	assert(ui.renderer_status.text.contains("MobileGlues"))
 	ui._render_settings_page()
 	assert(ui.find_child("RendererPicker", true, false).selected == 1)
-	fake.renderer = "mobileglues"
+	fake.renderer = "ltw"
 	assert(not ui.settings_log_export_button.disabled)
 	ui.settings_log_export_button.pressed.emit()
 	assert(fake.log_exported)

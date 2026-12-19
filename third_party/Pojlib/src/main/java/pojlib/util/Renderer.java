@@ -9,10 +9,10 @@ import java.util.Map;
 
 /** OpenGL-on-GLES translation layers bundled with VoxyQuest. */
 public enum Renderer {
-    /** LightThinWrapper: QuestCraft's original renderer, kept as a fallback. */
+    /** LightThinWrapper: QuestCraft's original renderer, used by default. */
     LTW("ltw", "LightThinWrapper", "libltw.so", "2"),
     /**
-     * Default for VR and Flatscreen. MobileGlues with the TGS Quest upload patches: desktop
+     * Optional MobileGlues with the TGS Quest upload patches: desktop
      * GLSL is translated and cached, and texture/chunk uploads avoid the stalls that heavy
      * mod packs trigger. OpenXR swapchain images reach it as foreign texture names, which it
      * passes through to the driver and tracks on first use.
@@ -35,7 +35,7 @@ public enum Renderer {
         this.glesVersion = glesVersion;
     }
 
-    public static final Renderer DEFAULT = MOBILEGLUES;
+    public static final Renderer DEFAULT = LTW;
 
     public static Renderer fromId(String id) {
         for (Renderer renderer : values()) {

@@ -409,7 +409,7 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot
     fun launchMinecraftFlat(name: String): Boolean = launchMinecraft(name, false)
 
-    /** Renderer id for VR and Flatscreen launches: "mobileglues" (default) or "ltw". */
+    /** Renderer id for VR and Flatscreen launches: "ltw" (default) or "mobileglues". */
     @UsedByGodot
     fun getRenderer(): String = selectedRenderer().id
 

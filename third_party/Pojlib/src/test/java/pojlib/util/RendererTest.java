@@ -8,10 +8,11 @@ import java.util.Map;
 import static org.junit.Assert.*;
 
 public class RendererTest {
-    @Test public void unsetOrUnknownIdsUseMobileGlues() {
-        assertEquals(Renderer.MOBILEGLUES, Renderer.fromId(null));
-        assertEquals(Renderer.MOBILEGLUES, Renderer.fromId("vulkan"));
+    @Test public void unsetOrUnknownIdsUseOriginalRenderer() {
+        assertEquals(Renderer.LTW, Renderer.fromId(null));
+        assertEquals(Renderer.LTW, Renderer.fromId("vulkan"));
         assertEquals(Renderer.LTW, Renderer.fromId("ltw"));
+        assertEquals(Renderer.MOBILEGLUES, Renderer.fromId("mobileglues"));
     }
 
     @Test public void ltwKeepsItsOriginalEnvironment() throws Exception {

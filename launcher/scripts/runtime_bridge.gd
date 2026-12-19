@@ -275,11 +275,11 @@ func launch_minecraft_flat(instance_name: String) -> bool:
 	var plugin: Object = _refresh_plugin()
 	return _plugin_has_method(plugin, &"launchMinecraftFlat") and bool(plugin.launchMinecraftFlat(instance_name))
 
-## Renderer for VR and Flatscreen launches: "mobileglues" (default) or "ltw".
+## Renderer for VR and Flatscreen launches: "ltw" (default) or "mobileglues".
 func get_renderer() -> String:
 	var plugin: Object = _refresh_plugin()
 	if not _plugin_has_method(plugin, &"getRenderer"):
-		return "mobileglues"
+		return "ltw"
 	return str(plugin.getRenderer())
 
 func set_renderer(renderer_id: String) -> bool:

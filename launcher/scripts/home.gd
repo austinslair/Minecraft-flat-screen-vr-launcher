@@ -24,7 +24,7 @@ var mode_preferences := ConfigFile.new()
 const MODES_FILE := "user://play_modes.cfg"
 var selected_name := ""
 var play_mode := "vr"
-const RENDERERS := [["mobileglues", "MobileGlues (faster with mods)"], ["ltw", "LightThinWrapper (original)"]]
+const RENDERERS := [["ltw", "LightThinWrapper (default)"], ["mobileglues", "MobileGlues"]]
 var installed_instances: Array = []
 var instance_read_error := ""
 var signed_in := false
@@ -1792,7 +1792,7 @@ func _cancel_account_login() -> void:
 
 func _build_renderer_setting(parent: Control) -> void:
 	var card := _page_card(parent, "Renderer",
-		"Used for VR and Flatscreen. MobileGlues caches translated shaders and avoids upload stalls, which helps heavily modded instances. If a mod renders incorrectly, switch to LightThinWrapper.")
+		"Applies to VR and Flatscreen. LightThinWrapper is the original VoxyQuest renderer.")
 	var picker := OptionButton.new()
 	picker.name = "RendererPicker"
 	picker.custom_minimum_size = Vector2(360, 46)
