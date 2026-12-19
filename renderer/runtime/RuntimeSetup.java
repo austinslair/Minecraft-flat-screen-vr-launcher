@@ -26,6 +26,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         return true;
     }));
 
+    protected boolean client(){return false;}
     protected abstract void preview() throws IOException;
     protected String title(){ return "VoxyQuest   /   Java 21   ·   0.4"; }
     protected String description(){ return "Preview Minecraft 1.21.11 Overworld terrain. First use downloads the client and libraries from Mojang. Your saves and mods stay untouched."; }
@@ -49,7 +50,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         status.setText(description());
         panel.addView(status);
         start = new Button(this);
-        start.setText("Generate terrain");
+        start.setText(client()?"Start demo client":"Generate terrain");
         start.setOnClickListener(view -> {
             startedAt = System.currentTimeMillis();
             start.setEnabled(false);
@@ -66,6 +67,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     @Override public void onServiceConnected(ComponentName name, IBinder binder) {
         if (!bound) return;
         Message request = Message.obtain();
+        request.what=client()?2:0;
         request.replyTo = progress;
         try { new Messenger(binder).send(request); }
         catch (RemoteException failure) { onServiceDisconnected(name); }

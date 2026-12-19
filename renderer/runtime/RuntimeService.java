@@ -12,13 +12,14 @@ import java.util.concurrent.*;
 import java.util.ArrayList;
 
 public final class RuntimeService extends Service {
-    private static native String startVM(String directory);
+    private static native String startVM(String directory,String nativePath);
     private boolean started;
     private final Messenger requests = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         Messenger ui = message.replyTo;
         if (!started) {
             started = true;
-            new Thread(() -> check(ui),"runtime-check").start();
+            boolean demo=message.what==2;
+            new Thread(() -> check(ui,demo),"runtime-check").start();
         } else {
             report(ui,1,"A check is already running.");
         }
@@ -39,7 +40,7 @@ public final class RuntimeService extends Service {
         try { ui.send(event); } catch (RemoteException ignored) {}
     }
 
-    private void check(Messenger ui) {
+    private void check(Messenger ui,boolean demo) {
         try {
             Path root = getFilesDir().toPath();
             Files.deleteIfExists(root.resolve("stage"));
@@ -50,9 +51,28 @@ public final class RuntimeService extends Service {
             client(root);
             report(ui,0,"3   Installing verified Java libraries");
             libraries(root);
-            report(ui,0,"4   Generating 48 × 48 Overworld columns");
+            if(demo){
+                report(ui,0,"4   Preparing client assets");
+                Path assets=root.resolve("assets");
+                Path indices=Files.createDirectories(assets.resolve("indexes"));
+                try(BufferedReader index=new BufferedReader(new InputStreamReader(getAssets().open("index.txt")))){
+                    download(indices.resolve(index.readLine()+".json"),new URL(index.readLine()),index.readLine());
+                }
+                Path objects=Files.createDirectories(assets.resolve("objects"));
+                try(BufferedReader input=new BufferedReader(new InputStreamReader(getAssets().open("objects.txt")))){
+                    String line;
+                    while((line=input.readLine())!=null){
+                        String[] fields=line.split(" ");
+                        Path object=objects.resolve(fields[0]).normalize();
+                        if(!object.startsWith(objects)) throw new IOException("Invalid client asset");
+                        Files.createDirectories(object.getParent());
+                        download(object,new URL(fields[1]),fields[2]);
+                    }
+                }
+                report(ui,0,"5   Starting Minecraft Java 1.21.11 demo");
+            }else report(ui,0,"4   Generating 48 × 48 Overworld columns");
             System.loadLibrary("voxyhost");
-            report(ui,1,startVM(root.toString()));
+            report(ui,1,startVM(root.toString(),demo?getApplicationInfo().nativeLibraryDir:null));
         } catch (Exception | LinkageError failure) {
             report(ui,1,failure.toString());
         }

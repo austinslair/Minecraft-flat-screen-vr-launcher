@@ -1,5 +1,9 @@
+#ifndef VOXY_CLIENT_ONLY
 #include "../bridge/mesh.h"
 #include "../menu.h"
+#endif
+#include <string>
+#include <vector>
 #include <jni.h>
 #include <EGL/egl.h>
 #include <dlfcn.h>
@@ -21,6 +25,7 @@ void stage(const string& name) {
     }
 }
 
+#ifndef VOXY_CLIENT_ONLY
 struct Context {
     EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLSurface surface=EGL_NO_SURFACE;
@@ -106,7 +111,8 @@ void JNICALL draw(JNIEnv* env,jclass,jstring vertex,jstring fragment) {
     if(!error.empty()) env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),error.c_str());
 }
 
-string launch(const string& root,const string& home) {
+#endif
+string launch(const string& root,const string& home,const string& natives={}) {
     stageFile=root+"/stage";
     // Dedicated process. Keep relative Log4j and game paths in private storage.
     if(chdir(root.c_str())!=0) return "Cannot enter private game directory";
@@ -134,8 +140,12 @@ string launch(const string& root,const string& home) {
         "-XX:ErrorFile="+root+"/hotspot.log",
         "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
+    const bool client=!natives.empty();
+    string platform[]={"-Djava.library.path="+natives,"-Dorg.lwjgl.librarypath="+natives,
+        "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true"};
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});
+    if(client) for(auto& option:platform) flags.push_back({option.data(),nullptr});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;
@@ -144,9 +154,13 @@ string launch(const string& root,const string& home) {
     if(status!=JNI_OK) return "Java VM startup failed "+std::to_string(status);
     string result="OpenJDK could not run Bootstrap";
     stage("Java bootstrap lookup");
-    auto cls=env->FindClass("dev/voxyquest/runtime/Bootstrap");
+    auto cls=env->FindClass(client?"dev/voxyquest/runtime/ClientEntry":"dev/voxyquest/runtime/Bootstrap");
+    bool ready=cls && client;
+#ifndef VOXY_CLIENT_ONLY
     JNINativeMethod method{const_cast<char*>("draw"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;)V"),reinterpret_cast<void*>(draw)};
-    if(cls && !env->RegisterNatives(cls,&method,1)) {
+    if(cls && !client) ready=!env->RegisterNatives(cls,&method,1);
+#endif
+    if(ready) {
         auto run=env->GetStaticMethodID(cls,"run","()Ljava/lang/String;");
         stage("Minecraft startup");
         auto text=run?static_cast<jstring>(env->CallStaticObjectMethod(cls,run)):nullptr;
@@ -166,13 +180,20 @@ string launch(const string& root,const string& home) {
 
 #ifdef __ANDROID__
 extern "C" JNIEXPORT jstring JNICALL
-Java_dev_voxyquest_runtime_RuntimeService_startVM(JNIEnv* art,jclass,jstring path) {
+Java_dev_voxyquest_runtime_RuntimeService_startVM(JNIEnv* art,jclass,jstring path,jstring nativePath) {
     auto chars=art->GetStringUTFChars(path,nullptr);
     if(!chars) return nullptr;
     string root(chars),result;
     art->ReleaseStringUTFChars(path,chars);
+    string natives;
+    if(nativePath){
+        auto dir=art->GetStringUTFChars(nativePath,nullptr);
+        if(!dir) return nullptr;
+        natives=dir;
+        art->ReleaseStringUTFChars(nativePath,dir);
+    }
     // Never pass ART's JNIEnv or references to HotSpot.
-    std::thread worker([&]{result=launch(root,root+"/jre");});
+    std::thread worker([&]{result=launch(root,root+"/jre",natives);});
     worker.join();
     return art->NewStringUTF(result.c_str());
 }

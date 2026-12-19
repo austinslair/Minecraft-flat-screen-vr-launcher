@@ -19,7 +19,10 @@ for i in {1..90}; do
   sleep 2
 done
 adb shell input keyevent 82
-if [[ "${1:-}" == explorer ]]; then
+if [[ "${1:-}" == client ]]; then
+  adb install build/client/VoxyQuest-Client.apk
+  adb shell am start -W -n dev.voxyquest.client/dev.voxyquest.runtime.ClientActivity
+elif [[ "${1:-}" == explorer ]]; then
   adb install build/runtime/VoxyQuest-Overworld-VR.apk
   adb shell am start -W -n dev.voxyquest.explorer/dev.voxyquest.runtime.ExplorerActivity
 else
@@ -44,6 +47,20 @@ adb shell input tap "$x" "$y"
 for i in {1..64}; do
   sleep 2
   snapshot
+  if [[ "${1:-}" == client ]]; then
+    stage=$(adb shell run-as dev.voxyquest.client cat files/client-stage 2>/dev/null || true)
+    echo "Android client stage: $stage"
+    if grep -iq 'text="close"' screen.xml || [[ $stage == *Error* || $stage == *Exception* ]]; then
+      cat screen.xml
+      adb shell run-as dev.voxyquest.client cat files/demo/logs/latest.log 2>/dev/null | tail -40 | cut -c1-200 || true
+      adb shell run-as dev.voxyquest.client cat files/client-history > history.txt
+      cat history.txt
+      grep -Fxq "LWJGL core loaded" history.txt
+      grep -Fxq "Starting Minecraft 1.21.11 demo" history.txt
+      exit 0
+    fi
+    continue
+  fi
   if [[ "${1:-}" == explorer ]] && grep -qi 'enter vr' screen.xml; then
     adb exec-out screencap -p > setup.png
     adb shell am force-stop dev.voxyquest.explorer

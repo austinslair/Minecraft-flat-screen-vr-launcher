@@ -106,4 +106,20 @@ for line in mapping.splitlines():
         if key in types and name.startswith('net.minecraft.'):
             symbols[key] = target
 assert types <= symbols.keys()
+if 'client' in sys.argv[3:]:
+    index=version['assetIndex']
+    data=verified(index)
+    symbols['assetIndex']=index['id']
+    (assets/'index.txt').write_text(index['id']+'\n'+index['url']+'\n'+hashlib.sha256(data).hexdigest()+'\n')
+    # Minimal startup resources. Localized strings and audio need a later full sync.
+    hashes={info['hash'] for name,info in json.loads(data)['objects'].items()
+            if not name.startswith(('minecraft/sounds/','minecraft/lang/')) and name!='minecraft/sounds.json'}
+    def object_line(digest):
+        key=digest[:2]+'/'+digest
+        url='https://resources.download.minecraft.net/'+key
+        blob=verified({'url':url,'sha1':digest})
+        return key+' '+url+' '+hashlib.sha256(blob).hexdigest()
+    with ThreadPoolExecutor(6) as pool:
+        (assets/'objects.txt').write_text(''.join(line+'\n' for line in pool.map(object_line,sorted(hashes))))
+    print('Startup assets',len(hashes))
 (root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))
