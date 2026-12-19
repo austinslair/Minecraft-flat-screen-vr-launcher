@@ -52,7 +52,6 @@ import java.nio.ByteOrder;
 import dev.voxyquest.bridge.MeshBridge;
 public class Vanilla {{
     public static void main(String[] args) throws Exception {{
-        System.load(args[0]);
         try (var storage = new {cls('ByteBufferBuilder')}(2048)) {{
             var b = new {cls('BufferBuilder')}(storage,
                 {cls('VertexFormat$Mode')}.{method('VertexFormat$Mode','QUADS')},

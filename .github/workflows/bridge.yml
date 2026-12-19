@@ -20,7 +20,8 @@ jobs:
       - name: Compile vanilla vertex fixture
         run: |
           cd "$RUNNER_TEMP/client"
-          javac -proc:none -cp '*' -d . "$GITHUB_WORKSPACE/renderer/bridge/MeshBridge.java" Vanilla.java
+          javac -proc:none -cp '*' -d . "$GITHUB_WORKSPACE/renderer/bridge/MeshBridge.java" "$GITHUB_WORKSPACE/renderer/tests/RunFixture.java"
+          javac -proc:none -cp ".:*" -d fixture Vanilla.java
       - name: Draw real client mesh with client shaders via JNI
         run: |
           sudo apt-get update -qq
@@ -28,4 +29,4 @@ jobs:
           g++ -shared -fPIC -std=c++17 -Wall -Werror -O2 -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
             renderer/tests/jni_test.cpp renderer/bridge/upload.cpp -lGLESv2 -lEGL -o "$RUNNER_TEMP/client/libmesh.so"
           cd "$RUNNER_TEMP/client"
-          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 java -cp '.:*' Vanilla "$PWD/libmesh.so" position_tex_color.vsh position_tex_color.fsh
+          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 java -cp '.:*' dev.voxyquest.tests.RunFixture "$PWD/libmesh.so" position_tex_color.vsh position_tex_color.fsh
