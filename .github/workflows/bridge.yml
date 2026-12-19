@@ -1,0 +1,19 @@
+name: Minecraft bridge
+on:
+  push:
+    branches: [renderer/native-stereo]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Resolve verified client fixtures
+        run: python3 renderer/tests/client.py "$RUNNER_TEMP/client"
