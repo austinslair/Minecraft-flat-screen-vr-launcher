@@ -1,0 +1,27 @@
+name: Android Java runtime
+on:
+  push:
+    branches: [renderer/native-stereo]
+    paths: ['renderer/runtime/**', '.github/workflows/runtime.yml', 'renderer/menu.*', 'renderer/eye.h']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify runtime archives and official client metadata
+        run: |
+          python3 renderer/runtime/prepare.py build/runtime
+          cd build/runtime/jre
+          ls -la lib
+          for lib in lib/server/libjvm.so lib/lib{java,jli,verify,zip,net,nio}.so; do
+            echo "$lib"
+            readelf -d "$lib" | grep NEEDED
+          done
