@@ -18,11 +18,11 @@ cp prefab/modules/openxr_loader/libs/android.arm64-v8a/libopenxr_loader.so lib/a
 "$tools/aapt2" link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml -o raw.apk
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
 mkdir -p classes
-javac --release 8 -cp "$platform" -d classes "$src/BridgeActivity.java" "$src/../bridge/MeshBridge.java"
+javac --release 8 -cp "$platform" -d classes "$src/BridgeActivity.java" "$src/../bridge/MeshBridge.java" "$src/../bridge/BlockSection.java"
 "$tools/d8" --min-api 29 --lib "$platform" --output . classes/dev/voxyquest/bridge/*.class
 zip -q raw.apk classes.dex lib/arm64-v8a/*.so
 "$tools/zipalign" -f 4 raw.apk aligned.apk
 keytool -genkeypair -keystore test.jks -storepass android -keypass android -alias stereo -keyalg RSA -validity 365 -dname "CN=Stereo Test"
-"$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out VoxyQuest-Bridge-Test.apk aligned.apk
-"$tools/apksigner" verify --verbose VoxyQuest-Bridge-Test.apk
-"$tools/aapt" dump badging VoxyQuest-Bridge-Test.apk | head -30 || true
+"$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out VoxyQuest-Chunk-Test.apk aligned.apk
+"$tools/apksigner" verify --verbose VoxyQuest-Chunk-Test.apk
+"$tools/aapt" dump badging VoxyQuest-Chunk-Test.apk | head -30 || true

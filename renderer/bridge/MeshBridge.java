@@ -6,24 +6,34 @@ import java.nio.ByteBuffer;
 public final class MeshBridge {
     private MeshBridge() {}
 
-    public static void upload(ByteBuffer vertices, ByteBuffer rgba, int width, int height) {
+    public static void upload(ByteBuffer vertices, ByteBuffer rgba, int width, int height, int stride) {
         if (!vertices.isDirect() || !rgba.isDirect() || vertices.remaining()==0 ||
-            vertices.remaining()%96!=0 || width<=0 || height<=0 ||
+            (stride!=24 && stride!=32) || vertices.remaining()%(4*stride)!=0 || width<=0 || height<=0 ||
             (long)width*height != rgba.remaining()/4 || rgba.remaining()%4!=0)
-            throw new IllegalArgumentException("Expected complete POSITION_TEX_COLOR quads and RGBA8 data");
-        uploadDirect(vertices.slice(),rgba.slice(),width,height);
+            throw new IllegalArgumentException("Expected complete textured or block quads and RGBA8 data");
+        uploadDirect(vertices.slice(),rgba.slice(),width,height,stride);
     }
-    private static native void uploadDirect(ByteBuffer vertices,ByteBuffer rgba,int width,int height);
+    private static native void uploadDirect(ByteBuffer vertices,ByteBuffer rgba,int width,int height,int stride);
 
     public static void verify(ByteBuffer vertices,ByteBuffer rgba,String vs,String fs) {
         beginTest(vs,fs);
         try {
-            upload(vertices,rgba,2,2);
+            upload(vertices,rgba,2,2,24);
             verifyPixels();
         } finally {
             endTest();
         }
     }
+    public static void verifySection(ByteBuffer vertices,ByteBuffer rgba) {
+        beginTest(null,null);
+        try {
+            upload(vertices,rgba,256,16,32);
+            verifySectionPixels();
+        } finally {
+            endTest();
+        }
+    }
+    private static native void verifySectionPixels();
     private static native void beginTest(String vs,String fs);
     private static native void verifyPixels();
     private static native void endTest();

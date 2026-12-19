@@ -29,13 +29,13 @@ measure headset frame rate.
 
 ## Quest OpenGL compatibility test
 
-Download the VoxyQuest-Bridge-Test artifact from the Native stereo renderer
-workflow and extract the ZIP. Install VoxyQuest-Bridge-Test.apk with the same
+Download the VoxyQuest-Chunk-Test artifact from the Native stereo renderer
+workflow and extract the ZIP. Install VoxyQuest-Chunk-Test.apk with the same
 sideloading method as the sphere test. This APK has a separate package name
 and no Minecraft or account dependencies.
 
-    adb install VoxyQuest-Bridge-Test.apk
-    adb shell am start -n dev.voxyquest.bridgetest/dev.voxyquest.bridge.BridgeActivity
+    adb install VoxyQuest-Chunk-Test.apk
+    adb shell am start -n dev.voxyquest.chunktest/dev.voxyquest.bridge.BridgeActivity
     adb logcat -s VoxyStereo
 
 Face forward and allow the scene to warm up. Check the glass on your left,
@@ -55,18 +55,18 @@ data. A 120 Hz display has 8.33 ms per frame. This simple scene does not predict
 Minecraft performance. No Minecraft settings or mod files are touched.
 
 Use the Quest menu to exit. Debug builds use temporary keys. If a later build
-has a signature conflict, uninstall only dev.voxyquest.bridgetest.
+has a signature conflict, uninstall only dev.voxyquest.chunktest.
 
 ## Stability checks
 
-Launch VoxyQuest Bridge Test and leave it running for three minutes.
+Launch VoxyQuest Chunk Test and leave it running for three minutes.
 This build keeps the screen awake and processes the Android input queue on
 the UI looper. Frame stalls of 100 ms or more, session transitions, renderer
 errors and two-second performance samples are saved in private storage.
 Retrieve the log from an authorized developer computer after the test exits.
 
-    adb exec-out run-as dev.voxyquest.bridgetest cat files/valley.log > valley.txt
-    adb shell dumpsys activity exit-info dev.voxyquest.bridgetest
+    adb exec-out run-as dev.voxyquest.chunktest cat files/valley.log > valley.txt
+    adb shell dumpsys activity exit-info dev.voxyquest.chunktest
 
 If the app was started again, substitute previous.log for valley.log.
 Android may terminate the process without an in-app diagnostic. The exit
@@ -97,19 +97,20 @@ of pixels differ by over three levels in any RGB channel.
 
 ## Minecraft vertex bridge milestone
 
-The Bridge Test sends six textured faces from Android Java through JNI into
-a native vertex buffer. Look for a rotating blue cube with orange diamond
-inlays above the river, near the center. Its cutouts should reveal the scene.
-The cube shares the terrain depth buffer and is drawn separately for each
-located view. Java does no per-eye allocation. The test installs alongside
-the previous Valley builds.
+The Chunk Test sends a procedurally generated 16 × 16 × 16 lighthouse
+island section from Android Java to the native renderer once during startup.
+Look for a red and white tower with a gold light, green trees and a rocky
+underside. Check the edges and light as the island turns. The geometry stays
+resident while the surrounding valley continues to recycle terrain.
 
-The separate Minecraft bridge CI job resolves 1.21.11 client artifacts and
-mappings into runner temporary storage. It uses the signed client classes
-to construct a POSITION_TEX_COLOR quad, translates the client shader pair,
-then checks UV orientation, color tint and transparent pixels with Mesa.
-The APK contains no game JAR, shaders or assets from that client.
+The Minecraft bridge workflow compares every vertex field except padding
+with a section created by the signed Java Edition 1.21.11 BufferBuilder.
+The native pixel check renders the client-built mesh from two positions and
+checks the colors and horizontal displacement of the lamp. The existing
+24-byte textured-quad test uses the client's own vertex and fragment shaders.
+The section uses an original shader with directional shading, packed normals
+and a simplified sky and block light model.
 
-Scope is one static batch, RGBA8 texture and the 24-byte position/UV/color
-layout. There is no game loop integration, chunk-format support, full desktop
-GL implementation or claim of mod compatibility at this stage.
+No Minecraft code or game assets are packaged in the APK. The test covers
+one static section and does not yet run Minecraft, load saves or measure
+performance in a full game world.

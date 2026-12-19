@@ -25,7 +25,7 @@ jobs:
       - name: Draw real client mesh with client shaders via JNI
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libgles-dev libegl-dev libgl1-mesa-dri
+          sudo apt-get install -y libgles-dev libegl-dev libopenxr-dev libgl1-mesa-dri
           g++ -shared -fPIC -std=c++17 -Wall -Werror -O2 -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
             renderer/tests/jni_test.cpp renderer/bridge/upload.cpp -lGLESv2 -lEGL -o "$RUNNER_TEMP/client/libmesh.so"
           cd "$RUNNER_TEMP/client"

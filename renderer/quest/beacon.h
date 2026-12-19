@@ -9,13 +9,18 @@ constexpr char vertex[]=R"(#version 330 core
 in vec2 UV0;
 in vec4 Color;
 in vec3 Position;
+in ivec2 UV2;
+in vec3 Normal;
 layout(std140) uniform Projection { mat4 clip; };
 layout(std140) uniform DynamicTransforms { mat4 view; vec4 tint; vec4 offset; mat4 uvMatrix; };
 out vec2 coord;
 out vec4 shade;
 void main(){
     coord=(uvMatrix*vec4(UV0,0,1)).xy;
-    shade=tint*Color;
+    float sun=max(0.,dot(Normal,normalize(vec3(-.45,1.,.55))));
+    float sky=(.54+.52*sun)*float(UV2.y)/240.;
+    float light=max(sky,float(UV2.x)/240.);
+    shade=tint*Color*vec4(vec3(light),1.);
     gl_Position=clip*(view*vec4(Position+offset.xyz,1));
 })";
 constexpr char fragment[]=R"(#version 330 core
@@ -45,9 +50,9 @@ inline void draw(const voxy::Mesh& mesh,const XrView& eye,float t) {
         2*(x*y-w*z),1-2*(x*x+z*z),2*(y*z+w*x),0,
         2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y),0,
         0,0,0,1};
-    const float c=cosf(.45f*t),s=sinf(.45f*t);
+    const float c=cosf(.26f*t),s=sinf(.26f*t);
     const voxy::Matrix model={c,0,-s,0, 0,1,0,0, s,0,c,0,
-        -p.x,-.29f+.045f*sinf(t)-p.y,-1.8f-p.z,1};
+        -p.x,-.24f-p.y,-1.98f-p.z,1};
     const auto f=eye.fov;
     float l=tanf(f.angleLeft),r=tanf(f.angleRight),b=tanf(f.angleDown),u=tanf(f.angleUp);
     constexpr float nearZ=.045f,farZ=48;

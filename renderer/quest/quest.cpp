@@ -178,12 +178,12 @@ struct Test {
             INFO("Compatibility scene initialization failed: %s",scene.error.c_str());
             return false;
         }
-        if(!scene.beaconMesh.init(beacon::vertex,beacon::fragment,scene.error)){
+        if(!scene.beaconMesh.init(beacon::vertex,beacon::fragment,scene.error,voxy::Format::Block)){
             INFO("Beacon init failed %s",scene.error.c_str());
             return false;
         }
         jclass type=env->GetObjectClass(activity);
-        jmethodID upload=env->GetMethodID(type,"uploadBeacon","()V");
+        jmethodID upload=env->GetMethodID(type,"uploadSection","()V");
         env->DeleteLocalRef(type);
         voxy::destination=&scene.beaconMesh;
         if(upload) env->CallVoidMethod(activity,upload);
@@ -194,8 +194,8 @@ struct Test {
             INFO("%s","Java mesh upload failed");
             return false;
         }
-        if(scene.beaconMesh.count!=36) return false;
-        INFO("%s","Java upload complete: six textured quads");
+        if(scene.beaconMesh.count<6) return false;
+        INFO("Section ready: %d visible block faces",scene.beaconMesh.count/6);
         if (!renderer.attach(session, space, chain, ci.width, ci.height, names.data(), count)) return false;
         bool active = false;
         unsigned pairs = 0;
@@ -300,7 +300,7 @@ extern "C" void ANativeActivity_onCreate(ANativeActivity* activity, void*, size_
     };
     test->worker = std::thread([activity,test] {
         journal.open(activity->internalDataPath);
-        INFO("%s","Java bridge test started");
+        INFO("%s","Block section test started");
         JNIEnv* env = nullptr;
         if (activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
             ANativeActivity_finish(activity);

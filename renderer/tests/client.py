@@ -73,6 +73,7 @@ public class Vanilla {{
                 for(int j=0;j<data.remaining();j++)
                     if(j%32!=31 && packed.get(j)!=data.get(j))
                         throw new AssertionError("BLOCK byte mismatch at "+j);
+                MeshBridge.verifySection(data,BlockSection.atlas());
                 System.out.println("Matched vanilla BLOCK layout for "+data.remaining()/128+" quads");
             }}
         }}
