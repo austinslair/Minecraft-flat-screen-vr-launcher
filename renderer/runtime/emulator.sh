@@ -2,11 +2,15 @@
 # Exercise the same app on a clean CI emulator, including service isolation.
 set -euo pipefail
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 image='system-images;android-32;default;x86_64'
 sdkmanager "emulator" "$image" >/dev/null
 echo no | avdmanager create avd --name runtime --package "$image" --force
+emulator -list-avds
+test -f "$ANDROID_AVD_HOME/runtime.ini"
 if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-emulator -avd runtime -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+emulator -avd runtime -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for i in {1..90}; do
@@ -22,6 +26,7 @@ snapshot() {
   adb exec-out cat /sdcard/screen.xml > screen.xml
 }
 snapshot
+cat screen.xml
 read -r x y < <(python3 - <<'PY'
 import re
 from xml.etree import ElementTree
@@ -34,7 +39,7 @@ adb shell input tap "$x" "$y"
 for i in {1..36}; do
   sleep 2
   snapshot
-  if grep -q 'PASS  Java 21' screen.xml; then echo "Android OpenJDK and GLES passed"; exit 0; fi
+  if grep -Eq 'PASS +Java 21' screen.xml; then echo "Android OpenJDK and GLES passed"; exit 0; fi
   if grep -iq 'text="close"' screen.xml; then break; fi
 done
 cat screen.xml
