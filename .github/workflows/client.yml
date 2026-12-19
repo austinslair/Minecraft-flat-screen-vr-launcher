@@ -53,7 +53,7 @@ jobs:
           bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
       - name: Compile native bindings and package client
         run: bash renderer/client/build.sh
-      - name: Verify real Minecraft window, GLES device and native shader link
+      - name: Verify real Minecraft window, GLES draw and frame capture
         if: matrix.target == 'x86_64'
         run: bash renderer/runtime/emulator.sh client
       - uses: actions/upload-artifact@v4

@@ -74,7 +74,9 @@ for i in {1..64}; do
       grep -q "^Minecraft texture verified .*copy and fence passed" history.txt
       grep -q "^GLES linked " history.txt
       grep -q "^GLES draw " history.txt
-      echo "First client draw submitted. World rendering is not tested here."
+      grep -q "^GLES frame " history.txt
+      grep -q "Static startup capture" screen.xml
+      echo "First nonuniform client frame captured. World rendering is not tested here."
       exit 0
     fi
     continue

@@ -153,9 +153,13 @@ JNIEXPORT jboolean JNICALL GPU(unmap)(JNIEnv*,jclass,jint id){
     glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     return ok;
 }
+JNIEXPORT jboolean JNICALL GPU(readFrame)(JNIEnv*,jclass,jint,jint,jint,jobject);
 JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject dest){
+    return GPU(readFrame)(env,nullptr,id,1,1,dest);
+}
+JNIEXPORT jboolean JNICALL GPU(readFrame)(JNIEnv* env,jclass,jint id,jint w,jint h,jobject dest){
     auto ptr=env->GetDirectBufferAddress(dest);
-    if(!ptr || env->GetDirectBufferCapacity(dest)<4) return false;
+    if(!ptr || w<1 || h<1 || env->GetDirectBufferCapacity(dest)/4<static_cast<jlong>(w)*h) return false;
     GLint old=0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&old);
     GLuint read=0;
@@ -163,7 +167,7 @@ JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject des
     glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,id,0);
     bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-    if(ok) glReadPixels(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,ptr);
+    if(ok) glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,ptr);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,old);
     glDeleteFramebuffers(1,&read);
     return ok && glGetError()==GL_NO_ERROR;

@@ -14,6 +14,16 @@ import java.util.ArrayList;
 public final class RuntimeService extends Service {
     private static native String startVM(String directory,String nativePath);
     private boolean started;
+    private FileObserver capture;
+    private void watchFrame(Path root,Messenger ui) throws IOException {
+        Files.deleteIfExists(root.resolve("frame.rgba"));
+        capture=new FileObserver(root.toFile(),FileObserver.MOVED_TO){
+            @Override public void onEvent(int event,String name){
+                if("frame.rgba".equals(name)) report(ui,1,"PASS First client frame captured");
+            }
+        };
+        capture.startWatching();
+    }
     private final Messenger requests = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         Messenger ui = message.replyTo;
         if (!started) {
@@ -28,6 +38,7 @@ public final class RuntimeService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return requests.getBinder(); }
     @Override public void onDestroy() {
+        if(capture!=null) capture.stopWatching();
         super.onDestroy();
         // HotSpot does not support a second creation in this private process.
         android.os.Process.killProcess(android.os.Process.myPid());
@@ -73,6 +84,7 @@ public final class RuntimeService extends Service {
                         download(object,new URL(fields[1]),fields[2]);
                     }
                 }
+                watchFrame(root,ui);
                 report(ui,0,"5   Starting Minecraft Java 1.21.11 demo");
             }else report(ui,0,"4   Generating 48 × 48 Overworld columns");
             System.loadLibrary("voxyhost");
