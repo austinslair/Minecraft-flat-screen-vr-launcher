@@ -18,7 +18,7 @@ public final class VoxyDevice implements GpuDevice {
     public VoxyDevice(Object shaders) throws Exception {
         gl=new Gles();
         programs=new Programs(gl,(fyy)shaders);
-        transfers=new Transfers(gl);
+        transfers=new Transfers(gl,programs);
     }
     public String getImplementationInformation(){return gl.version+" / "+gl.renderer;}
     public String getVendor(){return gl.vendor;}
@@ -102,7 +102,7 @@ public final class VoxyDevice implements GpuDevice {
         private final AddressMode u,v;
         private final FilterMode min,mag;
         private final OptionalDouble max;
-        private int id;
+        int id;
         Sampler(AddressMode u,AddressMode v,FilterMode min,FilterMode mag,OptionalDouble max){
             gl.check();
             this.u=u;this.v=v;this.min=min;this.mag=mag;this.max=max;

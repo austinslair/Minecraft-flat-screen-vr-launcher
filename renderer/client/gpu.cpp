@@ -280,3 +280,84 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint level
     return ok && glGetError()==GL_NO_ERROR;
 }
 }
+
+extern "C" {
+JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint w,jint h){
+    GLuint fb=0;
+    glGenFramebuffers(1,&fb);
+    glBindFramebuffer(GL_FRAMEBUFFER,fb);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,0);
+    if(depth) glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,0);
+    glViewport(0,0,w,h);
+    if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE || glGetError()){
+        glDeleteFramebuffers(1,&fb);
+        return 0;
+    }
+    return fb;
+}
+JNIEXPORT void JNICALL GPU(endPass)(JNIEnv*,jclass,jint fbo){
+    GLuint fb=fbo;
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+    glDeleteFramebuffers(1,&fb);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(true,true,true,true);
+    glDepthMask(true);
+    glActiveTexture(GL_TEXTURE0);
+}
+JNIEXPORT void JNICALL GPU(scissor)(JNIEnv*,jclass,jint x,jint y,jint w,jint h){
+    if(w<0) glDisable(GL_SCISSOR_TEST);
+    else {glEnable(GL_SCISSOR_TEST);glScissor(x,y,w,h);}
+}
+JNIEXPORT void JNICALL GPU(pipeline)(JNIEnv*,jclass,jint program,jboolean cull,jboolean rgb,jboolean alpha,
+                                     jboolean depth,jint test,jint src,jint dst,jint srcA,jint dstA){
+    glUseProgram(program);
+    if(cull) glEnable(GL_CULL_FACE);else glDisable(GL_CULL_FACE);
+    glColorMask(rgb,rgb,rgb,alpha);
+    glDepthMask(depth);
+    if(test){glEnable(GL_DEPTH_TEST);glDepthFunc(test);}else glDisable(GL_DEPTH_TEST);
+    if(src<0) glDisable(GL_BLEND);
+    else {glEnable(GL_BLEND);glBlendFuncSeparate(src,dst,srcA,dstA);}
+}
+JNIEXPORT void JNICALL GPU(uniform)(JNIEnv* env,jclass,jint program,jstring name,jint buffer,jlong offset,jlong size){
+    const char* text=env->GetStringUTFChars(name,nullptr);
+    if(!text) return;
+    GLuint block=glGetUniformBlockIndex(program,text);
+    env->ReleaseStringUTFChars(name,text);
+    if(block!=GL_INVALID_INDEX){
+        glUniformBlockBinding(program,block,block);
+        glBindBufferRange(GL_UNIFORM_BUFFER,block,buffer,offset,size);
+    }
+}
+JNIEXPORT void JNICALL GPU(bind)(JNIEnv* env,jclass,jint program,jstring name,jint slot,jint texture,jint sampler){
+    const char* text=env->GetStringUTFChars(name,nullptr);
+    if(!text) return;
+    GLint loc=glGetUniformLocation(program,text);
+    env->ReleaseStringUTFChars(name,text);
+    if(loc>=0){
+        glActiveTexture(GL_TEXTURE0+slot);
+        glBindTexture(GL_TEXTURE_2D,texture);
+        glBindSampler(slot,sampler);
+        glUniform1i(loc,slot);
+    }
+}
+JNIEXPORT void JNICALL GPU(vertices)(JNIEnv*,jclass,jint buffer,jint count){
+    glBindBuffer(GL_ARRAY_BUFFER,buffer);
+    for(int i=0;i<16;++i){
+        if(i<count) glEnableVertexAttribArray(i);
+        else glDisableVertexAttribArray(i);
+    }
+}
+JNIEXPORT void JNICALL GPU(attribute)(JNIEnv*,jclass,jint index,jint count,jint type,jboolean normalized,jint stride,jlong offset){
+    auto ptr=reinterpret_cast<const void*>(offset);
+    if(!normalized && type!=GL_FLOAT) glVertexAttribIPointer(index,count,type,stride,ptr);
+    else glVertexAttribPointer(index,count,type,normalized,stride,ptr);
+}
+JNIEXPORT jint JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,jint first,jint count,jint instances){
+    if(index){
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index);
+        glDrawElementsInstanced(mode,count,bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,
+            reinterpret_cast<const void*>(static_cast<intptr_t>(first)*bytes),instances);
+    }else glDrawArrays(mode,first,count);
+    return glGetError();
+}
+}

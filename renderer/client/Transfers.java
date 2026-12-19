@@ -13,9 +13,10 @@ final class Transfers implements CommandEncoder {
     private final Gles gl;
     private boolean verified;
 
-    Transfers(Gles gl){this.gl=gl;}
+    private final Programs programs;
+    Transfers(Gles gl,Programs programs){this.gl=gl;this.programs=programs;}
 
-    private VoxyDevice.Buffer buffer(GpuBufferSlice slice){
+    VoxyDevice.Buffer buffer(GpuBufferSlice slice){
         gl.check();
         var b=(VoxyDevice.Buffer)slice.buffer();
         if(b.isClosed() || b.mapped || slice.offset()<0 || slice.length()<=0 ||
@@ -122,7 +123,7 @@ final class Transfers implements CommandEncoder {
         upload(t,direct(data),format.a(),w,level,layer,x,y,w,h);
     }
 
-    private int attachment(GpuTexture t){
+    int attachment(GpuTexture t){
         if(t==null) return 0;
         if(t.getDepthOrLayers()!=1) throw new UnsupportedOperationException("Layered framebuffer");
         return texture(t).id;
@@ -146,7 +147,8 @@ final class Transfers implements CommandEncoder {
         return createRenderPass(name,color,clear,null,OptionalDouble.empty());
     }
     public RenderPass createRenderPass(Supplier<String> name,GpuTextureView color,OptionalInt clear,GpuTextureView depth,OptionalDouble z){
-        throw new UnsupportedOperationException("Render pass: "+name.get());
+        gl.check();
+        return new Pass(this,gl,programs,color,clear,depth,z);
     }
     public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level){
         copyTextureToBuffer(t,dst,offset,done,level,0,0,t.getWidth(level),t.getHeight(level));

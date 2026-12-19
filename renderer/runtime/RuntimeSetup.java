@@ -95,7 +95,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
                 String line;
                 while((line=history.readLine())!=null){
                     if(line.startsWith("Minecraft texture verified ") || line.startsWith("GLES linked ") ||
-                       line.startsWith("Pipeline ") || line.startsWith("Render pass: "))
+                       line.startsWith("GLES draw ") || line.startsWith("Pipeline ") || line.startsWith("Render pass: "))
                         result.append("\n").append(line,0,Math.min(line.length(),160));
                     if(result.length()>540) break;
                 }

@@ -1,0 +1,155 @@
+import com.mojang.blaze3d.buffers.*;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import dev.voxyquest.runtime.ClientEntry;
+import dev.voxyquest.runtime.Gles;
+import java.util.*;
+import java.util.function.Supplier;
+
+/** Single-target passes for the vanilla GUI. Names a/b are pinned to 1.21.11. */
+final class Pass implements RenderPass {
+    private final Transfers encoder;
+    private final Gles gl;
+    private final Programs programs;
+    private final Map<String,GpuBufferSlice> uniforms=new HashMap<>();
+    private record Binding(GpuTextureView view,VoxyDevice.Sampler sampler){}
+    private final Map<String,Binding> textures=new HashMap<>();
+    private int fbo;
+    private RenderPipeline pipeline;
+    private GpuBuffer vertex,index;
+    private VertexFormat.a indexType;
+    private static boolean reported;
+
+    Pass(Transfers encoder,Gles gl,Programs programs,GpuTextureView color,OptionalInt clear,
+         GpuTextureView depth,OptionalDouble z){
+        this.encoder=encoder;this.gl=gl;this.programs=programs;
+        var c=target(color);
+        var d=depth==null?null:target(depth);
+        if(clear.isPresent() && z.isPresent()) encoder.clearColorAndDepthTextures(c,clear.getAsInt(),d,z.getAsDouble());
+        else if(clear.isPresent()) encoder.clearColorTexture(c,clear.getAsInt());
+        else if(z.isPresent() && d!=null) encoder.clearDepthTexture(d,z.getAsDouble());
+        fbo=Gles.beginPass(encoder.attachment(c),encoder.attachment(d),c.getWidth(0),c.getHeight(0));
+        if(fbo==0) throw new IllegalStateException("Incomplete framebuffer");
+    }
+    private static VoxyDevice.Texture target(GpuTextureView v){
+        if(v.isClosed() || v.baseMipLevel()!=0) throw new IllegalArgumentException("Invalid pass target");
+        return (VoxyDevice.Texture)v.texture();
+    }
+    private void check(){
+        gl.check();
+        if(fbo==0) throw new IllegalStateException("Closed pass");
+    }
+    public void close(){if(fbo!=0){check();Gles.endPass(fbo);fbo=0;}}
+    public void pushDebugGroup(Supplier<String> name){check();}
+    public void popDebugGroup(){check();}
+    public void enableScissor(int x,int y,int w,int h){check();Gles.scissor(x,y,w,h);}
+    public void disableScissor(){check();Gles.scissor(0,0,-1,0);}
+    public void setPipeline(RenderPipeline p){check();pipeline=p;}
+    public void bindTexture(String name,GpuTextureView v,fzf sampler){
+        check();
+        if(v==null) textures.remove(name);
+        else textures.put(name,new Binding(v,(VoxyDevice.Sampler)sampler));
+    }
+    public void setUniform(String name,GpuBuffer data){setUniform(name,data.slice());}
+    public void setUniform(String name,GpuBufferSlice data){check();uniforms.put(name,data);}
+    public void setVertexBuffer(int slot,GpuBuffer b){
+        check();
+        if(slot!=0) throw new UnsupportedOperationException("Multiple vertex streams");
+        vertex=b;
+    }
+    public void setIndexBuffer(GpuBuffer b,VertexFormat.a type){check();index=b;indexType=type;}
+    private static int factor(Enum<?> e){
+        return switch(e.name()){
+            case "ZERO" -> 0;
+            case "ONE" -> 1;
+            case "SRC_COLOR" -> 768;
+            case "ONE_MINUS_SRC_COLOR" -> 769;
+            case "SRC_ALPHA" -> 770;
+            case "ONE_MINUS_SRC_ALPHA" -> 771;
+            case "DST_ALPHA" -> 772;
+            case "ONE_MINUS_DST_ALPHA" -> 773;
+            case "DST_COLOR" -> 774;
+            case "ONE_MINUS_DST_COLOR" -> 775;
+            case "SRC_ALPHA_SATURATE" -> 776;
+            default -> throw new UnsupportedOperationException(e.name());
+        };
+    }
+    private void prepare(int base){
+        check();
+        int id=programs.compile(pipeline,null).id;
+        var blend=pipeline.getBlendFunction().orElse(null);
+        int depth=switch(pipeline.getDepthTestFunction()){
+            case NO_DEPTH_TEST -> 0;
+            case LESS_DEPTH_TEST -> 513;
+            case EQUAL_DEPTH_TEST -> 514;
+            case LEQUAL_DEPTH_TEST -> 515;
+            case GREATER_DEPTH_TEST -> 516;
+        };
+        Gles.pipeline(id,pipeline.isCull(),pipeline.isWriteColor(),pipeline.isWriteAlpha(),pipeline.isWriteDepth(),
+            depth,blend==null?-1:factor(blend.sourceColor()),blend==null?0:factor(blend.destColor()),
+            blend==null?0:factor(blend.sourceAlpha()),blend==null?0:factor(blend.destAlpha()));
+        for(var u:uniforms.entrySet()){
+            var s=u.getValue();
+            Gles.uniform(id,u.getKey(),encoder.buffer(s).id,s.offset(),s.length());
+        }
+        int slot=0;
+        for(String name:pipeline.getSamplers()){
+            var binding=textures.get(name);
+            if(binding==null) throw new IllegalStateException("Missing sampler "+name);
+            Gles.bind(id,name,slot++,encoder.attachment(target(binding.view)),binding.sampler.id);
+        }
+        var format=pipeline.getVertexFormat();
+        int stride=format.getVertexSize();
+        Gles.vertices(stride==0?0:encoder.buffer(vertex.slice()).id,format.getElements().size());
+        int i=0;
+        for(var element:format.getElements()){
+            int type=switch(element.type().name()){
+                case "FLOAT" -> 5126;
+                case "UBYTE" -> 5121;
+                case "BYTE" -> 5120;
+                case "SHORT" -> 5122;
+                case "USHORT" -> 5123;
+                case "INT" -> 5124;
+                case "UINT" -> 5125;
+                default -> throw new UnsupportedOperationException(element.toString());
+            };
+            boolean norm=element.usage().name().matches("COLOR|NORMAL");
+            Gles.attribute(i++,element.count(),type,norm,stride,(long)base*stride+format.getOffset(element));
+        }
+    }
+    private void submit(int buffer,int bytes,int first,int count,int instances){
+        int mode=switch(pipeline.getVertexFormatMode().name()){
+            case "TRIANGLES","QUADS","LINES" -> 4;
+            case "TRIANGLE_STRIP","LINE_STRIP" -> 5;
+            case "TRIANGLE_FAN" -> 6;
+            case "DEBUG_LINES" -> 1;
+            case "DEBUG_LINE_STRIP" -> 3;
+            default -> throw new UnsupportedOperationException(pipeline.getVertexFormatMode().name());
+        };
+        int error=Gles.draw(mode,buffer,bytes,first,count,instances);
+        if(error!=0) throw new IllegalStateException("GLES draw error "+error+" in "+pipeline.getLocation());
+        if(!reported && count>0 && instances>0){
+            try{ClientEntry.stage("GLES draw "+pipeline.getLocation()+" count "+count);}
+            catch(Exception e){throw new IllegalStateException(e);}
+            reported=true;
+        }
+    }
+    public void draw(int first,int count){prepare(0);submit(0,0,first,count,1);}
+    public void drawIndexed(int base,int first,int count,int instances){
+        if(first<0 || count<0 || ((long)first+count)*indexType.c>index.size())
+            throw new IllegalArgumentException("Index buffer range");
+        prepare(base);
+        submit(encoder.buffer(index.slice()).id,indexType.c,first,count,instances);
+    }
+    public <T> void drawMultipleIndexed(Collection<RenderPass.a<T>> list,GpuBuffer shared,VertexFormat.a type,
+                                       Collection<String> dynamic,T context){
+        for(var d:list){
+            setVertexBuffer(d.a(),d.b());
+            setIndexBuffer(d.c()==null?shared:d.c(),d.d()==null?type:d.d());
+            if(d.g()!=null) d.g().accept(context,this::setUniform);
+            drawIndexed(0,d.e(),d.f(),1);
+        }
+    }
+}
