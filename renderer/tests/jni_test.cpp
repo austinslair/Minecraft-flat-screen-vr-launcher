@@ -98,12 +98,11 @@ Java_dev_voxyquest_bridge_MeshBridge_verifySectionPixels(JNIEnv*,jclass) {
 namespace {
 // Only the CI probe borrows Minecraft's context. Restore its GL bindings
 // before returning to the game, including on a failed pixel check.
-struct ProbeTarget {
+struct RestoreGL {
     GLint program,vao,active,texture,sampler,read,draw,rb,viewport[4];
     GLboolean mask[4],enabled[5];
     const GLenum caps[5]={GL_DEPTH_TEST,GL_BLEND,GL_CULL_FACE,GL_STENCIL_TEST,GL_SCISSOR_TEST};
-    GLuint fbo=0,color=0;
-    ProbeTarget() {
+    RestoreGL() {
         glGetIntegerv(GL_CURRENT_PROGRAM,&program);
         glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
         glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
@@ -118,15 +117,8 @@ struct ProbeTarget {
         for(int i=0;i<5;++i) enabled[i]=glIsEnabled(caps[i]);
         glDisable(GL_SCISSOR_TEST);
         glColorMask(1,1,1,1);
-        glGenFramebuffers(1,&fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER,fbo);
-        glGenRenderbuffers(1,&color);
-        glBindRenderbuffer(GL_RENDERBUFFER,color);
-        glRenderbufferStorage(GL_RENDERBUFFER,GL_RGBA8,256,256);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,color);
-        glViewport(0,0,256,256);
     }
-    ~ProbeTarget() {
+    ~RestoreGL() {
         glUseProgram(program);
         glBindVertexArray(vao);
         glBindTexture(GL_TEXTURE_2D,texture);
@@ -135,8 +127,6 @@ struct ProbeTarget {
         glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
         glBindRenderbuffer(GL_RENDERBUFFER,rb);
-        glDeleteFramebuffers(1,&fbo);
-        glDeleteRenderbuffers(1,&color);
         glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
         glColorMask(mask[0],mask[1],mask[2],mask[3]);
         for(int i=0;i<5;++i) {
@@ -144,33 +134,89 @@ struct ProbeTarget {
         }
     }
 };
+
+// Test harness for a shared client context. Reuse all GL objects until
+// shutdown. Read pixels only at control points outside the timed sections.
+struct PanelProbe {
+    voxy::Menu panel;
+    GLuint fb[2]{},color[2]{};
+    GLuint texture=0;
+    int width=0,height=0;
+    bool init(std::string& error) {
+        if(!panel.init(error)) return false;
+        glGenFramebuffers(2,fb);
+        glGenRenderbuffers(2,color);
+        for(int i=0;i<2;i++) {
+            glBindFramebuffer(GL_FRAMEBUFFER,fb[i]);
+            glBindRenderbuffer(GL_RENDERBUFFER,color[i]);
+            glRenderbufferStorage(GL_RENDERBUFFER,GL_RGBA8,256,256);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,color[i]);
+            if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) return false;
+        }
+        return true;
+    }
+    ~PanelProbe(){
+        glDeleteFramebuffers(2,fb);
+        glDeleteRenderbuffers(2,color);
+    }
+    bool draw() {
+        voxy::Menu::Frame frame{panel,texture,width,height};
+        glViewport(0,0,256,256);
+        for(int eye=0;eye<2;eye++) {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[eye]);
+            XrView view{};
+            view.pose.orientation.w=1;
+            view.pose.position.x=eye?.03125f:-.03125f;
+            view.fov={-.78539816f,.78539816f,.78539816f,-.78539816f};
+            const float black[]={0,0,0,1};
+            glClearBufferfv(GL_COLOR,0,black);
+            if(!voxy::Menu::draw(&frame,eye,view,0)) return false;
+        }
+        return true;
+    }
+};
+thread_local PanelProbe* probe=nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_voxyquest_tests_TitleFrame_close(JNIEnv*,jclass) {
+    delete probe;
+    probe=nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_voxyquest_tests_TitleFrame_present(JNIEnv* env,jclass) {
+    RestoreGL guard;
+    if(!probe || !probe->draw())
+        env->ThrowNew(env->FindClass("java/lang/AssertionError"),"Missing live game target");
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_voxyquest_tests_TitleFrame_check(JNIEnv* env,jclass,jint id,jint width,jint height) {
-    ProbeTarget target;
-    voxy::Menu menu;
-    std::string error;
-    if(!menu.init(error) || glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) {
-        env->ThrowNew(env->FindClass("java/lang/AssertionError"),("Menu init failed "+error).c_str());
+    RestoreGL guard;
+    if(!probe) {
+        probe=new PanelProbe;
+        std::string error;
+        if(!probe->init(error)) {
+            delete probe;
+            probe=nullptr;
+            env->ThrowNew(env->FindClass("java/lang/AssertionError"),("Panel init failed "+error).c_str());
+            return 0;
+        }
+    }
+    probe->texture=GLuint(id);
+    probe->width=width;
+    probe->height=height;
+    if(!probe->draw()){
+        env->ThrowNew(env->FindClass("java/lang/AssertionError"),"Game target rejected");
         return 0;
     }
-    voxy::Menu::Frame frame{menu,GLuint(id),width,height};
     // At 2 m and 90 degrees FOV, 62.5 mm eye separation shifts by 4 pixels.
     constexpr int w=224,h=120;
     std::vector<unsigned char> images[2];
     for(int eye=0;eye<2;eye++) {
-        XrView view{};
-        view.pose.orientation.w=1;
-        view.pose.position.x=eye?.03125f:-.03125f;
-        view.fov={-.78539816f,.78539816f,.78539816f,-.78539816f};
-        const float black[]={0,0,0,1};
-        glClearBufferfv(GL_COLOR,0,black);
-        if(!voxy::Menu::draw(&frame,eye,view,0)) {
-            env->ThrowNew(env->FindClass("java/lang/AssertionError"),"Game target rejected");
-            return 0;
-        }
         images[eye].resize(w*h*4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,probe->fb[eye]);
         glReadPixels(eye?14:18,68,w,h,GL_RGBA,GL_UNSIGNED_BYTE,images[eye].data());
     }
     int errors=0,edges=0;
@@ -184,8 +230,8 @@ Java_dev_voxyquest_tests_TitleFrame_check(JNIEnv* env,jclass,jint id,jint width,
         errors+=different;
         if(i%(4*w)) edges+=std::abs(images[0][i]-images[0][i-4])>20;
     }
-    printf("Live menu %dx%d, edges %d, stereo mismatches %d/%d\n",width,height,edges,errors,w*h);
+    printf("Live panel %dx%d, edges %d, stereo mismatches %d/%d\n",width,height,edges,errors,w*h);
     if(glGetError()!=GL_NO_ERROR || edges<200 || errors>w*h/100)
-        env->ThrowNew(env->FindClass("java/lang/AssertionError"),"Empty or inconsistent live menu");
+        env->ThrowNew(env->FindClass("java/lang/AssertionError"),"Empty or inconsistent live panel");
     return jint(sample);
 }

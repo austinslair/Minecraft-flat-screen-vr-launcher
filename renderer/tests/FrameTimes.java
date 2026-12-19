@@ -38,6 +38,7 @@ public final class FrameTimes implements ClassFileTransformer {
     // All operations on the sample buffer run on the render thread.
     public static void swap() {
         if (!measuring || count==intervals.length) return;
+        TitleFrame.present();
         long now=System.nanoTime();
         if (previous!=0) intervals[count++]=now-previous;
         previous=now;

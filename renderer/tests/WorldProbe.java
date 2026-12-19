@@ -83,7 +83,9 @@ final class WorldProbe {
         try {
             play();
             capture("spawn");
-            Files.writeString(Path.of("timings.txt"),"Minecraft 1.21.11 demo, Xvfb / Mesa CPU rendering, 854x480. GLFW swap intervals only.\n");
+            // The client switched targets during world load. Bind the current one.
+            int spawn=render(()->TitleFrame.verify(game,names));
+            Files.writeString(Path.of("timings.txt"),"Minecraft 1.21.11 demo, Xvfb / Mesa CPU rendering, 854x480. GLFW swap intervals including two 256x256 panel draws. No headset.\n");
             double[] start=position();
             render(()->{FrameTimes.begin();return null;});
             Thread.sleep(12000);
@@ -101,10 +103,14 @@ final class WorldProbe {
             double distance=Math.hypot(start[0]-end[0],start[1]-end[1]);
             Files.writeString(Path.of("timings.txt"),"Horizontal displacement: "+distance+" blocks\n",StandardOpenOption.APPEND);
             if (!(distance>0.5)) throw new AssertionError("No verified movement");
+            int moved=render(()->TitleFrame.verify(game,names));
+            if (moved==spawn) throw new AssertionError("World image did not change");
             capture("world");
         } catch(Throwable error) {
             capture("failure");
             throw error;
+        } finally {
+            render(()->{FrameTimes.end();TitleFrame.close();return null;});
         }
     }
 }

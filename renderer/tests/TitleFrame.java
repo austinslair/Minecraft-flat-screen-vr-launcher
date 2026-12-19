@@ -5,6 +5,8 @@ import static org.lwjgl.opengl.GL30.*;
 
 /** Called on the Minecraft render thread while the client owns the texture. */
 final class TitleFrame {
+    static native void present();
+    static native void close();
     private static native int check(int texture, int width, int height);
 
     static int verify(Object game, Properties names) throws Exception {
