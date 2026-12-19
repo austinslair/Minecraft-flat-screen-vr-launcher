@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Build JNI dispatch, memory and callback bindings only. No GL implementation.
+set -euo pipefail
+out="$(realpath "$1")"
+arch="$2"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+checkout(){
+    git init -q "$1"
+    git -C "$1" remote add origin "https://github.com/$2.git"
+    if [[ -n "${4:-}" ]]; then git -C "$1" sparse-checkout set "$4"; fi
+    git -C "$1" fetch -q --filter=blob:none --depth=1 origin "$3"
+    git -C "$1" checkout -q --detach FETCH_HEAD
+    test "$(git -C "$1" rev-parse HEAD)" = "$3"
+}
+checkout lwjgl LWJGL/lwjgl3 f0ec1437a6149dae00eaa27c47268e5e4efb129f modules/lwjgl/core/src
+checkout ffi libffi/libffi 3d0ce1e6fcf19f853894862abcbac0ae78a7be60
+export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+export CC="$arch-linux-android29-clang" CXX="$arch-linux-android29-clang++" AR=llvm-ar RANLIB=llvm-ranlib
+prefix="$work/deps"
+(
+  cd ffi
+  autoreconf -fi > ../autoreconf.log 2>&1 || { tail -40 ../autoreconf.log; exit 1; }
+  ./configure --host="$arch-linux-android" --prefix="$prefix" --with-pic --disable-shared --enable-static --disable-docs > ../config.log
+  make -j3 install > ../make.log
+)
+cp lwjgl/LICENSE.md "$out/LWJGL.txt"
+cp ffi/LICENSE "$out/libffi.txt"
+cd lwjgl/modules/lwjgl/core/src
+"$CC" -O2 -fPIC -shared -DLWJGL_LINUX -D_GNU_SOURCE -I"$prefix/include" -Imain/c -Imain/c/linux \
+  -Wno-incompatible-pointer-types -Wno-macro-redefined main/c/*.c generated/c/*.c \
+  generated/c/linux/org_lwjgl_system_linux_DynamicLinkLoader.c \
+  "$prefix/lib/libffi.a" -ldl -lm -Wl,--no-undefined,-z,max-page-size=16384 -o "$out/liblwjgl.so"
+llvm-nm -D --defined-only "$out/liblwjgl.so" > "$work/exports"
+grep -q 'Java_org_lwjgl_system_JNI_' "$work/exports"
+grep -q 'Java_org_lwjgl_system_MemoryUtil_' "$work/exports"
+grep -q 'Java_org_lwjgl_system_libffi_' "$work/exports"
+llvm-readelf -d "$out/liblwjgl.so" | grep NEEDED

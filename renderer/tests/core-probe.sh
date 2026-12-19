@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# Inspect the upstream LWJGL core sources separately from any graphics bindings.
 set -euo pipefail
-root="$RUNNER_TEMP/lwjgl"
-git init -q "$root"
-git -C "$root" remote add origin https://github.com/LWJGL/lwjgl3.git
-git -C "$root" sparse-checkout set modules/lwjgl/core/src
-git -C "$root" fetch -q --filter=blob:none --depth=1 origin f0ec1437a6149dae00eaa27c47268e5e4efb129f
-git -C "$root" checkout -q --detach FETCH_HEAD
-cd "$root/modules/lwjgl/core/src"
-find main/c generated/c -maxdepth 2 -name '*.c' | grep -vE '/(macos|windows)/' | sort
-ls "$root"
+cd "$1"
+# Trace how the release client creates a window and installs its graphics device.
+for type in gfj fyk com.mojang.blaze3d.systems.RenderSystem; do
+  javap -p -c -classpath client.jar "$type" > "$type.txt"
+  grep -E 'Method (org/lwjgl/glfw/GLFW\.|com/mojang/blaze3d/systems/RenderSystem\.(init|setup)|fxe\.|fyk\.)' "$type.txt" | cut -d/ -f3- | sort -u | head -100 || true
+done
