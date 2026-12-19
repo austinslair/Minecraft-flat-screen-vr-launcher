@@ -1021,6 +1021,8 @@ public class GLFW
     private static long vrMetricsFrames;
     private static long vrMetricsLongestGap;
     private static long vrMetricsLongestSwap;
+    private static int gapsOverTwo72HzFrames;
+    private static int gapsOver100ms;
 
     private static void recordVrSwap(long started, long finished) {
         if (vrMetricsStarted == 0L) {
@@ -1029,6 +1031,9 @@ public class GLFW
             return;
         }
         vrMetricsFrames++;
+        long gap = finished - vrMetricsLastFrame;
+        if (gap > 27_777_777L) gapsOverTwo72HzFrames++;
+        if (gap > 100_000_000L) gapsOver100ms++;
         vrMetricsLongestGap = Math.max(vrMetricsLongestGap, finished - vrMetricsLastFrame);
         vrMetricsLongestSwap = Math.max(vrMetricsLongestSwap, finished - started);
         vrMetricsLastFrame = finished;
@@ -1037,7 +1042,9 @@ public class GLFW
             System.out.println("VoxyQuest VR render loop: " +
                 Math.round(vrMetricsFrames * 1_000_000_000.0 / elapsed) +
                 " swaps/s, longest gap " + (vrMetricsLongestGap / 1_000_000L) +
-                "ms, longest swap " + (vrMetricsLongestSwap / 1_000_000L) + "ms");
+                "ms, longest swap " + (vrMetricsLongestSwap / 1_000_000L) + "ms" +
+                ", gaps >27.8ms=" + gapsOverTwo72HzFrames + ", >100ms=" + gapsOver100ms);
+            gapsOverTwo72HzFrames = gapsOver100ms = 0;
             vrMetricsStarted = finished;
             vrMetricsFrames = 0L;
             vrMetricsLongestGap = 0L;

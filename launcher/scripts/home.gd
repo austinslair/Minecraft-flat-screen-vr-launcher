@@ -1885,7 +1885,7 @@ func _render_settings_page() -> void:
 	diagnostics.add_child(diagnostic_actions)
 	var refresh := _make_button("Refresh launcher data", _refresh_launcher_data)
 	diagnostic_actions.add_child(refresh)
-	var copy_input := _make_button("Copy input report", _copy_input_report)
+	var copy_input := _make_button("Copy diagnostics", _copy_input_report)
 	diagnostic_actions.add_child(copy_input)
 	settings_status = _make_label("", 16, true)
 	diagnostics.add_child(settings_status)
@@ -1935,7 +1935,7 @@ func _notification(what: int) -> void:
 		_refresh_mods_page()
 
 func _copy_input_report() -> void:
-	settings_status.text = "Input report copied. Paste it into your bug report." if runtime.copy_input_report() else "No input report is available yet. Launch a game first."
+	settings_status.text = "Diagnostics copied for the latest session." if runtime.copy_input_report() else "No report is available yet. Launch a game first."
 
 func _refresh_launcher_data() -> void:
 	if runtime.is_available():

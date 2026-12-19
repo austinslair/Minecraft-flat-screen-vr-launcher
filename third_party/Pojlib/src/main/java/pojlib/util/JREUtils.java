@@ -268,6 +268,14 @@ public class JREUtils {
         }
 
 
+        if (!flatGamepad) {
+            // Leave CPU headroom for the render thread, tracking and compositor during chunk loads.
+            // Limit background pools only; do not change Minecraft's graphics or world options.
+            userArgs.add("-Djava.util.concurrent.ForkJoinPool.common.parallelism=2");
+            userArgs.add("-XX:CICompilerCount=2");
+            userArgs.add("-Xlog:gc+alloc=debug");
+        }
+
         // Garbage collection
         userArgs.add("-XX:+UseZGC");
         userArgs.add("-XX:+ZGenerational");

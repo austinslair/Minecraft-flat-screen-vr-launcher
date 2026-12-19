@@ -78,22 +78,10 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
 
         val previous = File(Constants.USER_HOME, "previouslog.txt")
         if (!previous.isFile || previous.length() <= 0L) return
-        val text = runCatching { previous.readText() }.getOrDefault("")
-        if (!text.contains("VoxyQuest launch: game activity created")) return
-        if (text.contains("VoxyQuest launch: Java VM returned") ||
-            text.contains("VoxyQuest launch failure:")) return
-
-        val usefulLines = text.lineSequence()
-            .map { it.trim() }
-            .filter { line ->
-                line.isNotEmpty() && (
-                    line.contains("VoxyQuest launch:") ||
-                    line.contains("QuestCraft: Setting JVM memory") ||
-                    line.contains("Java Exit code")
-                )
-            }
-            .toList()
-            .takeLast(24)
+        val prefs = hostActivity.getSharedPreferences("launch_reports", Context.MODE_PRIVATE)
+        val stamp = "${previous.lastModified()}-${previous.length()}"
+        if (prefs.getString("seen", null) == stamp) return
+        val usefulLines = runCatching { LaunchReview.review(previous) }.getOrNull() ?: return
 
         val details = if (usefulLines.isEmpty()) {
             "The previous Minecraft process ended before it could write a normal exit or Java exception."
@@ -113,6 +101,7 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
                     clipboard.setPrimaryClip(ClipData.newPlainText("VoxyQuest crash report", report))
                 }
                 .show()
+            prefs.edit().putString("seen", stamp).apply()
         }
     }
 
@@ -163,21 +152,10 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
             .filter { it.isFile && it.length() > 0 }
             .sortedByDescending { it.lastModified() }
         val log = candidates.firstOrNull { file ->
-            runCatching { file.useLines { lines -> lines.any { it.contains("flatscreen input ready") } } }
+            runCatching { file.useLines { lines -> lines.any { it.contains("VoxyQuest launch: game activity created") || it.contains("flatscreen input ready") } } }
                 .getOrDefault(false)
         } ?: candidates.firstOrNull() ?: return false
-        val details = runCatching {
-            log.useLines { lines ->
-                lines.filter { line ->
-                    line.startsWith("VoxyQuest launch:") &&
-                        (line.contains("input", ignoreCase = true) ||
-                         line.contains("controller", ignoreCase = true) ||
-                         line.contains("mouse", ignoreCase = true))
-                }.toList().takeLast(30).joinToString("\n")
-            }
-        }.getOrDefault("")
-        val report = "VoxyQuest flatscreen input report\n" +
-            (details.ifBlank { "No Android input events were recorded in the latest launch." })
+        val report = runCatching { LaunchReview.diagnostics(log) }.getOrNull() ?: return false
         val clipboard = host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("VoxyQuest input report", report))
         return true
