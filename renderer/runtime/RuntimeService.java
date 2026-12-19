@@ -8,6 +8,8 @@ import java.net.URL;
 import java.nio.file.*;
 import java.security.*;
 import java.util.zip.*;
+import java.util.concurrent.*;
+import java.util.ArrayList;
 
 public final class RuntimeService extends Service {
     private static native String startVM(String directory);
@@ -46,7 +48,9 @@ public final class RuntimeService extends Service {
             install(root);
             report(ui,0,"2   Verifying Minecraft 1.21.11");
             client(root);
-            report(ui,0,"3   Java 21 and graphics check");
+            report(ui,0,"3   Installing verified Java libraries");
+            libraries(root);
+            report(ui,0,"4   Starting Minecraft 1.21.11");
             System.loadLibrary("voxyhost");
             report(ui,1,startVM(root.toString()));
         } catch (Exception | LinkageError failure) {
@@ -94,7 +98,32 @@ public final class RuntimeService extends Service {
             url = new URL(input.readLine());
             expected = input.readLine();
         }
-        Path jar = root.resolve("client.jar"), partial = root.resolve("client.part");
+        download(root.resolve("client.jar"),url,expected);
+    }
+
+    private void libraries(Path root) throws Exception {
+        Path dir = Files.createDirectories(root.resolve("libraries"));
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        ArrayList<Future<Void>> jobs = new ArrayList<>();
+        try (BufferedReader input = new BufferedReader(new InputStreamReader(getAssets().open("libraries.txt")))) {
+            String line;
+            while ((line=input.readLine())!=null) {
+                String[] fields=line.split(" ");
+                Path jar=dir.resolve(fields[0]).normalize();
+                if (!jar.getParent().equals(dir)) throw new IOException("Invalid library path");
+                jobs.add(pool.submit(() -> {
+                    download(jar,new URL(fields[1]),fields[2]);
+                    return null;
+                }));
+            }
+            for (Future<Void> job:jobs) job.get();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static void download(Path jar,URL url,String expected) throws Exception {
+        Path partial = jar.resolveSibling(jar.getFileName()+".part");
         if (Files.isRegularFile(jar) && expected.equals(digest(jar))) return;
         {
             java.net.URLConnection connection = url.openConnection();

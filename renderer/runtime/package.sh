@@ -18,7 +18,7 @@ apk=VoxyQuest-Runtime-Check.apk
 "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > manifest.txt
 grep -E "allowNativeHeapPointerTagging.*(false|0x0$)" manifest.txt
 unzip -Z1 "$apk" > entries
-for name in assets/runtime.zip assets/bootstrap.jar assets/client.txt classes.dex; do
+for name in assets/runtime.zip assets/bootstrap.jar assets/client.txt assets/libraries.txt classes.dex; do
   grep -Fx "$name" entries
 done
 if grep -F 'client.jar' entries; then exit 1; fi

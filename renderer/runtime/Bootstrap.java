@@ -3,6 +3,7 @@ package dev.voxyquest.runtime;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.jar.JarFile;
+import java.util.Properties;
 
 /** Runs inside OpenJDK, never Android ART. */
 public final class Bootstrap {
@@ -14,6 +15,26 @@ public final class Bootstrap {
         try (var input = jar.getInputStream(entry)) {
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
+    }
+
+    private static int initialize() throws Exception {
+        var names = new Properties();
+        try (var input = Bootstrap.class.getResourceAsStream("/client.properties")) {
+            names.load(input);
+        }
+        for (String step : new String[]{"version","bootstrap"}) {
+            var type = Class.forName(names.getProperty(step));
+            type.getMethod(names.getProperty(step+"Member")).invoke(null);
+        }
+        var registries = Class.forName(names.getProperty("registries"));
+        var blocks = (Iterable<?>)registries.getField(names.getProperty("registriesMember")).get(null);
+        int count = 0;
+        for (var block : blocks) if (block != null) count++;
+        if (count < 1000) throw new IllegalStateException("Incomplete block registry: "+count);
+        var loader = ClassLoader.getSystemClassLoader();
+        Class.forName(names.getProperty("game"), false, loader);
+        Class.forName(names.getProperty("title"), false, loader);
+        return count;
     }
 
     public static String run() {
@@ -28,8 +49,11 @@ public final class Bootstrap {
                 var prefix = "assets/minecraft/shaders/core/position_tex_color.";
                 draw(read(jar, prefix + "vsh"), read(jar, prefix + "fsh"));
             }
-            return "PASS  Java 21 · Minecraft 1.21.11 class loaded · GLES shader and both views verified";
+            int count = initialize();
+            return "PASS  Java 21 · Minecraft 1.21.11 initialized · "+count+" blocks registered · GLES passed";
         } catch (Throwable failure) {
+            failure.printStackTrace();
+            while (failure.getCause()!=null && failure.getCause()!=failure) failure=failure.getCause();
             return failure.toString();
         }
     }

@@ -92,3 +92,7 @@ for line in mapping.splitlines():
             symbols[current+'Member'] = target
 assert len(symbols)==len(classes)+len(wanted), symbols
 (root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))
+
+# Continuation lines in JAR manifests begin with one extra space.
+paths = ['libraries/'+line.split()[0] for line in lines]
+(root/'client.mf').write_text('Class-Path: '+' \n '.join(paths)+'\n')

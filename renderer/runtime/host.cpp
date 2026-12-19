@@ -126,7 +126,7 @@ string launch(const string& root,const string& home) {
     using Create=jint(JNICALL *)(JavaVM**,void**,void*);
     auto create=reinterpret_cast<Create>(dlsym(jvm,"JNI_CreateJavaVM"));
     if(!create) return dlerror();
-    string options[]={"-Xms32m","-Xmx256m","-Xrs","-Djava.awt.headless=true",
+    string options[]={"-Xms32m","-Xmx1024m","-XX:ActiveProcessorCount=4","-Duser.dir="+root,"-Xrs","-Djava.awt.headless=true",
         "-XX:ErrorFile="+root+"/hotspot.log",
         "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
@@ -144,7 +144,7 @@ string launch(const string& root,const string& home) {
     JNINativeMethod method{const_cast<char*>("draw"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;)V"),reinterpret_cast<void*>(draw)};
     if(cls && !env->RegisterNatives(cls,&method,1)) {
         auto run=env->GetStaticMethodID(cls,"run","()Ljava/lang/String;");
-        stage("Minecraft class and shader loading");
+        stage("Minecraft startup");
         auto text=run?static_cast<jstring>(env->CallStaticObjectMethod(cls,run)):nullptr;
         if(text && !env->ExceptionCheck()) {
             if(auto value=env->GetStringUTFChars(text,nullptr)) {

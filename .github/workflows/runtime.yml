@@ -30,18 +30,17 @@ jobs:
       - name: Verify runtime archives and official client metadata
         run: |
           python3 renderer/runtime/prepare.py build/runtime "$ABI"
-          javap -classpath build/runtime/client.jar -c net.minecraft.client.main.Main | grep -E "invokestatic|java/lang/System.exit" | tail -55
       - name: Exercise embedded HotSpot, official client class and GLES
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgles-dev libegl-dev libopenxr-dev libgl1-mesa-dri
           dst="$PWD/build/runtime"
           javac --release 21 -d "$dst/classes" renderer/runtime/Bootstrap.java
-          jar cf "$dst/assets/bootstrap.jar" -C "$dst/classes" .
+          jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" . -C "$dst" client.properties
           cp "$dst/assets/bootstrap.jar" "$dst"
           g++ -O2 -std=c++17 -Wall -Werror -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
             renderer/runtime/host.cpp renderer/menu.cpp -ldl -pthread -lEGL -lGLESv2 -o "$dst/probe"
-          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 timeout 60 "$dst/probe" "$dst" "$JAVA_HOME"
+          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 timeout 120 "$dst/probe" "$dst" "$JAVA_HOME"
           grep -Fx "OpenJDK shutdown" "$dst/stage"
       - name: Compile Android runtime host
         run: |
