@@ -35,7 +35,7 @@ sideloading method as the sphere test. This APK has a separate package name
 and no Minecraft or account dependencies.
 
     adb install VoxyQuest-Valley-Test.apk
-    adb shell am start -n dev.voxyquest.valleytest/android.app.NativeActivity
+    adb shell am start -n dev.voxyquest.valleystability/android.app.NativeActivity
     adb logcat -s VoxyStereo
 
 Face forward and allow the scene to warm up. Check the glass on your left,
@@ -55,4 +55,23 @@ data. A 120 Hz display has 8.33 ms per frame. This simple scene does not predict
 Minecraft performance. No Minecraft settings or mod files are touched.
 
 Use the Quest menu to exit. Debug builds use temporary keys. If a later build
-has a signature conflict, uninstall only dev.voxyquest.valleytest.
+has a signature conflict, uninstall only dev.voxyquest.valleystability.
+
+## Stability test
+
+Launch VoxyQuest Valley Stability and leave it running for three minutes.
+This build keeps the screen awake and processes the Android input queue on
+the UI looper. Frame stalls of 100 ms or more, session transitions, renderer
+errors and two-second performance samples are saved in private storage.
+Retrieve the log from an authorized developer computer after the test exits.
+
+    adb exec-out run-as dev.voxyquest.valleystability cat files/valley.log > valley.txt
+    adb shell dumpsys activity exit-info dev.voxyquest.valleystability
+
+If the app was started again, substitute previous.log for valley.log.
+Android may terminate the process without an in-app diagnostic. The exit
+history helps distinguish a native crash, unresponsive app and memory pressure.
+
+Run VALLEY_SOAK=1 bash renderer/test.sh to simulate 14,400 stereo pairs
+at 120 Hz with real software GLES drawing on small framebuffers. This is
+a lifecycle test, not a hardware performance measurement.

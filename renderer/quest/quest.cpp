@@ -1,5 +1,10 @@
 #include <android/native_activity.h>
 #include <android/log.h>
+#include <android/input.h>
+#include <android/looper.h>
+#include <android/window.h>
+#include <cstdio>
+#include <string>
 #include <EGL/egl.h>
 #include "scene.h"
 #define XR_USE_PLATFORM_ANDROID
@@ -10,8 +15,29 @@
 #include <cstring>
 #include <algorithm>
 
-#define INFO(...) __android_log_print(ANDROID_LOG_INFO, "VoxyStereo", __VA_ARGS__)
-#define CHECK(call) do { XrResult code = (call); if (code != XR_SUCCESS) { INFO("Line %d XR result %d", __LINE__, code); return false; } } while (0)
+// Only the OpenXR worker writes the rolling log. Keep the prior run across restarts.
+struct SessionLog {
+    FILE* file=nullptr;
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point start=Clock::now();
+    void open(const char* dir) {
+        if (!dir) return;
+        std::string path=std::string(dir)+"/valley.log";
+        std::rename(path.c_str(),(std::string(dir)+"/previous.log").c_str());
+        file=std::fopen(path.c_str(),"w");
+    }
+    template<class... Args> void write(const char* format, Args... args) {
+        char line[384];
+        std::snprintf(line,sizeof(line),format,args...);
+        double seconds=std::chrono::duration<double>(Clock::now()-start).count();
+        __android_log_print(ANDROID_LOG_INFO,"VoxyStereo","%.3f %s",seconds,line);
+        if(file) { std::fprintf(file,"%.3f %s\n",seconds,line); std::fflush(file); }
+    }
+    ~SessionLog(){if(file) std::fclose(file);}
+};
+static thread_local SessionLog journal;
+#define INFO(...) journal.write(__VA_ARGS__)
+#define CHECK(call) do { XrResult code = (call); if (code != XR_SUCCESS) { INFO("%s XR result %d", #call, code); return false; } } while (0)
 
 struct Test {
     std::atomic_bool stop{false};
@@ -156,7 +182,10 @@ struct Test {
             XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
             XrResult result = xrPollEvent(instance, &event);
             if (result == XR_SUCCESS) {
-                if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) return true;
+                if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
+                    INFO("%s","OpenXR instance loss pending");
+                    return true;
+                }
                 if (event.type != XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) continue;
                 auto state = reinterpret_cast<XrEventDataSessionStateChanged*>(&event)->state;
                 INFO("Session state %d", state);
@@ -175,17 +204,27 @@ struct Test {
                 } else if (state == XR_SESSION_STATE_EXITING || state == XR_SESSION_STATE_LOSS_PENDING) return true;
                 continue;
             }
-            if (result != XR_EVENT_UNAVAILABLE) return false;
+            if (result != XR_EVENT_UNAVAILABLE) {
+                INFO("xrPollEvent failed %d",result);
+                return false;
+            }
             if (!active) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 continue;
             }
             bool sent;
-            CHECK(renderer.frame(Scene::draw, &scene, sent));
+            auto before=std::chrono::steady_clock::now();
+            XrResult frame=renderer.frame(Scene::draw, &scene, sent);
+            double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-before).count();
+            if (ms>=100 || frame!=XR_SUCCESS)
+                INFO("Frame took %.1f ms, XR result %d, chunk %u",ms,frame,scene.nextChunk);
+            if (frame!=XR_SUCCESS) return false;
             pairs += sent;
             auto now = std::chrono::steady_clock::now();
             double seconds = std::chrono::duration<double>(now-start).count();
             if (seconds >= 2) {
+                GLenum error=glGetError();
+                if(error!=GL_NO_ERROR) INFO("GLES error 0x%x",error);
                 int hz=currentHz();
                 INFO("display %d Hz, draw CPU %.1f ms, GPU %.1f ms, chunk replacements %u",
                      hz,scene.timing.cpu()/10.,scene.timing.gpu()/10.,scene.nextChunk-8);
@@ -200,6 +239,24 @@ struct Test {
 };
 
 extern "C" void ANativeActivity_onCreate(ANativeActivity* activity, void*, size_t) {
+    ANativeActivity_setWindowFlags(activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);
+    // NativeActivity hands its input channel to the app. Drain it on the UI
+    // looper even while xrWaitFrame blocks the separate rendering thread.
+    activity->callbacks->onInputQueueCreated=[](ANativeActivity*, AInputQueue* queue) {
+        AInputQueue_attachLooper(queue, ALooper_forThread(), ALOOPER_POLL_CALLBACK,
+            [](int, int, void* data) -> int {
+                auto* input=static_cast<AInputQueue*>(data);
+                AInputEvent* event=nullptr;
+                while(AInputQueue_getEvent(input,&event)>=0) {
+                    if(AInputQueue_preDispatchEvent(input,event)) continue;
+                    AInputQueue_finishEvent(input,event,0);
+                }
+                return 1;
+            },queue);
+    };
+    activity->callbacks->onInputQueueDestroyed=[](ANativeActivity*, AInputQueue* queue) {
+        AInputQueue_detachLooper(queue);
+    };
     auto* test = new Test;
     activity->instance = test;
     activity->callbacks->onDestroy = [](ANativeActivity* app) {
@@ -209,13 +266,17 @@ extern "C" void ANativeActivity_onCreate(ANativeActivity* activity, void*, size_
         delete t;
     };
     test->worker = std::thread([activity,test] {
+        journal.open(activity->internalDataPath);
+        INFO("%s","Valley stability test started");
         JNIEnv* env = nullptr;
         if (activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
             ANativeActivity_finish(activity);
             return;
         }
         if (!test->open(activity) || !test->run()) INFO("Test stopped, EGL %x", eglGetError());
+        INFO("Closing session, Android destroy requested=%d",int(test->stop.load()));
         test->close();
+        INFO("%s","Session closed");
         if (!test->stop) ANativeActivity_finish(activity);
         activity->vm->DetachCurrentThread();
     });

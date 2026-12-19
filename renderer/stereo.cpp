@@ -102,6 +102,7 @@ XrResult Stereo::frame(DrawEye draw, void* user, bool& submitted) {
     r = xrBeginFrame(session, &begin);
     if (XR_FAILED(r)) return r;
     // XR_FRAME_DISCARDED refers to the preceding frame. This frame has begun.
+    if (r == XR_FRAME_DISCARDED) r = XR_SUCCESS;
     XrCompositionLayerProjectionView views[2]{};
     bool ready = false;
     if (state.shouldRender && r != XR_SESSION_LOSS_PENDING)

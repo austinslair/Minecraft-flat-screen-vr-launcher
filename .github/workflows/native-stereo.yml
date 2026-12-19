@@ -17,6 +17,8 @@ jobs:
           sudo apt-get install -y libopenxr-dev libgles-dev libegl-dev libgl1-mesa-dri
       - name: Verify stereo rendering and frame order
         run: bash renderer/test.sh
+      - name: Exercise 14,400 stereo pairs and chunk recycling
+        run: VALLEY_SOAK=1 bash renderer/test.sh
       - name: Compile Quest arm64 static library
         run: |
           set -eu

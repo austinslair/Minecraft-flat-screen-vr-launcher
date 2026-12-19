@@ -2,12 +2,13 @@
 #include "../stereo.h"
 #include <EGL/egl.h>
 #include <cassert>
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 
 // Simulate only the OpenXR runtime. All texture, draw and readback calls use GLES.
 namespace {
-enum Case { Normal, Hidden, TrackingLost, RightFailed, WaitFailed, BeginFailed,
+enum Case { Normal, Hidden, HiddenDiscarded, TrackingLost, RightFailed, WaitFailed, BeginFailed,
             AcquireFailed, ImageFailed, ReleaseFailed, EndFailed, PreviousDiscarded };
 Case scenario;
 std::string calls;
@@ -21,12 +22,12 @@ constexpr int size = 32;
 XrResult xrWaitFrame(XrSession, const XrFrameWaitInfo*, XrFrameState* state) {
     calls += 'W';
     state->predictedDisplayTime = ++tick;
-    state->shouldRender = scenario != Hidden;
+    state->shouldRender = scenario != Hidden && scenario != HiddenDiscarded;
     return scenario == WaitFailed ? XR_ERROR_SESSION_NOT_RUNNING : XR_SUCCESS;
 }
 XrResult xrBeginFrame(XrSession, const XrFrameBeginInfo*) {
     calls += 'B';
-    if (scenario == PreviousDiscarded) return XR_FRAME_DISCARDED;
+    if (scenario == PreviousDiscarded || scenario == HiddenDiscarded) return XR_FRAME_DISCARDED;
     return scenario == BeginFailed ? XR_ERROR_CALL_ORDER_INVALID : XR_SUCCESS;
 }
 XrResult xrLocateViews(XrSession, const XrViewLocateInfo* info, XrViewState* state,
@@ -154,14 +155,21 @@ int main() {
             Scene scene;
             assert(scene.init());
             scenario=Normal;
-            for(int frame=0;frame<18;frame++){
-                tick+=500000000;
+            // Two minutes of headset time at 120 Hz, no wall clock sleeps.
+            const bool soak = std::getenv("VALLEY_SOAK") != nullptr;
+            const int frames = soak ? 14400 : 18;
+            const int interval = soak ? 60 : 1;
+            XrTime base = tick;
+            for(int frame=0;frame<frames;frame++){
+                tick = base + frame/interval*500000000LL + (frame%interval)*500000000LL/interval;
                 calls.clear();
                 bool sent=false;
                 assert(renderer.frame(Scene::draw,&scene,sent)==XR_SUCCESS && sent);
                 assert(calls=="WBVAIRE");
-                assert(scene.nextChunk==unsigned(8+frame));
-                if(frame%4==0) scene.results(120,90);
+                assert(scene.nextChunk==unsigned(8+frame/interval));
+                if(frame%(4*interval)==0) scene.results(120,120);
+                assert(glGetError()==GL_NO_ERROR);
+                if(frame%interval) continue;
                 glBindFramebuffer(GL_FRAMEBUFFER,read);
                 for(int eye=0;eye<2;eye++){
                     glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,textures[image],0,eye);
@@ -174,9 +182,11 @@ int main() {
                 }
                 assert(glGetError()==GL_NO_ERROR);
             }
+            printf("Valley passed %d pairs with %u chunk replacements\n",frames,scene.nextChunk-8);
         }
         glUseProgram(program);
         glDeleteFramebuffers(1, &read);
+        run(renderer, HiddenDiscarded, "WBE", true, false);
         run(renderer, Hidden, "WBE", true, false);
         run(renderer, TrackingLost, "WBVE", true, false);
         run(renderer, RightFailed, "WBVAI01RE", true, false);
@@ -194,5 +204,5 @@ int main() {
     eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(d, ctx);
     eglTerminate(d);
-    puts("Stereo checks passed: 120 pairs, 3 images, 10 lifecycle cases, 18 valley pairs");
+    puts("Stereo checks passed: 120 pairs, 3 images, 11 lifecycle cases");
 }
