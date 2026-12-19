@@ -16,6 +16,9 @@ const HOME_CONTENT_NODES := [
 
 var nav_buttons: Array[Button] = []
 var runtime: RefCounted = VoxyQuestRuntimeBridge.new()
+const SELECTION_FILE := "user://instance_selection.cfg"
+var selection_loaded := false
+var saved_selection := ""
 var selected_name := ""
 var play_mode := "vr"
 const RENDERERS := [["mobileglues", "MobileGlues (faster with mods)"], ["ltw", "LightThinWrapper (original)"]]
@@ -721,14 +724,45 @@ func _sync_account(auth: Dictionary) -> void:
 	if signed_in:
 		_set_account_code("")
 
+func _initial_selection(previous: String, cleared: bool) -> String:
+	if cleared:
+		return ""
+	var candidate := ""
+	var ready_count := 0
+	for entry in installed_instances:
+		var title := str(entry.get("name", ""))
+		if title.is_empty() or not bool(entry.get("installed", false)):
+			continue
+		if title == previous:
+			return title
+		candidate = title
+		ready_count += 1
+	return candidate if ready_count == 1 else ""
+
+func _remember_selection() -> void:
+	var config := ConfigFile.new()
+	config.set_value("library", "selected", selected_name)
+	if config.save(SELECTION_FILE) == OK:
+		saved_selection = selected_name
+
 func _refresh_instances() -> void:
 	var snapshot: Dictionary = runtime.get_instance_snapshot()
 	instance_read_error = str(snapshot.get("error", ""))
 	if not bool(snapshot.get("available", false)):
 		instance_read_error = "Instances need the Android runtime. Open an APK with the VoxyQuest bridge included."
 	installed_instances = snapshot.get("instances", [])
-	if not selected_name.is_empty() and not _has_instance(selected_name):
-		selected_name = ""
+	if bool(snapshot.get("available", false)) and instance_read_error.is_empty():
+		if not selection_loaded and not installed_instances.is_empty():
+			var config := ConfigFile.new()
+			var known := config.load(SELECTION_FILE) == OK and config.has_section_key("library", "selected")
+			saved_selection = str(config.get_value("library", "selected", ""))
+			if selected_name.is_empty():
+				selected_name = _initial_selection(saved_selection, known and saved_selection.is_empty())
+			selection_loaded = true
+		if not selected_name.is_empty() and not _has_instance(selected_name):
+			selected_name = ""
+		if not selected_name.is_empty() and selected_name != saved_selection:
+			_remember_selection()
 
 	if not bool(snapshot.get("available", false)):
 		$InstanceEmpty.text = "No instances available"
@@ -778,7 +812,7 @@ func _update_play() -> void:
 	if is_instance_valid(library_launch_button):
 		library_launch_button.disabled = $Play.disabled
 	if is_instance_valid(ridge_menu):
-		var detail := "Choose or add an instance"
+		var detail := "Open Instances to install Minecraft" if installed_instances.is_empty() else "Select a saved instance"
 		if not selected.is_empty():
 			detail = "%s  ·  %s" % [_loader_label(selected), str(selected.get("version", ""))]
 		ridge_menu.call("sync", selected_name, detail, $PlaybarCaption.text, $Play, play_mode)
@@ -1858,6 +1892,7 @@ func _refresh_launcher_data() -> void:
 
 func _clear_instance_selection() -> void:
 	selected_name = ""
+	_remember_selection()
 	_refresh_instances()
 	if current_section == "Settings":
 		_render_settings_page()

@@ -194,6 +194,9 @@ func run_checks() -> void:
 	assert(ui.library_grid.find_children("*", "Button", true, false).size() >= 1)
 	await process_frame
 	assert(ui.library_grid.get_child(0).get_child(0).size.y < 50)
+	assert(ui._initial_selection("", false) == "My saved world")
+	assert(ui._initial_selection("", true) == "")
+	assert(ui._initial_selection("My saved world", false) == "My saved world")
 	ui._select_library_instance("My saved world")
 	assert(ui.library_launch_button.disabled)
 	ui.selected_name = ""

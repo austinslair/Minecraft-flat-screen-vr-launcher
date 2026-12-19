@@ -18,7 +18,12 @@ const MARKS = {
 	"Flat": "M2 4H22V17H2Z M12 17V21M7 21H17"
 }
 
+func _fit_window() -> void:
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND if visible else Window.CONTENT_SCALE_ASPECT_KEEP
+
 func _ready() -> void:
+	visibility_changed.connect(_fit_window)
+	_fit_window()
 	texture = preload("res://assets/textures/ridge.jpg")
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_SCALE
@@ -113,9 +118,9 @@ func _action(key: String, caption: String, x: int, y: int, width: int, points: i
 	add_child(button)
 
 func sync(title: String, detail: String, status: String, play: Button, mode: String) -> void:
-	$Profile.text = title if not title.is_empty() else "Instances"
+	$Profile.text = title if not title.is_empty() else "Choose instance"
 	$Detail.text = detail
-	$Status.text = status.capitalize() if play.disabled else ""
+	$Status.text = status.capitalize() if play.disabled and status != "CHOOSE AN INSTANCE" else ""
 	$Play.disabled = play.disabled
 	$Play.tooltip_text = play.tooltip_text
 	for button in [$VR, $Flat]:
