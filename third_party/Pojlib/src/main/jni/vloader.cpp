@@ -3,6 +3,7 @@
 //
 #include <thread>
 #include <atomic>
+#include <jni.h>
 
 // Only the Vivecraft client thread may mutate VRState. The panel posts a single request.
 enum SwitchState { UNAVAILABLE, READY, REQUESTED, CONNECTING };
@@ -41,7 +42,6 @@ Java_org_vivecraft_util_VLoader_voxyquestEnableVr(JNIEnv*, jclass, jboolean enab
 #include <android/hardware_buffer.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <jni.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
 #include <environ/environ.h>
