@@ -23,6 +23,12 @@ final class TitleFrame {
         } finally {
             glBindTexture(GL_TEXTURE_2D, previous);
         }
-        return check(id, w, h);
+        int row=glGetInteger(GL_PACK_ROW_LENGTH), skip=glGetInteger(GL_PACK_SKIP_ROWS);
+        int buffer=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
+        int result=check(id,w,h);
+        if (row!=glGetInteger(GL_PACK_ROW_LENGTH) || skip!=glGetInteger(GL_PACK_SKIP_ROWS)
+                || buffer!=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING))
+            throw new AssertionError("Client pack state changed");
+        return result;
     }
 }

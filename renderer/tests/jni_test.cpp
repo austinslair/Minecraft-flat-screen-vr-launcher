@@ -135,6 +135,26 @@ struct RestoreGL {
     }
 };
 
+// In-world uploads and captures can leave the game row stride active.
+// A client pointer is only valid with the pack buffer unbound.
+struct TightReadback {
+    GLint buffer=0, saved[4]{};
+    static constexpr GLenum keys[]={GL_PACK_ALIGNMENT,GL_PACK_ROW_LENGTH,GL_PACK_SKIP_ROWS,GL_PACK_SKIP_PIXELS};
+    TightReadback() {
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&buffer);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+        for(int i=0;i<4;i++) {
+            glGetIntegerv(keys[i],&saved[i]);
+            glPixelStorei(keys[i],i==0?1:0);
+        }
+        printf("Client pack buffer %d alignment %d row %d skip %d,%d\n",buffer,saved[0],saved[1],saved[2],saved[3]);
+    }
+    ~TightReadback() {
+        for(int i=0;i<4;i++) glPixelStorei(keys[i],saved[i]);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,buffer);
+    }
+};
+
 // Test harness for a shared client context. Reuse all GL objects until
 // shutdown. Read pixels only at control points outside the timed sections.
 struct PanelProbe {
@@ -212,6 +232,7 @@ Java_dev_voxyquest_tests_TitleFrame_check(JNIEnv* env,jclass,jint id,jint width,
         return 0;
     }
     // At 2 m and 90 degrees FOV, 62.5 mm eye separation shifts by 4 pixels.
+    TightReadback pack;
     constexpr int w=224,h=120;
     std::vector<unsigned char> images[2];
     for(int eye=0;eye<2;eye++) {
