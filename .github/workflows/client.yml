@@ -7,15 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  operands:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          python3 renderer/runtime/prepare.py build/client arm64-v8a client
-          python3 renderer/client/operands.py
   client:
-    if: github.event.head_commit.message != 'Inspect pinned shader operand types'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:

@@ -21,9 +21,24 @@ final class Programs {
 
     private static String es(String source,String defines){
         Objects.requireNonNull(source,"Shader source missing");
-        // Desktop GLSL promotes integer light-map coordinates implicitly.
-        // GLES requires an explicit vector conversion before float division.
-        source=source.replaceAll("(clamp\\s*[(]\\s*)([a-zA-Z_]\\w*)\\s*/\\s*256[.]0\\b","$1vec2($2) / 256.0");
+        // The pinned desktop shaders rely on implicit int-to-float promotion.
+        // Change only the mixed expressions, preserving integer texel addressing.
+        if(source.contains("ivec2 uv"))
+            source=source.replaceAll("\\buv\\s*/\\s*256[.]0","vec2(uv) / 256.0");
+        if(source.contains("CameraBlockPos"))
+            source=source.replaceAll("ChunkPosition\\s*-\\s*CameraBlockPos","vec3(ChunkPosition - CameraBlockPos)");
+        if(source.contains("ivec2 UV2"))
+            source=source.replaceAll("=\\s*UV2\\s*;","= vec2(UV2);");
+        if(source.contains("1000.0"))
+            source=source.replaceAll("(float\\s+\\w+\\s*=\\s*)([^;\\n]+?)/\\s*1000[.]0","$1float($2) / 1000.0");
+        if(source.contains("texCoord.x") && source.contains("block_brightness"))
+            source=source.replaceAll("(texCoord[.][xy]\\s*[*]\\s*)16(?![.0-9])","$116.0")
+                         .replaceAll("/\\s*15(?![.0-9])","/ 15.0");
+        if(source.contains("isamplerBuffer CloudFaces")){
+            // ES 3.0 uses a signed integer texture for the packed face list.
+            source=source.replace("isamplerBuffer CloudFaces","highp isampler2D CloudFaces")
+                    .replaceAll("texelFetch\\(CloudFaces,\\s*([^)]+)\\)","texelFetch(CloudFaces, ivec2(($1) % 1024, ($1) / 1024), 0)");
+        }
         return """
             #version 300 es
             precision highp float;
