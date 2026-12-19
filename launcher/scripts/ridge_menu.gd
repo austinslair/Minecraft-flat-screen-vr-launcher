@@ -7,6 +7,7 @@ signal mode_changed(index: int)
 const FACE = preload("res://assets/fonts/Ridge.ttf")
 const INK = Color("ffeaca")
 const MARKS = {
+	"Create": "M4 12H20M12 4V20",
 	"Brand": "M2 10L7 3L12 9L17 3L22 10L12 21Z M5 11L8 9L12 14L16 9L19 11",
 	"Profile": "M5 9L12 16L19 9",
 	"Play": "M12 1L14 10L23 12L14 14L12 23L10 14L1 12L10 10Z",
@@ -18,15 +19,10 @@ const MARKS = {
 	"Flat": "M2 4H22V17H2Z M12 17V21M7 21H17"
 }
 
-func _fit_window() -> void:
-	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND if visible else Window.CONTENT_SCALE_ASPECT_KEEP
-
 func _ready() -> void:
-	visibility_changed.connect(_fit_window)
-	_fit_window()
 	texture = preload("res://assets/textures/ridge.jpg")
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	stretch_mode = TextureRect.STRETCH_SCALE
+	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var fade := Gradient.new()
 	fade.colors = PackedColorArray([Color.WHITE, Color.TRANSPARENT])
@@ -59,7 +55,7 @@ func _ready() -> void:
 func _go(section: String) -> void:
 	navigate.emit(section)
 
-func _mark(key: String, side: int) -> ImageTexture:
+static func _mark(key: String, side: int) -> ImageTexture:
 	var bitmap := Image.new()
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 24 24"><path fill="none" stroke="white" stroke-width="1.7" stroke-linejoin="round" d="%s"/></svg>'
 	bitmap.load_svg_from_string(svg % [side, side, MARKS[key]])

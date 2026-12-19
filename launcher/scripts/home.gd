@@ -103,6 +103,18 @@ var renderer_status: Label
 var microphone_grant_button: Button
 
 var ridge_menu: TextureRect
+var landscape: TextureRect
+const Ridge = preload("res://scripts/ridge_menu.gd")
+
+# The scene uses a centered 1536 x 1024 control area. Only the artwork
+# and its contrast layer extend into extra space on wider or taller windows.
+func _fit_artwork() -> void:
+	var extent := get_viewport_rect().size
+	var inset := (size - extent) * 0.5
+	for layer in [landscape, $Canvas, ridge_menu]:
+		layer.position = inset
+		layer.size = extent
+
 
 func _ready() -> void:
 	theme = preload("res://scripts/ui_theme.gd").create()
@@ -169,7 +181,7 @@ func style_box(fill: Color, border: Color, radius := 8) -> StyleBoxFlat:
 	box.bg_color = fill
 	box.border_color = border
 	box.set_border_width_all(1)
-	box.set_corner_radius_all(radius)
+	box.set_corner_radius_all(mini(radius, 4))
 	return box
 
 func style_button(button: Button) -> void:
@@ -181,15 +193,15 @@ func style_button(button: Button) -> void:
 	button.add_theme_stylebox_override("focus", style_box(Color(0, 0, 0, 0), Color(0.85, 0.9, 0.87, 0.8)))
 	button.add_theme_color_override("font_color", Color("f1f3eb"))
 	if button == $ChangeInstance:
-		button.add_theme_stylebox_override("normal", preload("res://scripts/ui_theme.gd").surface(Color("dce8cb"), Color.TRANSPARENT))
-		button.add_theme_color_override("font_color", Color("233b2a"))
+		button.add_theme_stylebox_override("normal", preload("res://scripts/ui_theme.gd").surface(Color("315653"), Color.TRANSPARENT))
+		button.add_theme_color_override("font_color", Color("ffebcb"))
 	if button == $Play:
 		_style_primary_button(button)
 
 func _style_primary_button(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", style_box(Color("3999bd"), Color.TRANSPARENT))
-	button.add_theme_stylebox_override("hover", style_box(Color("55adcc"), Color.TRANSPARENT))
-	button.add_theme_stylebox_override("pressed", style_box(Color("247d9d"), Color.TRANSPARENT))
+	button.add_theme_stylebox_override("normal", style_box(Color("345d56"), Color.TRANSPARENT))
+	button.add_theme_stylebox_override("hover", style_box(Color("466f64"), Color.TRANSPARENT))
+	button.add_theme_stylebox_override("pressed", style_box(Color("244842"), Color.TRANSPARENT))
 	button.add_theme_color_override("font_color", Color.WHITE)
 	button.add_theme_color_override("font_hover_color", Color.WHITE)
 	button.add_theme_color_override("font_pressed_color", Color.WHITE)
@@ -213,15 +225,15 @@ func _make_button(text: String, callback: Callable, primary := false, danger := 
 	button.custom_minimum_size = Vector2(150, 48)
 	button.add_theme_font_size_override("font_size", 17)
 	style_button(button)
-	button.add_theme_stylebox_override("normal", preload("res://scripts/ui_theme.gd").surface(Color("f6f8f2"), Color("c8d2c4")))
-	button.add_theme_stylebox_override("hover", preload("res://scripts/ui_theme.gd").surface(Color("e7f1f5"), Color("9cbdca")))
-	button.add_theme_stylebox_override("pressed", preload("res://scripts/ui_theme.gd").surface(Color("d9eaf0"), Color("80adbd")))
-	button.add_theme_color_override("font_color", Color("26382b"))
-	button.add_theme_color_override("font_hover_color", Color("1b4253"))
-	button.add_theme_color_override("font_pressed_color", Color("1b4253"))
-	button.add_theme_color_override("font_hover_pressed_color", Color("1b4253"))
-	button.add_theme_color_override("font_focus_color", Color("1b4253"))
-	button.add_theme_color_override("font_disabled_color", Color("657880"))
+	button.add_theme_stylebox_override("normal", preload("res://scripts/ui_theme.gd").surface(Color("123538"), Color("395854")))
+	button.add_theme_stylebox_override("hover", preload("res://scripts/ui_theme.gd").surface(Color("264c48"), Color("ada483")))
+	button.add_theme_stylebox_override("pressed", preload("res://scripts/ui_theme.gd").surface(Color("315953"), Color("ddbd8c")))
+	button.add_theme_color_override("font_color", Color("f7e9d0"))
+	button.add_theme_color_override("font_hover_color", Color("fff5e1"))
+	button.add_theme_color_override("font_pressed_color", Color("fff5e1"))
+	button.add_theme_color_override("font_hover_pressed_color", Color("fff5e1"))
+	button.add_theme_color_override("font_focus_color", Color("fff5e1"))
+	button.add_theme_color_override("font_disabled_color", Color("97aaa2"))
 	if primary:
 		_style_primary_button(button)
 	if danger:
@@ -236,7 +248,7 @@ func _make_label(text: String, font_size := 18, muted := false) -> Label:
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override(
 		"font_color",
-		Color("657469") if muted else Color("1f3026")
+		Color("c1cec0") if muted else Color("ffeaca")
 	)
 	return label
 
@@ -247,13 +259,27 @@ func _build_ridge_menu() -> void:
 	back.name = "ReturnToMenu"
 	back.position = Vector2(30, 18)
 	back.size = Vector2(235, 60)
-	back.text = "←  Main menu"
+	back.text = "Main menu"
+	back.icon = Ridge._mark("Brand", 32)
+	back.add_theme_constant_override("h_separation", 12)
+	back.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
+	back.add_theme_font_size_override("font_size", 23)
 	add_child(back)
 	style_button(back)
 	back.pressed.connect(_return_to_menu)
-	ridge_menu = preload("res://scripts/ridge_menu.gd").new()
+	landscape = TextureRect.new()
+	landscape.name = "Landscape"
+	landscape.texture = preload("res://assets/textures/ridge.jpg")
+	landscape.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	landscape.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	landscape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(landscape)
+	move_child(landscape, 0)
+	ridge_menu = Ridge.new()
 	ridge_menu.name = "RidgeMenu"
 	add_child(ridge_menu)
+	get_viewport().size_changed.connect(_fit_artwork)
+	_fit_artwork()
 	ridge_menu.connect("navigate", _open_section)
 	ridge_menu.connect("launch", _on_play_pressed)
 	ridge_menu.connect("mode_changed", _set_mode)
@@ -288,7 +314,7 @@ func _build_workspace() -> void:
 	workspace.size = Vector2(1488, 684)
 	workspace.visible = false
 	workspace.clip_contents = true
-	workspace.add_theme_stylebox_override("panel", style_box(Color.TRANSPARENT, Color.TRANSPARENT, 0))
+	workspace.add_theme_stylebox_override("panel", style_box(Color("031f20b8"), Color.TRANSPARENT, 0))
 	add_child(workspace)
 
 	var margin := MarginContainer.new()
@@ -301,10 +327,10 @@ func _build_workspace() -> void:
 	content.add_theme_constant_override("separation", 10)
 	margin.add_child(content)
 
-	workspace_title = _make_label("", 32)
-	workspace_title.add_theme_font_override("font", preload("res://assets/fonts/DejaVuSans-Bold.ttf"))
+	workspace_title = _make_label("", 36)
+	workspace_title.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	content.add_child(workspace_title)
-	workspace_subtitle = _make_label("", 14, true)
+	workspace_subtitle = _make_label("", 17, true)
 	workspace_subtitle.custom_minimum_size.y = 20
 	content.add_child(workspace_subtitle)
 
@@ -336,28 +362,38 @@ func _build_inline_account_status() -> void:
 
 
 func _apply_library_shell() -> void:
-	$Canvas.color = Color("ffffff")
-	$Sidebar.color = Color("edf1f5")
-	$SidebarRule.color = Color("edf1f5")
-	$HeaderRule.color = Color("cfd7dd")
+	$Canvas.color = Color("00191b89")
+	$NavigationLabel.hide()
+	$SidebarFooter.hide()
+	$QuickEmpty.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
+	$Sidebar.color = Color("041f21bf")
+	$SidebarRule.color = Color("041f21bf")
+	$HeaderRule.color = Color("dfc79a55")
 	$Brand.text = "VOXYQUEST"
-	$Brand.add_theme_color_override("font_color", Color("25353d"))
+	$Brand.add_theme_color_override("font_color", Color("ffebcd"))
 	$BrandCaption.text = "MINECRAFT LAUNCHER  ·  QUEST"
-	$BrandCaption.add_theme_color_override("font_color", Color("687984"))
-	$AccountPanel.add_theme_stylebox_override("panel", style_box(Color("e2e8ed"), Color("ced7de")))
-	$AccountTitle.add_theme_color_override("font_color", Color("25353d"))
-	$AccountSubtitle.add_theme_color_override("font_color", Color("637580"))
-	$Playbar.color = Color("edf1f5")
-	$PlaybarRule.color = Color("cfd7dd")
-	$PlaybarCaption.add_theme_color_override("font_color", Color("687984"))
-	$QuickEmpty.add_theme_color_override("font_color", Color("25353d"))
+	$BrandCaption.add_theme_color_override("font_color", Color("ddc7a4"))
+	$AccountPanel.add_theme_stylebox_override("panel", style_box(Color("102e30dd"), Color("57706a")))
+	$AccountTitle.add_theme_color_override("font_color", Color("ffebcd"))
+	$AccountSubtitle.add_theme_color_override("font_color", Color("c7d4c7"))
+	$Playbar.color = Color("041f21bf")
+	$PlaybarRule.color = Color("dfc79a55")
+	$PlaybarCaption.add_theme_color_override("font_color", Color("ddc7a4"))
+	$QuickEmpty.add_theme_color_override("font_color", Color("ffebcd"))
 	$HomeText.text = "Library"
-	$InstancesText.text = "Add instance"
+	$InstancesText.text = "Manage"
 	for button in nav_buttons:
 		var caption := get_node(str(button.name) + "Text") as Label
-		caption.add_theme_color_override("font_color", Color("25353d"))
-		(get_node(str(button.name) + "Icon") as TextureRect).modulate = Color("51717b")
-	$Play.text = "Launch  →"
+		caption.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
+		caption.add_theme_font_size_override("font_size", 16)
+		var mark := get_node(str(button.name) + "Icon") as TextureRect
+		mark.texture = Ridge._mark("Instances" if button == $Home else ("Create" if button == $Instances else str(button.name)), 32)
+		caption.add_theme_color_override("font_color", Color("ffebcd"))
+		(get_node(str(button.name) + "Icon") as TextureRect).modulate = Color("ffeaca")
+	$Play.text = "Play"
+	$Play.icon = Ridge._mark("Play", 32)
+	$Play.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
+	$Play.add_theme_constant_override("h_separation", 14)
 
 func _build_library_home() -> void:
 	library_home = HBoxContainer.new()
@@ -369,7 +405,7 @@ func _build_library_home() -> void:
 	var area := PanelContainer.new()
 	area.custom_minimum_size.x = 1170
 	area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	area.add_theme_stylebox_override("panel", style_box(Color.WHITE, Color.TRANSPARENT, 0))
+	area.add_theme_stylebox_override("panel", style_box(Color("052323bd"), Color.TRANSPARENT, 0))
 	library_home.add_child(area)
 	var main_margin := MarginContainer.new()
 	main_margin.add_theme_constant_override("margin_left", 34)
@@ -387,7 +423,7 @@ func _build_library_home() -> void:
 	scroll.add_child(library_grid)
 	var sidebar := PanelContainer.new()
 	sidebar.custom_minimum_size.x = 348
-	sidebar.add_theme_stylebox_override("panel", style_box(Color("f5f7f9"), Color("d7dfe5"), 0))
+	sidebar.add_theme_stylebox_override("panel", style_box(Color("0a2829ee"), Color("607167"), 0))
 	library_home.add_child(sidebar)
 	var side_margin := MarginContainer.new()
 	for side in ["left", "right"]:
@@ -401,8 +437,7 @@ func _build_library_home() -> void:
 	library_home.visible = false
 
 func _library_icon(title: String, version: String, large := false) -> PanelContainer:
-	var swatches: Array[Color] = [Color("b4e7e8"), Color("f1d6ab"), Color("dad5f1"), Color("cde4ba"), Color("e9d0d3")]
-	var accent: Color = swatches[int(abs(title.hash())) % swatches.size()]
+	var accent := Color("30554e") if title == selected_name else Color("123638")
 	var tile := PanelContainer.new()
 	tile.custom_minimum_size = Vector2(112, 112) if large else Vector2(88, 88)
 	var surface := style_box(accent, accent.darkened(0.12), 13)
@@ -412,12 +447,12 @@ func _library_icon(title: String, version: String, large := false) -> PanelConta
 	surface.content_margin_bottom = 5
 	tile.add_theme_stylebox_override("panel", surface)
 	var mark := Label.new()
-	mark.text = "F" if not version.is_empty() else "M"
+	mark.text = title.left(1).to_upper() if not version.is_empty() else "+"
 	mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	mark.add_theme_font_override("font", preload("res://assets/fonts/DejaVuSans-Bold.ttf"))
+	mark.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	mark.add_theme_font_size_override("font_size", 46 if large else 38)
-	mark.add_theme_color_override("font_color", Color("2b555d"))
+	mark.add_theme_color_override("font_color", Color("ffeaca"))
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(mark)
 	return tile
@@ -428,10 +463,10 @@ func _library_section(heading: String, profiles: Array) -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 16)
 	library_grid.add_child(line)
-	var caption := _make_label("⌄  " + heading, 18)
+	var caption := _make_label(heading, 24)
 	caption.custom_minimum_size.x = 210
 	caption.autowrap_mode = TextServer.AUTOWRAP_OFF
-	caption.add_theme_font_override("font", preload("res://assets/fonts/DejaVuSans-Bold.ttf"))
+	caption.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	line.add_child(caption)
 	var separator := HSeparator.new()
 	separator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -506,7 +541,7 @@ func _refresh_library_home() -> void:
 	preview.add_child(_library_icon(selected_name, str(selected.get("version", "")), true))
 	var title := _make_label(selected_name if not selected.is_empty() else "Select an instance", 21)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override("font", preload("res://assets/fonts/DejaVuSans-Bold.ttf"))
+	title.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	library_inspector.add_child(title)
 	var detail := _make_label("Minecraft %s · %s" % [str(selected.get("version", "")), _loader_label(selected)] if not selected.is_empty() else "Choose a tile in your library", 14, true)
 	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -605,13 +640,16 @@ func _select_nav(button: Button) -> void:
 	for item in nav_buttons:
 		var selected := item == button
 		item.add_theme_stylebox_override("normal", style_box(
-			Color("dae8ef") if selected else Color.TRANSPARENT,
+			Color("ffdeb21c") if selected else Color.TRANSPARENT,
 			Color.TRANSPARENT
 		))
+		var active_box := item.get_theme_stylebox("normal") as StyleBoxFlat
+		active_box.border_width_bottom = 3 if selected else 0
+		active_box.border_color = Color("ebce99") if selected else Color.TRANSPARENT
 		var caption := get_node(str(item.name) + "Text") as Label
-		caption.add_theme_color_override("font_color", Color("146e90") if selected else Color("34454e"))
+		caption.add_theme_color_override("font_color", Color("ffe1ae") if selected else Color("c9d6c8"))
 		var icon := get_node(str(item.name) + "Icon") as TextureRect
-		icon.modulate = Color("2084a8") if selected else Color("526f7a")
+		icon.modulate = Color("ffe1ae") if selected else Color("c9d6c8")
 
 func _navigate(button: Button) -> void:
 	_open_section(str(button.name))
@@ -820,13 +858,13 @@ func _update_play() -> void:
 func _page_card(parent: Control, heading: String, description := "") -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", preload("res://scripts/ui_theme.gd").surface(Color("ffffff"), Color("d1dacb")))
+	panel.add_theme_stylebox_override("panel", preload("res://scripts/ui_theme.gd").surface(Color("092627e8"), Color("59706975")))
 	parent.add_child(panel)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	panel.add_child(body)
-	var title := _make_label(heading, 21)
-	title.add_theme_font_override("font", preload("res://assets/fonts/DejaVuSans-Bold.ttf"))
+	var title := _make_label(heading, 22)
+	title.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	body.add_child(title)
 	if not description.is_empty():
 		body.add_child(_make_label(description, 16, true))
@@ -854,8 +892,8 @@ func _detail_row(parent: Control, caption: String, value: String) -> void:
 
 func _render_instances_page() -> void:
 	_clear_workspace()
-	workspace_title.text = "Instances"
-	workspace_subtitle.text = "Your Minecraft library · Create Fabric or NeoForge instances for VR and flatscreen."
+	workspace_title.text = "Manage instances"
+	workspace_subtitle.text = "Create a Fabric or NeoForge instance, or choose one to edit."
 	_refresh_instances()
 
 	var top_actions := HBoxContainer.new()
@@ -894,7 +932,7 @@ func _render_instances_page() -> void:
 	instance_list.max_columns = 4
 	instance_list.same_column_width = true
 	instance_list.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	instance_list.add_theme_stylebox_override("panel", style_box(Color("f6f8f2"), Color("cbd5c8")))
+	instance_list.add_theme_stylebox_override("panel", style_box(Color("123538"), Color("486564")))
 	instance_list.item_selected.connect(_on_instance_selected)
 	library.add_child(instance_list)
 
@@ -1174,7 +1212,7 @@ func _render_mods_page() -> void:
 	var selected := _selected_instance()
 	var loader := _loader_label(selected)
 	var context := PanelContainer.new()
-	context.add_theme_stylebox_override("panel", preload("res://scripts/ui_theme.gd").surface(Color("223c49"), Color("223c49")))
+	context.add_theme_stylebox_override("panel", preload("res://scripts/ui_theme.gd").surface(Color("133939"), Color("133939")))
 	workspace_body.add_child(context)
 	var context_row := HBoxContainer.new()
 	context_row.add_theme_constant_override("separation", 20)
@@ -1184,10 +1222,10 @@ func _render_mods_page() -> void:
 	context_text.add_theme_constant_override("separation", 3)
 	context_row.add_child(context_text)
 	var eyebrow := _make_label("ACTIVE INSTANCE  /  %s" % loader.to_upper(), 12)
-	eyebrow.add_theme_color_override("font_color", Color("90d6df"))
+	eyebrow.add_theme_color_override("font_color", Color("f3d6a6"))
 	context_text.add_child(eyebrow)
 	var identity := _make_label("%s   ·   Minecraft %s" % [selected_name, str(selected.get("version", ""))], 21)
-	identity.add_theme_font_override("font", preload("res://assets/fonts/DejaVuSans-Bold.ttf"))
+	identity.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	identity.add_theme_color_override("font_color", Color.WHITE)
 	context_text.add_child(identity)
 	var change := _make_button("Change instance", _open_section.bind("Instances"))
@@ -1305,7 +1343,7 @@ func _render_mods_page() -> void:
 	mods_list.custom_minimum_size = Vector2(0, 100)
 	mods_list.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	mods_list.add_theme_font_size_override("font_size", 15)
-	mods_list.add_theme_stylebox_override("panel", style_box(Color("f6f8f2"), Color("cbd5c8")))
+	mods_list.add_theme_stylebox_override("panel", style_box(Color("123538"), Color("486564")))
 	mods_list.item_selected.connect(_on_installed_mod_selected)
 	collection.add_child(mods_list)
 	installed_mod_details = _make_label("Select a mod to inspect its file and version.", 13, true)
@@ -1419,14 +1457,14 @@ func _poll_modrinth() -> void:
 				str(hit.get("downloads", 0)), str(hit.get("follows", 0))]
 			card.tooltip_text = str(hit.get("description", ""))
 			card.add_theme_font_size_override("font_size", 17)
-			card.add_theme_stylebox_override("normal", preload("res://scripts/ui_theme.gd").surface(Color("f5f8f6"), Color("d9e3de")))
-			card.add_theme_stylebox_override("hover", preload("res://scripts/ui_theme.gd").surface(Color("eaf5f6"), Color("7eb9c9")))
-			card.add_theme_stylebox_override("pressed", preload("res://scripts/ui_theme.gd").surface(Color("dceff3"), Color("3999bd")))
-			card.add_theme_stylebox_override("hover_pressed", preload("res://scripts/ui_theme.gd").surface(Color("dceff3"), Color("3999bd")))
-			card.add_theme_color_override("font_color", Color("203b41"))
-			card.add_theme_color_override("font_pressed_color", Color("183c4c"))
-			card.add_theme_color_override("font_hover_color", Color("183c4c"))
-			card.add_theme_color_override("font_hover_pressed_color", Color("183c4c"))
+			card.add_theme_stylebox_override("normal", preload("res://scripts/ui_theme.gd").surface(Color("143635"), Color("42605a")))
+			card.add_theme_stylebox_override("hover", preload("res://scripts/ui_theme.gd").surface(Color("244c46"), Color("d2b481")))
+			card.add_theme_stylebox_override("pressed", preload("res://scripts/ui_theme.gd").surface(Color("355b52"), Color("345d56")))
+			card.add_theme_stylebox_override("hover_pressed", preload("res://scripts/ui_theme.gd").surface(Color("355b52"), Color("345d56")))
+			card.add_theme_color_override("font_color", Color("fbe6c5"))
+			card.add_theme_color_override("font_pressed_color", Color("fff3d7"))
+			card.add_theme_color_override("font_hover_color", Color("fff3d7"))
+			card.add_theme_color_override("font_hover_pressed_color", Color("fff3d7"))
 			card.expand_icon = true
 			card.icon = preload("res://assets/textures/mod_fallback.svg")
 			card.pressed.connect(_select_modrinth_result.bind(index))
@@ -1483,7 +1521,7 @@ func _show_modrinth_empty(title: String, detail: String) -> void:
 		return
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.y = 112
-	panel.add_theme_stylebox_override("panel", preload("res://scripts/ui_theme.gd").surface(Color("f5f8f6"), Color("d9e3de")))
+	panel.add_theme_stylebox_override("panel", preload("res://scripts/ui_theme.gd").surface(Color("143635"), Color("42605a")))
 	modrinth_results.add_child(panel)
 	var content := VBoxContainer.new()
 	content.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1491,11 +1529,11 @@ func _show_modrinth_empty(title: String, detail: String) -> void:
 	panel.add_child(content)
 	var glyph := _make_label("◇", 34)
 	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	glyph.add_theme_color_override("font_color", Color("3999bd"))
+	glyph.add_theme_color_override("font_color", Color("345d56"))
 	content.add_child(glyph)
 	var heading := _make_label(title, 18)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading.add_theme_font_override("font", preload("res://assets/fonts/DejaVuSans-Bold.ttf"))
+	heading.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	content.add_child(heading)
 	var description := _make_label(detail, 14, true)
 	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1645,7 +1683,10 @@ func _render_accounts_page() -> void:
 	_clear_workspace()
 	workspace_title.text = "Accounts"
 	workspace_subtitle.text = "Connect the Microsoft account that owns Minecraft: Java Edition."
-	var account := _page_card(workspace_body, "Your account")
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 22)
+	workspace_body.add_child(columns)
+	var account := _page_card(columns, "Microsoft account")
 	account_page_title = _make_label("Microsoft account", 23)
 	account.add_child(account_page_title)
 	account_page_status = _make_label("", 17, true)
@@ -1667,8 +1708,8 @@ func _render_accounts_page() -> void:
 	account_page_cancel = _make_button("Cancel", _cancel_account_login)
 	row.add_child(account_page_cancel)
 	account.add_child(row)
-	var guide := _page_card(workspace_body, "Sign in from your headset")
-	_detail_row(guide, "01   Get your code", "Start sign-in and wait for the code above to appear.")
+	var guide := _page_card(columns, "Sign in from your headset")
+	_detail_row(guide, "01   Get your code", "Select Sign in with Microsoft to get a code.")
 	_detail_row(guide, "02   Open Microsoft", "Copy the code, tap Open Microsoft, then enter it in the browser.")
 	_detail_row(guide, "03   Return to VoxyQuest", "Finish in the browser. Your account status updates automatically.")
 	_refresh_account_page_fields(runtime.get_microsoft_login_snapshot())
@@ -1784,7 +1825,7 @@ func _render_settings_page() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 16)
 	columns.add_child(right)
-	var selection := _page_card(left, "Game selection", "Choose which installed instance the Play button opens.")
+	var selection := _page_card(left, "Play preferences", "Choose which installed instance the Play button opens.")
 	_detail_row(selection, "Selected instance", selected_name if not selected_name.is_empty() else "None selected")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -1804,7 +1845,7 @@ func _render_settings_page() -> void:
 	microphone_actions.add_child(microphone_grant_button)
 	microphone_actions.add_child(_make_button("Android app permissions", _open_microphone_app_settings))
 	_refresh_microphone_status()
-	var shortcuts := _page_card(left, "Manage your launcher", "Jump to your account or installed mods.")
+	var shortcuts := _page_card(left, "Shortcuts", "Jump to your account or installed mods.")
 	var shortcut_row := HBoxContainer.new()
 	shortcut_row.add_theme_constant_override("separation", 12)
 	shortcuts.add_child(shortcut_row)

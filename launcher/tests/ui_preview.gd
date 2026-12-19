@@ -42,4 +42,20 @@ func capture() -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(output.path_join("mod_browser.png"))
+	# Match the wider floating window on Quest while keeping the CI display size.
+	root.size = Vector2i(1440, 900)
+	await process_frame
+	for section in ["Menu", "Home", "Instances", "Mods", "Accounts", "Settings"]:
+		if section == "Menu":
+			ui._return_to_menu()
+		else:
+			ui._open_section(section)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var art: Control = ui.ridge_menu if section == "Menu" else ui.landscape
+		if not art.get_global_rect().grow(1.0).encloses(root.get_visible_rect()):
+			push_error("Uncovered window edge on " + section)
+			quit(1)
+			return
+		root.get_texture().get_image().save_png(output.path_join("wide_" + section.to_lower() + ".png"))
 	quit()
