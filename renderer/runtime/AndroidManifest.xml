@@ -1,9 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.voxyquest.runtime"
-    android:versionCode="1" android:versionName="0.1">
+    android:versionCode="2" android:versionName="0.2">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
-    <application android:label="VoxyQuest Runtime Check" android:allowBackup="false"
+    <!-- Match the ARM64 OpenJDK distribution's host for this diagnostic only. -->
+    <application android:allowNativeHeapPointerTagging="false"
+        android:label="VoxyQuest Runtime Check" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:extractNativeLibs="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".RuntimeActivity" android:exported="true"

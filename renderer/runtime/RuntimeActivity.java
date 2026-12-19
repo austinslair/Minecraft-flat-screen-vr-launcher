@@ -1,6 +1,10 @@
 package dev.voxyquest.runtime;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import java.io.*;
+import java.nio.file.*;
 import android.os.*;
 import android.content.*;
 import android.widget.*;
@@ -9,6 +13,7 @@ public final class RuntimeActivity extends Activity implements ServiceConnection
     private TextView status;
     private Button start;
     private boolean bound;
+    private long startedAt;
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         status.append("\n"+message.getData().getString("step"));
         if (message.what == 1) release();
@@ -23,7 +28,7 @@ public final class RuntimeActivity extends Activity implements ServiceConnection
         panel.setPadding(pad,pad,pad,pad);
         panel.setBackgroundColor(0xff062421);
         TextView title = new TextView(this);
-        title.setText("VoxyQuest   /   Java 21");
+        title.setText("VoxyQuest   /   Java 21   ·   0.2");
         title.setTextSize(26);
         title.setTextColor(0xffffedc3);
         panel.addView(title);
@@ -36,6 +41,7 @@ public final class RuntimeActivity extends Activity implements ServiceConnection
         start = new Button(this);
         start.setText("Run check");
         start.setOnClickListener(view -> {
+            startedAt = System.currentTimeMillis();
             start.setEnabled(false);
             status.setText("Starting isolated runtime…");
             bound = bindService(new Intent(this,RuntimeService.class),this,BIND_AUTO_CREATE);
@@ -56,8 +62,44 @@ public final class RuntimeActivity extends Activity implements ServiceConnection
     }
 
     @Override public void onServiceDisconnected(ComponentName name) {
-        if (bound) status.append("\nRuntime process exited during the last step. Take a screenshot of this screen.");
+        if (!bound) return;
         release();
+        status.setText("Runtime stopped. Reading the last step…");
+        new Thread(() -> {
+            String details = failureDetails();
+            runOnUiThread(() -> status.setText(details));
+        },"runtime-report").start();
+    }
+
+    private String failureDetails() {
+        Path root = getFilesDir().toPath();
+        String step = "Android host startup";
+        try (BufferedReader input = Files.newBufferedReader(root.resolve("stage"))) {
+            step = input.readLine();
+        } catch (IOException ignored) {}
+        StringBuilder result = new StringBuilder("Stopped during ").append(step);
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                ActivityManager manager = getSystemService(ActivityManager.class);
+                for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(null,0,8)) {
+                    if (!info.getProcessName().equals(getPackageName()+":openjdk") ||
+                            info.getTimestamp() < startedAt) continue;
+                    result.append("\nAndroid exit reason ").append(info.getReason())
+                          .append("   status ").append(info.getStatus());
+                    break;
+                }
+            } catch (RuntimeException ignored) {}
+        }
+        // Report just the VM signal and failing frame, never paths or command lines.
+        try (BufferedReader input = Files.newBufferedReader(root.resolve("hotspot.log"))) {
+            for (int i=0;i<20;i++) {
+                String line = input.readLine();
+                if (line == null) break;
+                if (line.contains("SIG") || line.contains(".so+"))
+                    result.append("\n").append(line,0,Math.min(line.length(),100));
+            }
+        } catch (IOException ignored) {}
+        return result.append("\nPlease capture this screen.").toString();
     }
 
     private void release() {

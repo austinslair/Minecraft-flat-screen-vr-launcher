@@ -15,6 +15,8 @@ keytool -genkeypair -keystore check.jks -storepass android -keypass android -ali
 apk=VoxyQuest-Runtime-Check.apk
 "$tools/apksigner" sign --ks check.jks --ks-pass pass:android --out "$apk" aligned.apk
 "$tools/apksigner" verify --verbose "$apk"
+"$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > manifest.txt
+grep -E "allowNativeHeapPointerTagging.*(false|0x0$)" manifest.txt
 unzip -Z1 "$apk" > entries
 for name in assets/runtime.zip assets/bootstrap.jar assets/client.txt classes.dex; do
   grep -Fx "$name" entries

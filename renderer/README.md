@@ -156,3 +156,12 @@ The runtime uses the ARM64 and universal OpenJDK archives from
 https://github.com/ZalithLauncher/ZalithLauncher2/tree/51ad6fb6981445d9af6f782fcb96cae70f48bc89/ZalithLauncher/src/main/assets/runtimes/jre-21
 with pinned Git blob IDs. The game client is never bundled. No launcher
 accounts, instances, settings, saves or mod directories are used.
+
+Runtime Check 0.2 uses the Android OpenJDK host's ARM64 pointer-tagging
+compatibility setting in the diagnostic package only. The headset exit in
+0.1 was not conclusively attributed to tagging. Native checkpoints are
+published by rename in private storage. If the VM exits unexpectedly,
+the UI reports the last operation entered and any available Android exit
+reason, status and HotSpot signal or frame. A checkpoint identifies where
+to investigate, not the cause. Reinstall just the diagnostic when the CI
+test signing key changes.

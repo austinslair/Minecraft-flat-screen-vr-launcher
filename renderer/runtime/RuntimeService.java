@@ -40,11 +40,13 @@ public final class RuntimeService extends Service {
     private void check(Messenger ui) {
         try {
             Path root = getFilesDir().toPath();
+            Files.deleteIfExists(root.resolve("stage"));
+            Files.deleteIfExists(root.resolve("hotspot.log"));
             report(ui,0,"1   Preparing Android OpenJDK");
             install(root);
             report(ui,0,"2   Verifying Minecraft 1.21.11");
             client(root);
-            report(ui,0,"3   Starting Java 21 and testing the client shader");
+            report(ui,0,"3   Java 21 and graphics check");
             System.loadLibrary("voxyhost");
             report(ui,1,startVM(root.toString()));
         } catch (Exception | LinkageError failure) {

@@ -9,6 +9,17 @@
 
 namespace {
 using std::string;
+// Survive an abrupt VM exit without calling ART from a HotSpot thread.
+thread_local string stageFile;
+void stage(const string& name) {
+    if(stageFile.empty()) return;
+    const string tmp=stageFile+".tmp";
+    if(auto file=std::fopen(tmp.c_str(),"w")) {
+        std::fprintf(file,"%s\n",name.c_str());
+        if(std::fclose(file)==0) std::rename(tmp.c_str(),stageFile.c_str());
+    }
+}
+
 struct Context {
     EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLSurface surface=EGL_NO_SURFACE;
@@ -37,11 +48,13 @@ struct Context {
 };
 
 string render(const char* vs,const char* fs) {
+    stage("EGL context creation");
     Context context;
     if(!context.init()) return "GLES 3 initialization failed";
     voxy::Mesh mesh;
     voxy::Menu menu;
     string error;
+    stage("Client shader compilation");
     if(!mesh.init(vs,fs,error) || !menu.init(error)) return "Shader initialization failed "+error;
     struct Vertex { float x,y,z,u,v; uint32_t color; };
     static_assert(sizeof(Vertex)==24);
@@ -57,9 +70,11 @@ string render(const char* vs,const char* fs) {
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
     glViewport(0,0,256,256);
     bool valid=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    stage("Client draw");
     if(valid) mesh.draw(voxy::identity,voxy::identity);
     glBindFramebuffer(GL_FRAMEBUFFER,0);
     voxy::Menu::Frame frame{menu,texture,256,256};
+    stage("Stereo panel draw");
     for(int eye=0;eye<2 && valid;eye++) {
         XrView view{};
         view.pose.orientation.w=1;
@@ -90,11 +105,15 @@ void JNICALL draw(JNIEnv* env,jclass,jstring vertex,jstring fragment) {
 }
 
 string launch(const string& root,const string& home) {
+    stageFile=root+"/stage";
     string lib=home+"/lib/";
     setenv("JAVA_HOME",home.c_str(),1);
     setenv("HOME",root.c_str(),1);
     setenv("TMPDIR",root.c_str(),1);
-    auto open=[&](const char* name){ return dlopen((lib+name).c_str(),RTLD_NOW|RTLD_GLOBAL); };
+    auto open=[&](const char* name){
+        stage(string("Loading ")+name);
+        return dlopen((lib+name).c_str(),RTLD_NOW|RTLD_GLOBAL);
+    };
 #ifdef __ANDROID__
     if(!open("libjli.so")) return dlerror();
 #endif
@@ -108,6 +127,7 @@ string launch(const string& root,const string& home) {
     auto create=reinterpret_cast<Create>(dlsym(jvm,"JNI_CreateJavaVM"));
     if(!create) return dlerror();
     string options[]={"-Xms32m","-Xmx256m","-Xrs","-Djava.awt.headless=true",
+        "-XX:ErrorFile="+root+"/hotspot.log",
         "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
     std::vector<JavaVMOption> flags;
@@ -115,13 +135,16 @@ string launch(const string& root,const string& home) {
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;
+    stage("OpenJDK startup");
     int status=create(&vm,reinterpret_cast<void**>(&env),&args);
     if(status!=JNI_OK) return "Java VM startup failed "+std::to_string(status);
     string result="OpenJDK could not run Bootstrap";
+    stage("Java bootstrap lookup");
     auto cls=env->FindClass("dev/voxyquest/runtime/Bootstrap");
     JNINativeMethod method{const_cast<char*>("draw"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;)V"),reinterpret_cast<void*>(draw)};
     if(cls && !env->RegisterNatives(cls,&method,1)) {
         auto run=env->GetStaticMethodID(cls,"run","()Ljava/lang/String;");
+        stage("Minecraft class and shader loading");
         auto text=run?static_cast<jstring>(env->CallStaticObjectMethod(cls,run)):nullptr;
         if(text && !env->ExceptionCheck()) {
             if(auto value=env->GetStringUTFChars(text,nullptr)) {
@@ -131,6 +154,7 @@ string launch(const string& root,const string& home) {
         }
     }
     if(env->ExceptionCheck()) env->ExceptionDescribe();
+    stage("OpenJDK shutdown");
     vm->DestroyJavaVM();
     return result;
 }

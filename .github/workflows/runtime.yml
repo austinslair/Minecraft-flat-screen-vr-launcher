@@ -41,6 +41,7 @@ jobs:
           g++ -O2 -std=c++17 -Wall -Werror -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
             renderer/runtime/host.cpp renderer/menu.cpp -ldl -pthread -lEGL -lGLESv2 -o "$dst/probe"
           EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 timeout 60 "$dst/probe" "$dst" "$JAVA_HOME"
+          grep -Fx "OpenJDK shutdown" "$dst/stage"
       - name: Compile Android runtime host
         run: |
           mkdir -p build/include build/runtime/lib/$ABI
