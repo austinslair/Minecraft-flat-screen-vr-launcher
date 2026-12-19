@@ -33,6 +33,16 @@ public final class MeshBridge {
             endTest();
         }
     }
+    public static void verifyPanel(ByteBuffer vertices, ByteBuffer rgba, int width, int height) {
+        beginTest("position_tex_color.vsh", "position_tex_color.fsh");
+        try {
+            upload(vertices, rgba, width, height, 24);
+            verifyPanelPixels();
+        } finally {
+            endTest();
+        }
+    }
+    private static native void verifyPanelPixels();
     private static native void verifySectionPixels();
     private static native void beginTest(String vs,String fs);
     private static native void verifyPixels();

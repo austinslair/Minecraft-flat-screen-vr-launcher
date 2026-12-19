@@ -120,7 +120,22 @@ with concurrent.futures.ThreadPoolExecutor(6) as pool:
 index = version['assetIndex']
 indices = root/'assets'/'indexes'
 indices.mkdir(parents=True, exist_ok=True)
-(indices/(index['id']+'.json')).write_bytes(fetch(index))
+# Only advertise resources available in this temporary, silent English profile.
+assets = json.loads(fetch(index))
+assets['objects'] = {name: obj for name, obj in assets['objects'].items()
+                     if not name.startswith(('minecraft/sounds/', 'minecraft/lang/'))
+                     and name != 'minecraft/sounds.json'}
+
+def resolve_object(digest):
+    key = digest[:2] + '/' + digest
+    target = root/'assets'/'objects'/key
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(fetch({'url': 'https://resources.download.minecraft.net/'+key,
+                              'sha1': digest}))
+
+with concurrent.futures.ThreadPoolExecutor(6) as pool:
+    list(pool.map(resolve_object, {obj['hash'] for obj in assets['objects'].values()}))
+(indices/(index['id']+'.json')).write_text(json.dumps(assets))
 (root/'asset-id').write_text(index['id'])
 
 client = 'net.minecraft.client.Minecraft'

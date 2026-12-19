@@ -92,3 +92,32 @@ Java_dev_voxyquest_bridge_MeshBridge_verifySectionPixels(JNIEnv*,jclass) {
     assert(center[0]>center[1]+2 && center[0]<center[1]+10);
     puts("BLOCK light, tint and stereo disparity checks passed");
 }
+
+// Compare the same menu sampled by both eyes at a known integer disparity.
+extern "C" JNIEXPORT void JNICALL
+Java_dev_voxyquest_bridge_MeshBridge_verifyPanelPixels(JNIEnv* env,jclass) {
+    constexpr int w=224, h=126, shift=4;
+    std::vector<unsigned char> images[2];
+    glViewport(0,0,w,h);
+    for(int eye=0;eye<2;eye++) {
+        auto view=voxy::identity;
+        view[12]=(eye?-1.f:1.f)*shift/w;
+        glClearColor(0,0,0,1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        voxy::destination->draw(view,voxy::identity);
+        images[eye].resize(w*h*4);
+        glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,images[eye].data());
+    }
+    int errors=0, low=255, high=0, edges=0;
+    for(int y=0;y<h;y++) for(int x=1;x<w-shift;x++) {
+        int i=4*(y*w+x);
+        int a=images[0][i+4*shift], b=images[1][i];
+        low=std::min(low,b);
+        high=std::max(high,b);
+        errors+=std::abs(a-b)>3;
+        edges+=std::abs(b-images[1][i-4])>20;
+    }
+    printf("Title stereo panel range %d..%d, edges %d, mismatches %d\n",low,high,edges,errors);
+    if(glGetError()!=GL_NO_ERROR || high-low<80 || edges<200 || errors>w*h/100)
+        env->ThrowNew(env->FindClass("java/lang/AssertionError"),"Empty or inconsistent title frame");
+}

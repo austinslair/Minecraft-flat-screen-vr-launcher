@@ -53,6 +53,10 @@ public final class TitleProbe {
             if (readySince == 0) readySince = System.nanoTime();
             if (System.nanoTime() - readySince < 3_000_000_000L) continue;
             System.out.println("Verified Minecraft 1.21.11 TitleScreen with no loading overlay");
+            var capture = new FutureTask<>(TitleFrame::capture);
+            game.execute(capture);
+            System.load(Path.of("libmesh.so").toAbsolutePath().toString());
+            capture.get(10, TimeUnit.SECONDS).verify();
             Files.createFile(Path.of("title.ready"));
             var close = new FutureTask<>(() -> stop.invoke(game));
             game.execute(close);
