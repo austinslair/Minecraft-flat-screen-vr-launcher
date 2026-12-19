@@ -55,7 +55,7 @@ final class Programs {
             var output=new StringBuilder();
             while(matcher.find()){
                 String code=builtin(matcher.group(1),"",loaded);
-                matcher.appendReplacement(output,java.util.regex.Matcher.quoteReplacement(code+"\\n"));
+                matcher.appendReplacement(output,java.util.regex.Matcher.quoteReplacement(code+"\n"));
             }
             return matcher.appendTail(output).toString();
         }
