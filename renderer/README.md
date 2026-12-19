@@ -120,7 +120,7 @@ performance in a full game world.
 The Minecraft bridge job starts the official 1.21.11 demo client with an
 isolated, silent English profile on Xvfb. A test-only Java agent waits for
 the real TitleScreen to remain active without an overlay for three seconds.
-It reads a single desktop front buffer on the render thread, hands the RGBA
+It reads a single desktop game color texture on the render thread, hands the RGBA
 frame to a separate GLES context via JNI, then checks two offset views of
 the menu for detail and matching pixels. Game files stay in runner temp.
 

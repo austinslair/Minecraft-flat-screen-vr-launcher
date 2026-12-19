@@ -144,12 +144,14 @@ symbols = {'client': classes[client], 'title': classes[title]}
 for line in mapping.splitlines():
     if not line.startswith(' ') and line.endswith(':') and ' -> ' in line:
         current = line.split(' -> ')[0]
-    elif current == client and ' -> ' in line:
+    elif current in (client, 'com.mojang.blaze3d.pipeline.RenderTarget',
+                     'com.mojang.blaze3d.opengl.GlTexture') and ' -> ' in line:
         left, right = line.split(' -> ')
         token = left.split()[-1].split(':')[0]
-        if token in ('getInstance()', 'screen', 'getOverlay()', 'stop()'):
+        if token in ('getInstance()', 'screen', 'getOverlay()', 'stop()', 'getMainRenderTarget()',
+                     'getColorTexture()', 'glId()'):
             symbols[token.rstrip('()')] = right
-for key in ('getInstance', 'screen', 'getOverlay', 'stop'):
+for key in ('getInstance', 'screen', 'getOverlay', 'stop', 'getMainRenderTarget', 'getColorTexture', 'glId'):
     if key not in symbols:
         raise ValueError('Missing client symbol '+key)
 (root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))
