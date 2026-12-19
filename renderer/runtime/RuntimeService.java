@@ -1,0 +1,108 @@
+package dev.voxyquest.runtime;
+
+import android.app.Service;
+import android.content.Intent;
+import android.os.*;
+import java.io.*;
+import java.net.URL;
+import java.nio.file.*;
+import java.security.*;
+import java.util.zip.*;
+
+public final class RuntimeService extends Service {
+    private static native String startVM(String directory);
+    private boolean started;
+    private final Messenger requests = new Messenger(new Handler(Looper.getMainLooper(), message -> {
+        Messenger ui = message.replyTo;
+        if (!started) {
+            started = true;
+            new Thread(() -> check(ui),"runtime-check").start();
+        } else {
+            report(ui,1,"A check is already running.");
+        }
+        return true;
+    }));
+
+    @Override public IBinder onBind(Intent intent) { return requests.getBinder(); }
+    @Override public void onDestroy() {
+        super.onDestroy();
+        // HotSpot does not support a second creation in this private process.
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    private static void report(Messenger ui,int code,String step) {
+        Message event = Message.obtain();
+        event.what = code;
+        event.getData().putString("step",step);
+        try { ui.send(event); } catch (RemoteException ignored) {}
+    }
+
+    private void check(Messenger ui) {
+        try {
+            Path root = getFilesDir().toPath();
+            report(ui,0,"1   Preparing Android OpenJDK");
+            install(root);
+            report(ui,0,"2   Verifying Minecraft 1.21.11");
+            client(root);
+            report(ui,0,"3   Starting Java 21 and testing the client shader");
+            System.loadLibrary("voxyhost");
+            report(ui,1,startVM(root.toString()));
+        } catch (Exception | LinkageError failure) {
+            report(ui,1,failure.toString());
+        }
+    }
+
+    private void install(Path root) throws IOException {
+        try (InputStream input = getAssets().open("bootstrap.jar")) {
+            Files.copy(input,root.resolve("bootstrap.jar"),StandardCopyOption.REPLACE_EXISTING);
+        }
+        Path home = root.resolve("jre");
+        Path marker = home.resolve(".ready-21-51ad6fb6");
+        if (Files.isRegularFile(marker)) return;
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(getAssets().open("runtime.zip")))) {
+            ZipEntry file;
+            while ((file=zip.getNextEntry())!=null) {
+                Path output = home.resolve(file.getName()).normalize();
+                if (!output.startsWith(home)) throw new IOException("Bad runtime path");
+                Files.createDirectories(output.getParent());
+                Files.copy(zip,output,StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        if (!Files.isRegularFile(home.resolve("lib/server/libjvm.so")) ||
+            !Files.isRegularFile(home.resolve("lib/modules"))) throw new IOException("Incomplete runtime");
+        Files.createFile(marker);
+    }
+
+    private static String digest(Path path) throws Exception {
+        MessageDigest hash = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = Files.newInputStream(path)) {
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count=input.read(buffer))!=-1) hash.update(buffer,0,count);
+        }
+        StringBuilder result = new StringBuilder();
+        for (byte b: hash.digest()) result.append(String.format("%02x",b&255));
+        return result.toString();
+    }
+
+    private void client(Path root) throws Exception {
+        URL url;
+        String expected;
+        try (BufferedReader input = new BufferedReader(new InputStreamReader(getAssets().open("client.txt")))) {
+            url = new URL(input.readLine());
+            expected = input.readLine();
+        }
+        Path jar = root.resolve("client.jar"), partial = root.resolve("client.part");
+        if (Files.isRegularFile(jar) && expected.equals(digest(jar))) return;
+        {
+            java.net.URLConnection connection = url.openConnection();
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(30000);
+            try (InputStream input = connection.getInputStream()) {
+                Files.copy(input,partial,StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        if (!expected.equals(digest(partial))) throw new IOException("Client verification failed");
+        Files.move(partial,jar,StandardCopyOption.REPLACE_EXISTING);
+    }
+}

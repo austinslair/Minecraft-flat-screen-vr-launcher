@@ -112,7 +112,7 @@ string launch(const string& root,const string& home) {
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});
-    JavaVMInitArgs args{JNI_VERSION_1_8,jint(flags.size()),flags.data(),JNI_FALSE};
+    JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;
     int status=create(&vm,reinterpret_cast<void**>(&env),&args);
@@ -138,7 +138,7 @@ string launch(const string& root,const string& home) {
 
 #ifdef __ANDROID__
 extern "C" JNIEXPORT jstring JNICALL
-Java_dev_voxyquest_runtime_RuntimeActivity_startVM(JNIEnv* art,jclass,jstring path) {
+Java_dev_voxyquest_runtime_RuntimeService_startVM(JNIEnv* art,jclass,jstring path) {
     auto chars=art->GetStringUTFChars(path,nullptr);
     if(!chars) return nullptr;
     string root(chars),result;

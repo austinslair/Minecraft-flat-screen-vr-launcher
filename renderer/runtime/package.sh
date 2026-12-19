@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+src="$(cd "$(dirname "$0")" && pwd)"
+cd "$1"
+tools="$ANDROID_HOME/build-tools/35.0.0"
+platform="$ANDROID_HOME/platforms/android-35/android.jar"
+"$tools/aapt2" link -I "$platform" --manifest "$src/AndroidManifest.xml" -A assets -o base.apk
+mkdir android
+javac --release 8 -cp "$platform" -d android "$src"/Runtime*.java
+"$tools/d8" --min-api 29 --lib "$platform" --output . android/dev/voxyquest/runtime/*.class
+zip -q base.apk classes.dex lib/*/libvoxyhost.so
+"$tools/zipalign" -f 4 base.apk aligned.apk
+keytool -genkeypair -keystore check.jks -storepass android -keypass android -alias probe \
+  -keyalg RSA -validity 365 -dname "CN=VoxyQuest Runtime Check"
+apk=VoxyQuest-Runtime-Check.apk
+"$tools/apksigner" sign --ks check.jks --ks-pass pass:android --out "$apk" aligned.apk
+"$tools/apksigner" verify --verbose "$apk"
+unzip -Z1 "$apk" > entries
+for name in assets/runtime.zip assets/bootstrap.jar assets/client.txt classes.dex; do
+  grep -Fx "$name" entries
+done
+if grep -F 'client.jar' entries; then exit 1; fi

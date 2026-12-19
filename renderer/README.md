@@ -134,3 +134,25 @@ unchanged through the entire pair. The host owns the texture, context, and
 GL state. On shared contexts the host must synchronize producer and consumer.
 The menu is a flat plane two metres in front of the reference origin.
 This path has no CPU texture staging or readback and does not render a world.
+
+## Android runtime check
+
+The Android Java runtime workflow produces VoxyQuest-Runtime-Check.apk
+(package dev.voxyquest.runtime). Install separately and choose Run check.
+This is a 2D diagnostic window. Keep it open during the first download.
+The app needs internet on first use. It verifies the Mojang client jar
+against the digest embedded during the build and keeps it in private storage.
+Uninstalling this check removes its copy. The temporary test key changes
+between builds, so remove the previous check before installing another.
+
+A private process starts OpenJDK 21 on a dedicated native thread. It loads
+the client entry class without initialization and reads the official textured
+quad shaders from the jar. The native callback draws a red/green test target
+with those shaders and checks the center pixel of each simulated eye via a
+GLES pbuffer. PASS does not mean the game loop, OpenXR or a world started.
+A failure or process exit leaves the last step visible in the Android UI.
+
+The runtime uses the ARM64 and universal OpenJDK archives from
+https://github.com/ZalithLauncher/ZalithLauncher2/tree/51ad6fb6981445d9af6f782fcb96cae70f48bc89/ZalithLauncher/src/main/assets/runtimes/jre-21
+with pinned Git blob IDs. The game client is never bundled. No launcher
+accounts, instances, settings, saves or mod directories are used.
