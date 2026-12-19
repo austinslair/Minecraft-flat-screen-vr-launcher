@@ -3,6 +3,7 @@
 #include <jni.h>
 #include <EGL/egl.h>
 #include <dlfcn.h>
+#include <unistd.h>
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
@@ -98,6 +99,7 @@ void JNICALL draw(JNIEnv* env,jclass,jstring vertex,jstring fragment) {
     string error;
     if(f) {
         error=render(v,f);
+        if(error.empty()) stage("Minecraft registry initialization");
         env->ReleaseStringUTFChars(fragment,f);
     }
     env->ReleaseStringUTFChars(vertex,v);
@@ -106,6 +108,8 @@ void JNICALL draw(JNIEnv* env,jclass,jstring vertex,jstring fragment) {
 
 string launch(const string& root,const string& home) {
     stageFile=root+"/stage";
+    // Dedicated process. Keep relative Log4j and game paths in private storage.
+    if(chdir(root.c_str())!=0) return "Cannot enter private game directory";
     string lib=home+"/lib/";
     setenv("JAVA_HOME",home.c_str(),1);
     setenv("HOME",root.c_str(),1);

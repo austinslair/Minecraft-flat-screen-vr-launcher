@@ -30,7 +30,7 @@ public final class Bootstrap {
         var blocks = (Iterable<?>)registries.getField(names.getProperty("registriesMember")).get(null);
         int count = 0;
         for (var block : blocks) if (block != null) count++;
-        if (count < 1000) throw new IllegalStateException("Incomplete block registry: "+count);
+        if (count != 1166) throw new IllegalStateException("Unexpected 1.21.11 registry size: "+count);
         var loader = ClassLoader.getSystemClassLoader();
         Class.forName(names.getProperty("game"), false, loader);
         Class.forName(names.getProperty("title"), false, loader);
@@ -50,7 +50,7 @@ public final class Bootstrap {
                 draw(read(jar, prefix + "vsh"), read(jar, prefix + "fsh"));
             }
             int count = initialize();
-            return "PASS  Java 21 · Minecraft 1.21.11 initialized · "+count+" blocks registered · GLES passed";
+            return "PASS  Java 21 · Minecraft 1.21.11 bootstrap · "+count+" blocks registered · GLES passed";
         } catch (Throwable failure) {
             failure.printStackTrace();
             while (failure.getCause()!=null && failure.getCause()!=failure) failure=failure.getCause();

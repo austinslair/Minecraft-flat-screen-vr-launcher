@@ -39,7 +39,7 @@ adb shell input tap "$x" "$y"
 for i in {1..64}; do
   sleep 2
   snapshot
-  if grep -Eq 'PASS +Java 21.*blocks registered' screen.xml; then cat screen.xml; echo "Android registries and GLES passed"; exit 0; fi
+  if grep -Eq 'PASS +Java 21.*1166 blocks registered' screen.xml; then cat screen.xml; echo "Android registries and GLES passed"; exit 0; fi
   if grep -iq 'text="close"' screen.xml; then break; fi
 done
 cat screen.xml

@@ -135,33 +135,25 @@ GL state. On shared contexts the host must synchronize producer and consumer.
 The menu is a flat plane two metres in front of the reference origin.
 This path has no CPU texture staging or readback and does not render a world.
 
-## Android runtime check
+## Android runtime check 0.3
 
-The Android Java runtime workflow produces VoxyQuest-Runtime-Check.apk
-(package dev.voxyquest.runtime). Install separately and choose Run check.
-This is a 2D diagnostic window. Keep it open during the first download.
-The app needs internet on first use. It verifies the Mojang client jar
-against the digest embedded during the build and keeps it in private storage.
-Uninstalling this check removes its copy. The temporary test key changes
-between builds, so remove the previous check before installing another.
+Install VoxyQuest-Runtime-Check.apk separately and choose Run check.
+Remove only a previous diagnostic first because each build uses a temporary
+signing key. The first run needs internet for the official 1.21.11 client
+and 50 Java libraries. Four download workers verify each file against the
+build manifest before installation. All files stay in this package's private
+storage. The check does not read the launcher's accounts, mods or worlds.
 
-A private process starts OpenJDK 21 on a dedicated native thread. It loads
-the client entry class without initialization and reads the official textured
-quad shaders from the jar. The native callback draws a red/green test target
-with those shaders and checks the center pixel of each simulated eye via a
-GLES pbuffer. PASS does not mean the game loop, OpenXR or a world started.
-A failure or process exit leaves the last step visible in the Android UI.
+On its own Android process and native thread the check starts OpenJDK 21,
+draws a test quad using the client shaders and verifies both simulated views.
+It calls the official version detector and Minecraft's Bootstrap.bootStrap,
+then iterates the real block registry. The pinned vanilla build must return
+1,166 blocks. Minecraft and TitleScreen are linked without initialization.
+This is the common startup phase. It does not invoke Main.main, open a
+game window, load a world or measure in-headset performance.
 
-The runtime uses the ARM64 and universal OpenJDK archives from
+The ARM64 package and x86_64 emulator use pinned OpenJDK archives from
 https://github.com/ZalithLauncher/ZalithLauncher2/tree/51ad6fb6981445d9af6f782fcb96cae70f48bc89/ZalithLauncher/src/main/assets/runtimes/jre-21
-with pinned Git blob IDs. The game client is never bundled. No launcher
-accounts, instances, settings, saves or mod directories are used.
-
-Runtime Check 0.2 uses the Android OpenJDK host's ARM64 pointer-tagging
-compatibility setting in the diagnostic package only. The headset exit in
-0.1 was not conclusively attributed to tagging. Native checkpoints are
-published by rename in private storage. If the VM exits unexpectedly,
-the UI reports the last operation entered and any available Android exit
-reason, status and HotSpot signal or frame. A checkpoint identifies where
-to investigate, not the cause. Reinstall just the diagnostic when the CI
-test signing key changes.
+with the diagnostic's ARM64 pointer-tagging compatibility setting.
+If the runtime exits, the UI reports the last native stage and available
+Android or HotSpot exit details. Uninstalling the diagnostic removes its data.
