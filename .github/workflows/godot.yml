@@ -152,6 +152,35 @@ jobs:
           path: third_party/Pojlib/src/main/assets/voxyquest/neoforge
           key: ${{ steps.neoforge-bundles.outputs.cache-primary-key }}
 
+      - name: Verify official demo dependencies
+        run: python3 renderer/runtime/prepare.py build/client "$ABI" client
+      - name: Inspect graphics contracts before compiling the Android device
+        run: bash renderer/client/contracts.sh build/client/client.jar
+      - uses: actions/cache@v4
+        id: audio
+        with:
+          path: ${{ runner.temp }}/audio-${{ env.ABI }}
+          key: android-audio-${{ env.ABI }}-${{ hashFiles('renderer/client/audio.sh') }}
+      - name: Build OpenAL Soft with the Android OpenSL audio backend
+        if: steps.audio.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/audio-$ABI"
+          bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
+      - uses: actions/cache@v4
+        id: bindings
+        with:
+          path: ${{ runner.temp }}/bindings-${{ env.ABI }}
+          key: android-bindings-${{ env.ABI }}-${{ hashFiles('renderer/client/core.sh', 'renderer/client/events.py') }}
+      - name: Build pinned event and JNI bindings
+        if: steps.bindings.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/bindings-$ABI"
+          bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
+      - name: Compile native bindings and package client
+        run: bash renderer/client/build.sh embed
+      - name: Stage private renderer in the launcher bridge
+        run: bash renderer/client/embed.sh
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -215,35 +244,6 @@ jobs:
             third_party/Pojlib/src/main/jniLibs/arm64-v8a/libzstd_jni_voxyquest.so
             third_party/Pojlib/src/main/jniLibs/arm64-v8a/libsable_rapier.so
           key: ${{ steps.mod-natives.outputs.cache-primary-key }}
-
-      - name: Verify official demo dependencies
-        run: python3 renderer/runtime/prepare.py build/client "$ABI" client
-      - name: Inspect graphics contracts before compiling the Android device
-        run: bash renderer/client/contracts.sh build/client/client.jar
-      - uses: actions/cache@v4
-        id: audio
-        with:
-          path: ${{ runner.temp }}/audio-${{ env.ABI }}
-          key: android-audio-${{ env.ABI }}-${{ hashFiles('renderer/client/audio.sh') }}
-      - name: Build OpenAL Soft with the Android OpenSL audio backend
-        if: steps.audio.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/audio-$ABI"
-          bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
-      - uses: actions/cache@v4
-        id: bindings
-        with:
-          path: ${{ runner.temp }}/bindings-${{ env.ABI }}
-          key: android-bindings-${{ env.ABI }}-${{ hashFiles('renderer/client/core.sh', 'renderer/client/events.py') }}
-      - name: Build pinned event and JNI bindings
-        if: steps.bindings.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/bindings-$ABI"
-          bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
-      - name: Compile native bindings and package client
-        run: bash renderer/client/build.sh embed
-      - name: Stage private renderer in the launcher bridge
-        run: bash renderer/client/embed.sh
 
       - name: Build Godot + Pojlib Android runtime
         run: |
