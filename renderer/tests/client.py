@@ -25,7 +25,6 @@ mapping = fetch(version['downloads']['client_mappings']).decode()
 (root/'client.map').write_text(mapping)
 # Compile against the original signed client, without repackaging game code.
 import concurrent.futures
-import re
 classes = {}
 members = {}
 current = ''

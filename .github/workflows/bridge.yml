@@ -21,3 +21,11 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/client"
           javac -proc:none -cp '*' -d . "$GITHUB_WORKSPACE/renderer/bridge/MeshBridge.java" Vanilla.java
+      - name: Draw real client mesh with client shaders via JNI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgles-dev libegl-dev libgl1-mesa-dri
+          g++ -shared -fPIC -std=c++17 -Wall -Werror -O2 -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+            renderer/tests/jni_test.cpp renderer/bridge/upload.cpp -lGLESv2 -lEGL -o "$RUNNER_TEMP/client/libmesh.so"
+          cd "$RUNNER_TEMP/client"
+          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 java -cp '.:*' Vanilla "$PWD/libmesh.so" position_tex_color.vsh position_tex_color.fsh
