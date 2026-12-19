@@ -33,3 +33,23 @@ The next gate is an on-device test scene with a native session host and measured
 CPU and GPU times. At 120 Hz each frame interval is 8.33 ms. Record missed frames
 and p95/p99 timings after warmup. Minecraft desktop GL translation, world rendering,
 controller input and mod compatibility still require separate integration.
+
+## Test on a Quest
+
+Download the VoxyQuest-Stereo-Test artifact from Native stereo renderer in
+GitHub Actions. Extract the ZIP and install VoxyQuest-Stereo-Test.apk on an
+authorized developer headset. The other artifact is a static library for developers.
+
+    adb install VoxyQuest-Stereo-Test.apk
+    adb shell am start -n dev.voxyquest.stereotest/android.app.NativeActivity
+    adb logcat -s VoxyStereo
+
+Look forward at the stationary red, yellow and teal spheres above the tiled floor.
+The nearest sphere is on the left. Check that all three objects appear in each eye
+and stay fixed in the room as you gently turn your head. Use the Quest menu to quit.
+Stop if an eye goes dark or the views disagree. This test uses the runtime's current
+refresh rate and reports submitted stereo pairs every five seconds. It does not
+launch Minecraft or measure Minecraft FPS.
+
+The debug key is temporary per build. To replace a previous test signed by a
+different key, remove only dev.voxyquest.stereotest first. Keep your launcher installed.

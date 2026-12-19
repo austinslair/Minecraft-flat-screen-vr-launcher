@@ -1,3 +1,4 @@
+#include "../quest/scene.h"
 #include "../stereo.h"
 #include <EGL/egl.h>
 #include <cassert>
@@ -103,6 +104,7 @@ int main() {
     EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     auto ctx = eglCreateContext(d, cfg, EGL_NO_CONTEXT, version);
     assert(eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx));
+    { Scene scene; assert(scene.init()); }
     auto program = glCreateProgram();
     auto attach = [&](GLenum stage, const char* source) {
         auto shader = glCreateShader(stage);

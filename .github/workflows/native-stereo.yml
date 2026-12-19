@@ -33,12 +33,6 @@ jobs:
             build/libvoxy_stereo.a
             build/stereo.h
             build/README.md
-      - name: Check asset references
-        run: |
-          git ls-files assets launcher scripts tools
-          git grep -nIE 'ui_reference|background_scenic' -- ':!.github/workflows/native-stereo.yml' | cut -c1-160 || true
-          git ls-files flat_screen | cut -d/ -f1-4 |sort|uniq -c|head -60
-          git ls-files -s | sort -k2 | awk 'a[$2] && $4 !~ /^(flat_screen|third_party)/ {print a[$2],$4} {a[$2]=$4}' | head -40
       - name: Assemble and verify Quest test
         run: bash renderer/quest/build.sh
       - uses: actions/upload-artifact@v4
