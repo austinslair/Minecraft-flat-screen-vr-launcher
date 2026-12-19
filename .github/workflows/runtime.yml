@@ -19,9 +19,22 @@ jobs:
       - name: Verify runtime archives and official client metadata
         run: |
           python3 renderer/runtime/prepare.py build/runtime
-          cd build/runtime/jre
-          ls -la lib
-          for lib in lib/server/libjvm.so lib/lib{java,jli,verify,zip,net,nio}.so; do
-            echo "$lib"
-            readelf -d "$lib" | grep NEEDED
-          done
+      - name: Exercise embedded HotSpot, official client class and GLES
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgles-dev libegl-dev libopenxr-dev libgl1-mesa-dri
+          dst="$PWD/build/runtime"
+          javac --release 21 -d "$dst/classes" renderer/runtime/Bootstrap.java
+          jar cf "$dst/assets/bootstrap.jar" -C "$dst/classes" .
+          cp "$dst/assets/bootstrap.jar" "$dst"
+          g++ -O2 -std=c++17 -Wall -Werror -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+            renderer/runtime/host.cpp renderer/menu.cpp -ldl -pthread -lEGL -lGLESv2 -o "$dst/probe"
+          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 timeout 60 "$dst/probe" "$dst" "$JAVA_HOME"
+      - name: Compile arm64 runtime host
+        run: |
+          mkdir -p build/include build/runtime/lib/arm64-v8a
+          cp -r /usr/include/openxr build/include/
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" \
+            -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ -Ibuild/include \
+            renderer/runtime/host.cpp renderer/menu.cpp -ldl -lEGL -lGLESv3 -Wl,--no-undefined,-z,max-page-size=16384 \
+            -o build/runtime/lib/arm64-v8a/libvoxyhost.so

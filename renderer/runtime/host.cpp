@@ -1,0 +1,160 @@
+#include "../bridge/mesh.h"
+#include "../menu.h"
+#include <jni.h>
+#include <EGL/egl.h>
+#include <dlfcn.h>
+#include <thread>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+using std::string;
+struct Context {
+    EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    EGLSurface surface=EGL_NO_SURFACE;
+    EGLContext context=EGL_NO_CONTEXT;
+    bool init() {
+        if(!eglInitialize(d,nullptr,nullptr)) return false;
+        EGLint config[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,
+            EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_NONE};
+        EGLConfig cfg;
+        EGLint count;
+        if(!eglChooseConfig(d,config,&cfg,1,&count) || !count) return false;
+        EGLint dims[]={EGL_WIDTH,256,EGL_HEIGHT,256,EGL_NONE};
+        EGLint version[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+        surface=eglCreatePbufferSurface(d,cfg,dims);
+        context=eglCreateContext(d,cfg,EGL_NO_CONTEXT,version);
+        return surface && context && eglMakeCurrent(d,surface,surface,context);
+    }
+    ~Context() {
+        if(context) {
+            eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+            eglDestroyContext(d,context);
+        }
+        if(surface) eglDestroySurface(d,surface);
+        if(d) eglTerminate(d);
+    }
+};
+
+string render(const char* vs,const char* fs) {
+    Context context;
+    if(!context.init()) return "GLES 3 initialization failed";
+    voxy::Mesh mesh;
+    voxy::Menu menu;
+    string error;
+    if(!mesh.init(vs,fs,error) || !menu.init(error)) return "Shader initialization failed "+error;
+    struct Vertex { float x,y,z,u,v; uint32_t color; };
+    static_assert(sizeof(Vertex)==24);
+    Vertex quad[]={{-1,-1,0,0,0,~0u},{1,-1,0,1,0,~0u},{1,1,0,1,1,~0u},{-1,1,0,0,1,~0u}};
+    unsigned char pixels[]={255,0,0,255,0,255,0,255};
+    if(!mesh.upload(quad,sizeof(quad),pixels,2,1)) return "Quad upload failed";
+    GLuint texture,fbo;
+    glGenTextures(1,&texture);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,256,256);
+    glGenFramebuffers(1,&fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+    glViewport(0,0,256,256);
+    bool valid=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(valid) mesh.draw(voxy::identity,voxy::identity);
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+    voxy::Menu::Frame frame{menu,texture,256,256};
+    for(int eye=0;eye<2 && valid;eye++) {
+        XrView view{};
+        view.pose.orientation.w=1;
+        view.pose.position.x=eye?.03125f:-.03125f;
+        view.fov={-.78539816f,.78539816f,.78539816f,-.78539816f};
+        glClear(GL_COLOR_BUFFER_BIT);
+        valid=voxy::Menu::draw(&frame,eye,view,0);
+        unsigned char color[4]{};
+        glReadPixels(128,128,1,1,GL_RGBA,GL_UNSIGNED_BYTE,color);
+        valid=valid && color[eye]>220 && color[1-eye]<35 && glGetError()==GL_NO_ERROR;
+    }
+    glDeleteFramebuffers(1,&fbo);
+    glDeleteTextures(1,&texture);
+    return valid?"":"GLES stereo color check failed";
+}
+
+void JNICALL draw(JNIEnv* env,jclass,jstring vertex,jstring fragment) {
+    auto v=env->GetStringUTFChars(vertex,nullptr);
+    if(!v) return;
+    auto f=env->GetStringUTFChars(fragment,nullptr);
+    string error;
+    if(f) {
+        error=render(v,f);
+        env->ReleaseStringUTFChars(fragment,f);
+    }
+    env->ReleaseStringUTFChars(vertex,v);
+    if(!error.empty()) env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),error.c_str());
+}
+
+string launch(const string& root,const string& home) {
+    string lib=home+"/lib/";
+    setenv("JAVA_HOME",home.c_str(),1);
+    setenv("HOME",root.c_str(),1);
+    setenv("TMPDIR",root.c_str(),1);
+    auto open=[&](const char* name){ return dlopen((lib+name).c_str(),RTLD_NOW|RTLD_GLOBAL); };
+#ifdef __ANDROID__
+    if(!open("libjli.so")) return dlerror();
+#endif
+    void* jvm=open("server/libjvm.so");
+    if(!jvm) return dlerror();
+#ifdef __ANDROID__
+    for(auto name:{"libverify.so","libjava.so","libjimage.so","libzip.so","libnet.so","libnio.so"})
+        if(!open(name)) return dlerror();
+#endif
+    using Create=jint(JNICALL *)(JavaVM**,void**,void*);
+    auto create=reinterpret_cast<Create>(dlsym(jvm,"JNI_CreateJavaVM"));
+    if(!create) return dlerror();
+    string options[]={"-Xms32m","-Xmx256m","-Xrs","-Djava.awt.headless=true",
+        "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
+        "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
+    std::vector<JavaVMOption> flags;
+    for(auto& option:options) flags.push_back({option.data(),nullptr});
+    JavaVMInitArgs args{JNI_VERSION_1_8,jint(flags.size()),flags.data(),JNI_FALSE};
+    JavaVM* vm=nullptr;
+    JNIEnv* env=nullptr;
+    int status=create(&vm,reinterpret_cast<void**>(&env),&args);
+    if(status!=JNI_OK) return "Java VM startup failed "+std::to_string(status);
+    string result="OpenJDK could not run Bootstrap";
+    auto cls=env->FindClass("dev/voxyquest/runtime/Bootstrap");
+    JNINativeMethod method{const_cast<char*>("draw"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;)V"),reinterpret_cast<void*>(draw)};
+    if(cls && !env->RegisterNatives(cls,&method,1)) {
+        auto run=env->GetStaticMethodID(cls,"run","()Ljava/lang/String;");
+        auto text=run?static_cast<jstring>(env->CallStaticObjectMethod(cls,run)):nullptr;
+        if(text && !env->ExceptionCheck()) {
+            if(auto value=env->GetStringUTFChars(text,nullptr)) {
+                result=value;
+                env->ReleaseStringUTFChars(text,value);
+            }
+        }
+    }
+    if(env->ExceptionCheck()) env->ExceptionDescribe();
+    vm->DestroyJavaVM();
+    return result;
+}
+}
+
+#ifdef __ANDROID__
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_voxyquest_runtime_RuntimeActivity_startVM(JNIEnv* art,jclass,jstring path) {
+    auto chars=art->GetStringUTFChars(path,nullptr);
+    if(!chars) return nullptr;
+    string root(chars),result;
+    art->ReleaseStringUTFChars(path,chars);
+    // Never pass ART's JNIEnv or references to HotSpot.
+    std::thread worker([&]{result=launch(root,root+"/jre");});
+    worker.join();
+    return art->NewStringUTF(result.c_str());
+}
+#else
+int main(int argc,char** argv) {
+    if(argc!=3) return 2;
+    string result;
+    std::thread worker([&]{result=launch(argv[1],argv[2]);});
+    worker.join();
+    puts(result.c_str());
+    return result.rfind("PASS ",0)==0?0:1;
+}
+#endif
