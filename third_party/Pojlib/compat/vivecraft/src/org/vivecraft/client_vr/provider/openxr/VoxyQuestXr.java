@@ -2,6 +2,8 @@ package org.vivecraft.client_vr.provider.openxr;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.nio.FloatBuffer;
+import org.lwjgl.openxr.FBDisplayRefreshRate;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.openxr.EXTPerformanceSettings;
 import org.lwjgl.openxr.KHRVisibilityMask;
@@ -27,10 +29,11 @@ public final class VoxyQuestXr {
 
     /** Replaces the flip() that finishes Vivecraft's list of enabled instance extensions. */
     public static CustomBuffer flipExtensions(PointerBuffer names) {
-        for (String name : new String[]{EXTPerformanceSettings.XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME,
+        for (String name : new String[]{FBDisplayRefreshRate.XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME,
+                EXTPerformanceSettings.XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME,
                 KHRVisibilityMask.XR_KHR_VISIBILITY_MASK_EXTENSION_NAME}) {
             try {
-                if (names.remaining() > 0 && runtimeOffers(name)) {
+                if (names.remaining() > 0 && !enabled(names, name) && runtimeOffers(name)) {
                     // Lives as long as the instance; one small allocation per launch.
                     names.put(MemoryUtil.memAddress(MemoryUtil.memUTF8(name)));
                 }
@@ -43,6 +46,7 @@ public final class VoxyQuestXr {
 
     /** Called with Vivecraft's session just before it picks the display refresh rate. */
     public static void raisePerformance(XrSession session) {
+        request120(session);
         try {
             if (session == null || !session.getCapabilities().XR_EXT_performance_settings) return;
             int cpu = EXTPerformanceSettings.xrPerfSettingsSetPerformanceLevelEXT(session,
@@ -54,6 +58,54 @@ public final class VoxyQuestXr {
             System.out.println("VoxyQuest: requested sustained high CPU (" + cpu + ") and GPU (" + gpu + ") levels");
         } catch (Throwable ignored) {
             // The runtime keeps its default levels.
+        }
+    }
+
+    private static boolean enabled(PointerBuffer names, String extension) {
+        for (int i = 0; i < names.position(); i++)
+            if (extension.equals(MemoryUtil.memUTF8(names.get(i)))) return true;
+        return false;
+    }
+
+    // A single display request applies to the stereo session. Never force a rate
+    // outside the runtime's list or use a rounded value in the native call.
+    public static void request120(XrSession session) {
+        if (session == null) return;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            if (!session.getCapabilities().XR_FB_display_refresh_rate) {
+                System.out.println("VoxyQuest refresh: extension unavailable");
+                return;
+            }
+            IntBuffer count = stack.callocInt(1);
+            int rc = FBDisplayRefreshRate.xrEnumerateDisplayRefreshRatesFB(session, count, (FloatBuffer) null);
+            if (rc < 0 || count.get(0) < 1 || count.get(0) > 128) {
+                System.out.println("VoxyQuest refresh: enumeration failed " + rc);
+                return;
+            }
+            FloatBuffer rates = stack.callocFloat(count.get(0));
+            rc = FBDisplayRefreshRate.xrEnumerateDisplayRefreshRatesFB(session, count, rates);
+            if (rc < 0) {
+                System.out.println("VoxyQuest refresh: rate list failed " + rc);
+                return;
+            }
+            float target = 0;
+            StringBuilder offered = new StringBuilder();
+            for (int i = 0; i < count.get(0); i++) {
+                float hz = rates.get(i);
+                offered.append(hz).append(' ');
+                if (Math.abs(hz - 120f) < 0.1f) target = hz;
+            }
+            FloatBuffer current = stack.callocFloat(1);
+            boolean known = FBDisplayRefreshRate.xrGetDisplayRefreshRateFB(session, current) >= 0;
+            String result = "120 Hz unavailable";
+            if (target > 0) {
+                result = known && Math.abs(current.get(0) - target) < 0.1f ? "already at 120 Hz" :
+                    "120 Hz request result=" + FBDisplayRefreshRate.xrRequestDisplayRefreshRateFB(session, target);
+            }
+            System.out.println("VoxyQuest refresh: offered " + offered + "initial=" +
+                    (known ? Float.toString(current.get(0)) : "unknown") + " " + result);
+        } catch (Throwable error) {
+            System.out.println("VoxyQuest refresh: " + error.getClass().getSimpleName());
         }
     }
 

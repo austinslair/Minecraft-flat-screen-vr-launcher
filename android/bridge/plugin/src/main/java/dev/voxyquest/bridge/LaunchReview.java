@@ -47,14 +47,24 @@ final class LaunchReview {
         Deque<String> input = new ArrayDeque<>(), frames = new ArrayDeque<>(), errors = new ArrayDeque<>();
         boolean vr = false;
         int count = 0;
+        String[] tags = {"VoxyQuest refresh:", "VoxyQuest stereo:"};
+        String refresh = "", stereo = "";
         try (BufferedReader reader = Files.newBufferedReader(log.toPath())) {
             for (String line; (line = reader.readLine()) != null;) {
                 if (line.startsWith(START)) {
                     vr = line.contains("(vr)");
                     count = 0;
+                    refresh = stereo = "";
                     frames.clear();
                     errors.clear();
                     input.clear();
+                }
+                for (String tag : tags) {
+                    int index = line.indexOf(tag);
+                    if (index < 0) continue;
+                    String info = line.substring(index, Math.min(line.length(), index + 220)) + "\n";
+                    if (tag.contains("refresh")) refresh = info;
+                    else stereo = info;
                 }
                 if (line.contains("Vivecraft: OpenXR initialized & VR connected")) vr = true;
                 if (line.contains("VoxyQuest VR render loop:") || line.startsWith("I/VrApi") && line.contains("FPS="))
@@ -69,7 +79,7 @@ final class LaunchReview {
                 }
             }
         }
-        if (vr) return "VoxyQuest VR frame report\nOpenXR errors recorded: " + count + "\n" +
+        if (vr) return "VoxyQuest VR frame report\n" + refresh + stereo + "OpenXR errors recorded: " + count + "\n" +
                 String.join("\n", errors) + "\n" + String.join("\n", frames);
         return "VoxyQuest flatscreen input report\n" + (input.isEmpty() ?
                 "No Android input events were recorded in the latest launch." : String.join("\n", input));

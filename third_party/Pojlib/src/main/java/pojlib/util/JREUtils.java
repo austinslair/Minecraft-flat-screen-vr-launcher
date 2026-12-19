@@ -269,6 +269,12 @@ public class JREUtils {
 
 
         if (!flatGamepad) {
+            // These optional visibility caches can reuse a single camera's result across eyes.
+            // Fabric's process-local filter leaves the mod files and flat profiles untouched.
+            if ("fabric".equalsIgnoreCase(instance.loaderId())) {
+                userArgs.add("-Dfabric.debug.disableModIds=entityculling,moreculling");
+                Logger.getInstance().appendToLog("VoxyQuest stereo: skipping EntityCulling and MoreCulling for Fabric VR");
+            }
             // Leave CPU headroom for the render thread, tracking and compositor during chunk loads.
             // Limit background pools only; do not change Minecraft's graphics or world options.
             userArgs.add("-Djava.util.concurrent.ForkJoinPool.common.parallelism=2");

@@ -33,6 +33,7 @@ public final class VoxyQuestStencil {
     private static int builtHeight;
     private static final float[][] builtTangents = new float[2][];
     private static Field session;
+    private static XrSession checkedSession;
     private static Field views;
     private static Field width;
     private static Field height;
@@ -67,6 +68,11 @@ public final class VoxyQuestStencil {
             int w = width.getInt(openxr);
             int h = height.getInt(openxr);
             if (xrSession == null || viewBuffer == null || viewBuffer.capacity() < 2 || w <= 0 || h <= 0) return null;
+            // Retry once after Vivecraft's own selection, when views are available.
+            if (checkedSession != xrSession) {
+                checkedSession = xrSession;
+                try { VoxyQuestXr.request120(xrSession); } catch (LinkageError ignored) {}
+            }
             if (!xrSession.getCapabilities().XR_KHR_visibility_mask) {
                 failed = true;
                 System.out.println("VoxyQuest: XR_KHR_visibility_mask is not enabled; shading full eye images");

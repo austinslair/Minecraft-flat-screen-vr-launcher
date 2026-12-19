@@ -22,8 +22,9 @@ public class LaunchReviewTest {
         assertNull(LaunchReview.review(log(START + ABORT + START)));
     }
     @Test public void vrReportKeepsTimingAndErrors() throws IOException {
-        String report = LaunchReview.diagnostics(log(START + "xrEndFrame errored: XR_ERROR_CALL_ORDER_INVALID\nI/VrApi : FPS=47/72\n"));
+        String report = LaunchReview.diagnostics(log(START + "VoxyQuest refresh: offered 72 120 initial=72\nxrEndFrame errored: XR_ERROR_CALL_ORDER_INVALID\nI/VrApi : FPS=47/72\n"));
         assertTrue(report.startsWith("VoxyQuest VR"));
+        assertTrue(report.contains("offered 72 120"));
         assertTrue(report.contains("FPS=47/72"));
         assertTrue(report.contains("XR_ERROR_CALL_ORDER_INVALID"));
     }

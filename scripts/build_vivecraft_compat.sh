@@ -24,7 +24,7 @@ mkdir -p "$ROOT/third_party/Pojlib/src/main/assets/voxyquest/compat"
 cp "$WORK/classes/org/vivecraft/client_vr/provider/openxr/VoxyQuestXr.class" \
   "$ROOT/third_party/Pojlib/src/main/assets/voxyquest/compat/VoxyQuestXr.bin"
 javac --release 17 -d "$WORK/stencil" \
-  -cp "$ROOT/third_party/Pojlib/src/main/assets/lwjgl/lwjgl-glfw-classes.jar:$WORK/$OPENXR" \
+  -cp "$WORK/classes:$ROOT/third_party/Pojlib/src/main/assets/lwjgl/lwjgl-glfw-classes.jar:$WORK/$OPENXR" \
   "$ROOT/third_party/Pojlib/compat/vivecraft/src/org/vivecraft/client_vr/provider/openxr/VoxyQuestStencil.java"
 test "$(find "$WORK/stencil" -name '*.class' | wc -l)" -eq 1 || { echo "VoxyQuestStencil must compile to a single class" >&2; exit 1; }
 cp "$WORK/stencil/org/vivecraft/client_vr/provider/openxr/VoxyQuestStencil.class" \
