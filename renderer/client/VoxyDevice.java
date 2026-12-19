@@ -1,0 +1,124 @@
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.textures.*;
+import dev.voxyquest.runtime.Gles;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.OptionalDouble;
+import java.util.function.Supplier;
+
+/** Minecraft 1.21.11 device. fzf and fyy are the signed release's sampler and shader source. */
+public final class VoxyDevice implements GpuDevice {
+    private final Gles gl;
+
+    public VoxyDevice() throws Exception {gl=new Gles();}
+    public String getImplementationInformation(){return gl.version+" / "+gl.renderer;}
+    public String getVendor(){return gl.vendor;}
+    public String getVersion(){return gl.version;}
+    public String getRenderer(){return gl.renderer;}
+    public String getBackendName(){return "VoxyQuest GLES";}
+    public int getMaxTextureSize(){return gl.maxTexture;}
+    public int getUniformOffsetAlignment(){return gl.alignment;}
+    public List<String> getEnabledExtensions(){return gl.extensions;}
+    public int getMaxSupportedAnisotropy(){return 1;}
+    public boolean isDebuggingEnabled(){return false;}
+    public List<String> getLastDebugMessages(){return List.of();}
+    public void close(){gl.close();}
+
+    final class Buffer extends GpuBuffer {
+        int id;
+        Buffer(int usage,long size,ByteBuffer data){
+            super(usage,size);
+            gl.check();
+            id=Gles.buffer(size,data);
+            if(id==0) throw new IllegalStateException("Buffer allocation failed: "+size);
+        }
+        public boolean isClosed(){return id==0;}
+        public void close(){if(id!=0){gl.check();Gles.releaseBuffer(id);id=0;}}
+    }
+    public GpuBuffer createBuffer(Supplier<String> label,int usage,long bytes){
+        return new Buffer(usage,bytes,null);
+    }
+    public GpuBuffer createBuffer(Supplier<String> label,int usage,ByteBuffer src){
+        var data=src.slice();
+        if(!data.isDirect()) data=ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
+        return new Buffer(usage,data.remaining(),data);
+    }
+    final class Texture extends GpuTexture {
+        int id;
+        Texture(int usage,String label,TextureFormat format,int w,int h,int layers,int levels){
+            super(usage,label,format,w,h,layers,levels);
+            gl.check();
+            boolean cube=(usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
+            if(w<=0 || h<=0 || w>gl.maxTexture || h>gl.maxTexture || layers<1 ||
+               levels<1 || levels>32-Integer.numberOfLeadingZeros(Math.max(w,h)) ||
+               (cube && (w!=h || layers!=6))) throw new IllegalArgumentException("Invalid texture dimensions");
+            int internal=switch(format){
+                case RGBA8 -> 0x8058;
+                case RED8 -> 0x8229;
+                case RED8I -> 0x8231;
+                case DEPTH32 -> 0x8cac;
+            };
+            id=Gles.texture(internal,w,h,layers,levels,cube);
+            if(id==0) throw new IllegalStateException("Texture allocation failed: "+label);
+        }
+        public boolean isClosed(){return id==0;}
+        public void close(){if(id!=0){gl.check();Gles.releaseTexture(id);id=0;}}
+    }
+    public GpuTexture createTexture(Supplier<String> label,int usage,TextureFormat format,int w,int h,int layers,int levels){
+        return createTexture(label==null?null:label.get(),usage,format,w,h,layers,levels);
+    }
+    public GpuTexture createTexture(String label,int usage,TextureFormat format,int w,int h,int layers,int levels){
+        return new Texture(usage,label==null?"":label,format,w,h,layers,levels);
+    }
+    private static final class View extends GpuTextureView {
+        private boolean closed;
+        View(GpuTexture texture,int base,int levels){super(texture,base,levels);}
+        public boolean isClosed(){return closed || texture().isClosed();}
+        public void close(){closed=true;}
+    }
+    public GpuTextureView createTextureView(GpuTexture texture){
+        return createTextureView(texture,0,texture.getMipLevels());
+    }
+    public GpuTextureView createTextureView(GpuTexture texture,int base,int levels){
+        gl.check();
+        if(texture.isClosed() || base<0 || levels<1 || base>texture.getMipLevels()-levels)
+            throw new IllegalArgumentException("Invalid texture view");
+        return new View(texture,base,levels);
+    }
+    final class Sampler extends fzf {
+        private final AddressMode u,v;
+        private final FilterMode min,mag;
+        private final OptionalDouble max;
+        private int id;
+        Sampler(AddressMode u,AddressMode v,FilterMode min,FilterMode mag,OptionalDouble max){
+            gl.check();
+            this.u=u;this.v=v;this.min=min;this.mag=mag;this.max=max;
+            id=Gles.sampler(u==AddressMode.REPEAT,v==AddressMode.REPEAT,
+                min==FilterMode.LINEAR,mag==FilterMode.LINEAR,(float)max.orElse(1000));
+            if(id==0) throw new IllegalStateException("Sampler allocation failed");
+        }
+        public AddressMode b(){return u;}
+        public AddressMode c(){return v;}
+        public FilterMode d(){return min;}
+        public FilterMode e(){return mag;}
+        public int f(){return 1;}
+        public OptionalDouble g(){return max;}
+        public void close(){if(id!=0){gl.check();Gles.releaseSampler(id);id=0;}}
+    }
+    public fzf createSampler(AddressMode u,AddressMode v,FilterMode min,FilterMode mag,int anisotropy,OptionalDouble max){
+        if(anisotropy>1) throw new UnsupportedOperationException("Anisotropic sampler");
+        return new Sampler(u,v,min,mag,max);
+    }
+    // Never report successful compilation or submit an empty command stream.
+    public CompiledRenderPipeline precompilePipeline(RenderPipeline pipeline,fyy source){
+        throw new UnsupportedOperationException("GLES pipeline compilation pending");
+    }
+    public void clearPipelineCache(){gl.check();}
+    public CommandEncoder createCommandEncoder(){
+        throw new UnsupportedOperationException("GLES command encoding pending");
+    }
+}

@@ -8,12 +8,14 @@ import jdk.internal.org.objectweb.asm.*;
 import static org.lwjgl.glfw.GLFW.*;
 
 /**
- * Keep the signed client on disk unchanged. Only the pinned Window constructor
- * needs its request redirected to an event-only window. OpenXR owns the visuals.
+ * Redirect the pinned client window and device constructors in memory.
+ * Do not alter the signed jar or the remaining RenderSystem initialization.
  */
 public final class ClientPlatform implements ClassFileTransformer {
     private static final String CREATE="(IILjava/lang/CharSequence;JJ)J";
     private static final String PLATFORM="dev/voxyquest/runtime/ClientPlatform";
+    private static final String RENDER="com/mojang/blaze3d/systems/RenderSystem";
+    private static final String DEVICE="(JIZLjava/lang/Object;Z)Lcom/mojang/blaze3d/systems/GpuDevice;";
     private final String windowClass;
     private ClientPlatform(String name){windowClass=name.replace('.','/');}
 
@@ -27,13 +29,39 @@ public final class ClientPlatform implements ClassFileTransformer {
 
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
-        if(!windowClass.equals(name)) return null;
+        boolean backend=RENDER.equals(name);
+        if(!backend && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
         var visitor=new ClassVisitor(Opcodes.ASM9,writer){
             int redirects;
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
                 var target=super.visitMethod(flags,method,desc,sig,errors);
+                if(backend){
+                    if(!method.equals("initRenderer") || !desc.equals("(JIZLfyy;Z)V")) return target;
+                    // Remove only NEW/DUP and replace the matching constructor
+                    // with a factory of the same stack effect.
+                    return new MethodVisitor(Opcodes.ASM9,target){
+                        boolean allocating,dup;
+                        @Override public void visitTypeInsn(int op,String type){
+                            if(op==Opcodes.NEW && type.equals("fxe")){
+                                allocating=dup=true;
+                            }else super.visitTypeInsn(op,type);
+                        }
+                        @Override public void visitInsn(int op){
+                            if(dup && op==Opcodes.DUP){dup=false;return;}
+                            super.visitInsn(op);
+                        }
+                        @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
+                            if(allocating && !dup && op==Opcodes.INVOKESPECIAL && owner.equals("fxe")
+                                && call.equals("<init>") && descriptor.equals(desc)){
+                                allocating=false;
+                                redirects++;
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","device",DEVICE,false);
+                            }else super.visitMethodInsn(op,owner,call,descriptor,iface);
+                        }
+                    };
+                }
                 if(!method.equals("<init>")) return target;
                 return new MethodVisitor(Opcodes.ASM9,target){
                     @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
@@ -47,7 +75,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             }
         };
         reader.accept(visitor,0);
-        if(visitor.redirects!=1) throw new IllegalStateException("Unsupported Window constructor");
+        if(visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
         return writer.toByteArray();
     }
 

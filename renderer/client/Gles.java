@@ -1,0 +1,60 @@
+package dev.voxyquest.runtime;
+
+import java.nio.ByteBuffer;
+import java.util.List;
+import com.mojang.blaze3d.systems.GpuDevice;
+
+/** Native resources live on Minecraft's render thread. The CI process has no display. */
+public final class Gles implements AutoCloseable {
+    static {System.loadLibrary("voxygpu");}
+    private final Thread owner=Thread.currentThread();
+    private long handle;
+    public final String vendor,renderer,version;
+    public final List<String> extensions;
+    public final int maxTexture, alignment;
+
+    public Gles() throws Exception {
+        handle=open();
+        if(handle==0) throw new IllegalStateException("EGL ES3 initialization failed");
+        try{
+            vendor=string(0x1f00);
+            renderer=string(0x1f01);
+            version=string(0x1f02);
+            extensions=List.of(string(0x1f03).split(" +"));
+            maxTexture=integer(0x0d33);
+            alignment=integer(0x8a34);
+            if(integer(0x821b)<3 || maxTexture<1 || alignment<1) throw new IllegalStateException("Invalid GLES device");
+            ClientEntry.stage("GLES ready "+version+" "+renderer);
+        }catch(Throwable e){close();throw e;}
+    }
+    public void check(){
+        if(handle==0 || Thread.currentThread()!=owner)
+            throw new IllegalStateException("No render-thread GLES device");
+    }
+    @Override public void close(){
+        if(handle==0) return;
+        check();
+        destroy(handle);
+        handle=0;
+    }
+    public static GpuDevice device(long window,int debug,boolean sync,Object shaders,boolean labels) throws Exception {
+        if(window==0) throw new IllegalStateException("No game window");
+        // The pinned release uses unnamed-package parameter types. Load the
+        // compiled adapter separately to keep signed client packages intact.
+        var location=Gles.class.getProtectionDomain().getCodeSource().getLocation();
+        var classes=new java.net.URLClassLoader(new java.net.URL[]{
+            java.net.URI.create("jar:"+location.toExternalForm()+"!/device/").toURL()
+        },Gles.class.getClassLoader());
+        return (GpuDevice)Class.forName("VoxyDevice",true,classes).getConstructor().newInstance();
+    }
+    private static native long open();
+    private static native void destroy(long handle);
+    private static native int integer(int key);
+    private static native String string(int key);
+    public static native int buffer(long bytes,ByteBuffer data);
+    public static native void releaseBuffer(int id);
+    public static native int texture(int format,int width,int height,int layers,int levels,boolean cube);
+    public static native void releaseTexture(int id);
+    public static native int sampler(boolean u,boolean v,boolean min,boolean mag,float maxLod);
+    public static native void releaseSampler(int id);
+}
