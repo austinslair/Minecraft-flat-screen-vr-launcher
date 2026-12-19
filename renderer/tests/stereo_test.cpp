@@ -1,3 +1,4 @@
+#include "../world.h"
 #include "compat.h"
 #include "pacing.h"
 #include "../quest/scene.h"
@@ -237,6 +238,51 @@ int main() {
         run(renderer, EndFailed, "WBVAI01RE", false, false);
     }
     for (auto id : textures) assert(glIsTexture(id));
+    if(voxy::Multiview::supported()){
+        voxy::Stereo stereo;
+        assert(stereo.attach(reinterpret_cast<XrSession>(1), reinterpret_cast<XrSpace>(2),
+                             chain,size,size,textures,3,true));
+        GLuint atlas,read;
+        glGenFramebuffers(1,&read);
+        glGenTextures(1,&atlas);
+        glBindTexture(GL_TEXTURE_2D,atlas);
+        GLuint white=0xffffffff;
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,&white);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        voxy::World world;
+        std::string error;
+        if(!world.init(atlas,error)){fprintf(stderr,"%s\n",error.c_str());abort();}
+        struct Vertex {float x,y,z; GLuint tint; float u,v; GLuint light,normal;};
+        Vertex quad[4]{};
+        for(int i=0;i<4;i++){
+            quad[i]={i==1||i==2?.2f:-.2f,i>=2?.2f:-.2f,0,white,0,0,240,0};
+        }
+        assert(!world.upload(1,{},quad,sizeof(quad)-1));
+        assert(world.upload(1,{0,0,-.5f},quad,sizeof(quad)));
+        scenario=Normal;
+        for(int f=0;f<120;f++){
+            calls.clear();
+            bool sent=false;
+            auto draw=[](void* w,const XrView (&views)[2],XrTime t) noexcept {
+                calls+='M';
+                return voxy::World::draw(w,views,t);
+            };
+            assert(stereo.frame(draw,&world,sent)==XR_SUCCESS && sent && calls=="WBVAIMRE");
+            glBindFramebuffer(GL_FRAMEBUFFER,read);
+            int center[2]{};
+            for(int eye=0;eye<2;eye++){
+                glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,textures[image],0,eye);
+                unsigned char row[size*4];
+                glReadPixels(0,size/2,size,1,GL_RGBA,GL_UNSIGNED_BYTE,row);
+                for(int x=0;x<size;x++) if(row[x*4]>240) center[eye]+=x;
+            }
+            assert(glGetError()==GL_NO_ERROR && center[0]>center[1] && center[1]>0);
+        }
+        world.remove(1);
+        glDeleteFramebuffers(1,&read);
+        glDeleteTextures(1,&atlas);
+        puts("Multiview passed 120 single-pass pairs with stereo disparity");
+    } else puts("GL_OVR_multiview2 unavailable, skipped multiview");
     glDeleteTextures(3, textures);
     glDeleteProgram(program);
     eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

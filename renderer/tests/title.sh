@@ -5,7 +5,7 @@ cd "$1"
 mkdir game
 printf 'onboardAccessibility:false\n' > game/options.txt
 exports="--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED"
-javac "$exports" -proc:none -cp '.:*' -d probe "$source_dir/TitleFrame.java" "$source_dir/TitleProbe.java" "$source_dir/FrameTimes.java" "$source_dir/WorldProbe.java"
+javac "$exports" -proc:none -cp '.:*' -d probe "$source_dir/TitleFrame.java" "$source_dir/TitleProbe.java" "$source_dir/FrameTimes.java" "$source_dir/WorldProbe.java" "$source_dir/SectionProbe.java"
 echo 'Premain-Class: dev.voxyquest.tests.TitleProbe' > probe.mf
 jar cfm probe.jar probe.mf -C probe .
 export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null

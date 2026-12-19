@@ -159,13 +159,30 @@ for line in mapping.splitlines():
 for key in ('getX','getZ','level','player','getInstance', 'screen', 'getOverlay', 'stop', 'getMainRenderTarget', 'getColorTexture', 'glId'):
     if key not in symbols:
         raise ValueError('Missing client symbol '+key)
-(root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))
 
-# Inspect the vanilla mesh and atlas handoff for this client version.
+chunk = 'net.minecraft.client.renderer.chunk.'
+symbols.update(compiler=classes[chunk+'SectionCompiler'], result=classes[chunk+'SectionCompiler$Results'],
+               layer=classes[chunk+'ChunkSectionLayer'], atlas=classes['net.minecraft.client.renderer.texture.TextureAtlas'])
+wanted = {
+    chunk+'SectionCompiler': ['compile('],
+    chunk+'SectionCompiler$Results': ['renderedLayers'],
+    chunk+'ChunkSectionLayer': ['SOLID'],
+    vertex('MeshData'): ['vertexBuffer()'],
+    client: ['getAtlasManager()'],
+    'net.minecraft.client.resources.model.AtlasManager': ['getAtlasOrThrow('],
+    'net.minecraft.client.renderer.texture.TextureAtlas': ['LOCATION_BLOCKS'],
+    'net.minecraft.client.renderer.texture.AbstractTexture': ['getTexture()'],
+}
 for line in mapping.splitlines():
-    if line.endswith(':') and not line.startswith(' ') and ' -> ' in line:
+    if not line.startswith(' ') and line.endswith(':') and ' -> ' in line:
         current = line.split(' -> ')[0]
-    name = current.rsplit('.',1)[-1]
-    if name in ('SectionCompiler','SectionCompiler$Results','ChunkSectionLayer','MeshData','AtlasManager','TextureAtlas','Minecraft','SectionPos','AbstractTexture','TextureManager','Vec3i'):
-        if ' -> ' in line and ('lambda$' not in line) and (not line.startswith(' ') or name in ('SectionCompiler','SectionCompiler$Results','ChunkSectionLayer','MeshData') or any(x in line for x in ['getTexture','getAtlas','BLOCKS','BLOCK_ATLAS',' x()', ' z()', ' y()', 'getX()', 'getZ()', 'getY()'])):
-            print('API',name,line)
+    elif current in wanted and ' -> ' in line:
+        left,right = line.split(' -> ')
+        token = left.split()[-1].split(':')[0]
+        for prefix in wanted[current]:
+            if token.startswith(prefix):
+                symbols[prefix.split('(')[0]] = right
+for keys in wanted.values():
+    for key in keys:
+        assert key.split('(')[0] in symbols, key
+(root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))

@@ -1,3 +1,5 @@
+#include "../world.h"
+#include "../multiview.h"
 #include "../quest/beacon.h"
 #include <jni.h>
 #include <EGL/egl.h>
@@ -15,8 +17,7 @@ static std::string source(JNIEnv* env,jstring path) {
     return {std::istreambuf_iterator<char>(stream),{}};
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_dev_voxyquest_bridge_MeshBridge_beginTest(JNIEnv* env,jclass,jstring vertex,jstring fragment) {
+static void startContext(){
     display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
     assert(eglInitialize(display,nullptr,nullptr));
     EGLint attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,
@@ -29,6 +30,17 @@ Java_dev_voxyquest_bridge_MeshBridge_beginTest(JNIEnv* env,jclass,jstring vertex
     EGLint version[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
     context=eglCreateContext(display,cfg,EGL_NO_CONTEXT,version);
     assert(eglMakeCurrent(display,surface,surface,context));
+}
+static void stopContext(){
+    eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+    eglDestroyContext(display,context);
+    eglDestroySurface(display,surface);
+    eglTerminate(display);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_voxyquest_bridge_MeshBridge_beginTest(JNIEnv* env,jclass,jstring vertex,jstring fragment) {
+    startContext();
     voxy::destination=new voxy::Mesh;
     std::string message;
     glViewport(0,0,vertex?32:256,vertex?32:256);
@@ -58,10 +70,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_voxyquest_bridge_MeshBridge_endTest(JNIEnv*,jclass) {
     delete voxy::destination;
     voxy::destination=nullptr;
-    eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
-    eglDestroyContext(display,context);
-    eglDestroySurface(display,surface);
-    eglTerminate(display);
+    stopContext();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -255,4 +264,54 @@ Java_dev_voxyquest_tests_TitleFrame_check(JNIEnv* env,jclass,jint id,jint width,
     if(glGetError()!=GL_NO_ERROR || edges<200 || errors>w*h/100)
         env->ThrowNew(env->FindClass("java/lang/AssertionError"),"Empty or inconsistent live panel");
     return jint(sample);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_voxyquest_tests_SectionProbe_stereo(JNIEnv* env,jclass,jobject data,jobject pixels,jint w,jint h){
+    startContext();
+    {
+        constexpr int size=512;
+        GLuint color,atlas,read;
+        glGenTextures(1,&color);
+        glBindTexture(GL_TEXTURE_2D_ARRAY,color);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY,1,GL_RGBA8,size,size,2);
+        voxy::Multiview target;
+        assert(target.attach(size,size,&color,1));
+        glGenTextures(1,&atlas);
+        glBindTexture(GL_TEXTURE_2D,atlas);
+        assert(env->GetDirectBufferCapacity(pixels)==4LL*w*h);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,env->GetDirectBufferAddress(pixels));
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        voxy::World world;
+        std::string error;
+        assert(world.init(atlas,error));
+        assert(world.upload(1,{-8,-8,-8},env->GetDirectBufferAddress(data),env->GetDirectBufferCapacity(data)));
+        glBindFramebuffer(GL_FRAMEBUFFER,target.target(0));
+        glViewport(0,0,size,size);
+        glClearColor(0,0,0,1);
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        XrView eyes[2]{};
+        for(int i=0;i<2;i++){
+            eyes[i].pose.position={i?.032f:-.032f,14,20};
+            eyes[i].pose.orientation={-sinf(.305f),0,0,cosf(.305f)};
+            eyes[i].fov={-.65f,.65f,.65f,-.65f};
+        }
+        assert(voxy::World::draw(&world,eyes,0));
+        glGenFramebuffers(1,&read);
+        glBindFramebuffer(GL_FRAMEBUFFER,read);
+        std::vector<GLuint> views[2];
+        for(int i=0;i<2;i++){
+            glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,color,0,i);
+            views[i].resize(size*size);
+            glReadPixels(0,0,size,size,GL_RGBA,GL_UNSIGNED_BYTE,views[i].data());
+            assert(glGetError()==GL_NO_ERROR);
+            assert(std::count_if(views[i].begin(),views[i].end(),[](GLuint p){return p&0xffffff;})>100);
+        }
+        assert(views[0]!=views[1]);
+        glDeleteFramebuffers(1,&read);
+        glDeleteTextures(1,&atlas);
+        glDeleteTextures(1,&color);
+    }
+    stopContext();
 }

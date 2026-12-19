@@ -8,10 +8,11 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
-/** Test-only observer. Never rewrite or repackage client classes. */
+/** CI only. The signed client on disk remains unchanged. */
 public final class TitleProbe {
-    public static void premain(String args, Instrumentation vm) {
+    public static void premain(String args, Instrumentation vm) throws Exception {
         vm.addTransformer(new FrameTimes());
+        vm.addTransformer(new SectionProbe());
         Thread.ofPlatform().daemon().start(() -> {
             try {
                 observe(vm);

@@ -106,6 +106,8 @@ final class WorldProbe {
             int moved=render(()->TitleFrame.verify(game,names));
             if (moved==spawn) throw new AssertionError("World image did not change");
             capture("world");
+            var atlas=render(()->SectionProbe.atlas(game));
+            SectionProbe.verify(atlas);
         } catch(Throwable error) {
             capture("failure");
             throw error;
