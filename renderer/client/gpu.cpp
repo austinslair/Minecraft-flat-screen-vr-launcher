@@ -242,3 +242,41 @@ extern "C" JNIEXPORT jint JNICALL GPU(link)(JNIEnv* env,jclass,jstring vs,jstrin
     return 0;
 }
 extern "C" JNIEXPORT void JNICALL GPU(releaseProgram)(JNIEnv*,jclass,jint id){glDeleteProgram(id);}
+
+extern "C" {
+JNIEXPORT jlong JNICALL GPU(fence)(JNIEnv*,jclass){
+    return reinterpret_cast<jlong>(glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0));
+}
+JNIEXPORT jint JNICALL GPU(waitFence)(JNIEnv*,jclass,jlong sync,jlong timeout){
+    return glClientWaitSync(reinterpret_cast<GLsync>(sync),GL_SYNC_FLUSH_COMMANDS_BIT,timeout);
+}
+JNIEXPORT void JNICALL GPU(deleteFence)(JNIEnv*,jclass,jlong sync){
+    glDeleteSync(reinterpret_cast<GLsync>(sync));
+}
+JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint level,jint sx,jint sy,
+                                      jint dx,jint dy,jint w,jint h,jboolean depth){
+    GLint read=0,draw=0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
+    GLuint fb[2]={};
+    glGenFramebuffers(2,fb);
+    GLenum attachment=depth?GL_DEPTH_ATTACHMENT:GL_COLOR_ATTACHMENT0;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,attachment,GL_TEXTURE_2D,src,level);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[1]);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,attachment,GL_TEXTURE_2D,dst,level);
+    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
+            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(ok){
+        GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
+        if(scissor) glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(sx,sy,sx+w,sy+h,dx,dy,dx+w,dy+h,
+                          depth?GL_DEPTH_BUFFER_BIT:GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        if(scissor) glEnable(GL_SCISSOR_TEST);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+    glDeleteFramebuffers(2,fb);
+    return ok && glGetError()==GL_NO_ERROR;
+}
+}

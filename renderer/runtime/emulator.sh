@@ -71,7 +71,7 @@ for i in {1..64}; do
       grep -Fxq "Starting Minecraft 1.21.11 demo" history.txt
       grep -Fxq "Minecraft event window 854x480" history.txt
       grep -q "^GLES ready " history.txt
-      grep -q "^Minecraft texture verified " history.txt
+      grep -q "^Minecraft texture verified .*copy and fence passed" history.txt
       grep -q "^GLES linked " history.txt
       echo "Client shader link verified. World rendering is not tested here."
       exit 0

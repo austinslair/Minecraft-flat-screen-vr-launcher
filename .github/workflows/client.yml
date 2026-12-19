@@ -41,6 +41,16 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/audio-$ABI"
           bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
+      - uses: actions/cache@v4
+        id: bindings
+        with:
+          path: ${{ runner.temp }}/bindings-${{ matrix.abi }}
+          key: android-bindings-${{ matrix.abi }}-${{ hashFiles('renderer/client/core.sh', 'renderer/client/events.py') }}
+      - name: Build pinned event and JNI bindings
+        if: steps.bindings.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/bindings-$ABI"
+          bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
       - name: Compile native bindings and package client
         run: bash renderer/client/build.sh
       - name: Verify real Minecraft window, GLES device and native shader link

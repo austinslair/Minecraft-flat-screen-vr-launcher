@@ -101,7 +101,16 @@ final class Transfers implements CommandEncoder {
             // One readback in the isolated Android startup test, never in a headset frame.
             if(!verified && level==0 && x==0 && y==0 && channels==4 && t.getDepthOrLayers()==1){
                 var pixel=ByteBuffer.allocateDirect(4);
-                if(!Gles.readPixel(texture(t).id,pixel)) throw new IllegalStateException("Texture readback failed");
+                int scratch=Gles.texture(0x8058,1,1,1,1,false);
+                if(scratch==0) throw new IllegalStateException("No copy target");
+                try{
+                    if(!Gles.blit(texture(t).id,scratch,0,0,0,0,0,1,1,false))
+                        throw new IllegalStateException("Texture copy failed");
+                    try(var fence=createFence()){
+                        if(!fence.awaitCompletion(1_000_000_000L)) throw new IllegalStateException("Copy timed out");
+                    }
+                    if(!Gles.readPixel(scratch,pixel)) throw new IllegalStateException("Texture readback failed");
+                }finally{Gles.releaseTexture(scratch);}
                 for(int i=0;i<4;i++) if(pixel.get(i)!=data.get(i))
                     throw new IllegalStateException("Native image pixel mismatch");
                 verified=true;
@@ -146,10 +155,37 @@ final class Transfers implements CommandEncoder {
         throw new UnsupportedOperationException("Asynchronous texture readback");
     }
     public void copyTextureToTexture(GpuTexture src,GpuTexture dst,int level,int dx,int dy,int sx,int sy,int w,int h){
-        throw new UnsupportedOperationException("Texture copy");
+        gl.check();
+        if(src==dst || src.getFormat()!=dst.getFormat() || level<0 ||
+           level>=src.getMipLevels() || level>=dst.getMipLevels() ||
+           sx<0 || sy<0 || dx<0 || dy<0 || w<=0 || h<=0 ||
+           sx>src.getWidth(level)-w || sy>src.getHeight(level)-h ||
+           dx>dst.getWidth(level)-w || dy>dst.getHeight(level)-h)
+            throw new IllegalArgumentException("Invalid texture copy");
+        if(!Gles.blit(attachment(src),attachment(dst),level,sx,sy,dx,dy,w,h,src.getFormat()==TextureFormat.DEPTH32))
+            throw new IllegalStateException("Texture blit failed");
     }
     public void presentTexture(GpuTextureView t){throw new UnsupportedOperationException("OpenXR presentation");}
-    public GpuFence createFence(){throw new UnsupportedOperationException("GPU fence");}
+    public GpuFence createFence(){
+        gl.check();
+        long handle=Gles.fence();
+        if(handle==0) throw new IllegalStateException("Fence creation failed");
+        return new GpuFence(){
+            long sync=handle;
+            public boolean awaitCompletion(long nanos){
+                gl.check();
+                if(sync==0) throw new IllegalStateException("Fence closed");
+                return switch(Gles.waitFence(sync,nanos)){
+                    case 0x911a,0x911c -> true;
+                    case 0x911b -> false;
+                    default -> throw new IllegalStateException("Fence wait failed");
+                };
+            }
+            public void close(){
+                if(sync!=0){gl.check();Gles.deleteFence(sync);sync=0;}
+            }
+        };
+    }
     public GpuQuery timerQueryBegin(){throw new UnsupportedOperationException("Timer query");}
     public void timerQueryEnd(GpuQuery query){throw new UnsupportedOperationException("Timer query");}
 }

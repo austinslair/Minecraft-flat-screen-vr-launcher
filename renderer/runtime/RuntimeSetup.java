@@ -90,6 +90,17 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
             step = input.readLine();
         } catch (IOException ignored) {}
         StringBuilder result = new StringBuilder("Stopped during ").append(step);
+        if(client()){
+            try(BufferedReader history=Files.newBufferedReader(root.resolve("client-history"))){
+                String line;
+                while((line=history.readLine())!=null){
+                    if(line.startsWith("Minecraft texture verified ") || line.startsWith("GLES linked ") ||
+                       line.startsWith("Pipeline ") || line.startsWith("Render pass: "))
+                        result.append("\n").append(line,0,Math.min(line.length(),160));
+                    if(result.length()>540) break;
+                }
+            }catch(IOException ignored){}
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             try {
                 ActivityManager manager = getSystemService(ActivityManager.class);

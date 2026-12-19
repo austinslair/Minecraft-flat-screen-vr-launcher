@@ -44,6 +44,10 @@ public final class RuntimeService extends Service {
         try {
             Path root = getFilesDir().toPath();
             Files.deleteIfExists(root.resolve("stage"));
+            if(demo){
+                Files.deleteIfExists(root.resolve("client-stage"));
+                Files.deleteIfExists(root.resolve("client-history"));
+            }
             Files.deleteIfExists(root.resolve("hotspot.log"));
             report(ui,0,"1   Preparing Android OpenJDK");
             install(root);

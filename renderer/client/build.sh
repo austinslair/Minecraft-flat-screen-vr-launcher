@@ -3,7 +3,7 @@ set -euo pipefail
 dst="$PWD/build/client"
 lib="$dst/lib/$ABI"
 mkdir -p "$lib" "$dst/assets/licenses"
-bash renderer/client/core.sh "$lib" "$TARGET"
+cp "$RUNNER_TEMP/bindings-$ABI"/* "$lib/"
 cp "$RUNNER_TEMP/audio-$ABI"/{libopenal.so,OpenAL-Soft.txt} "$lib/"
 mv "$lib/"*.txt "$dst/assets/licenses"
 case "$TARGET" in
