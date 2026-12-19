@@ -1,6 +1,6 @@
 #include "compat.h"
 #include "../quest/scene.h"
-#include "../stereo.h"
+#include "../menu.h"
 #include <EGL/egl.h>
 #include <cassert>
 #include <cstdlib>
@@ -152,6 +152,40 @@ int main() {
                 glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
                 assert(rgba[eye] >= 127 && rgba[eye] <= 128 && !rgba[1-eye] && !rgba[2]);
             }
+        }
+        {
+            voxy::Menu menu;
+            std::string error;
+            assert(menu.init(error));
+            GLuint game;
+            glGenTextures(1,&game);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D,game);
+            glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,2,1);
+            voxy::Menu::Frame frame{menu,game,2,1};
+            scenario=Normal;
+            for(int channel=0;channel<3;++channel) {
+                unsigned char pixels[8]{};
+                pixels[channel]=pixels[4+channel]=255;
+                glTexSubImage2D(GL_TEXTURE_2D,0,0,0,2,1,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+                calls.clear();
+                bool sent=false;
+                assert(renderer.frame(voxy::Menu::draw,&frame,sent)==XR_SUCCESS && sent);
+                assert(calls=="WBVAIRE");
+                glBindFramebuffer(GL_FRAMEBUFFER,read);
+                for(int eye=0;eye<2;++eye) {
+                    glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,textures[image],0,eye);
+                    unsigned char rgba[4]{};
+                    glReadPixels(16,16,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+                    assert(rgba[channel]==255 && rgba[(channel+1)%3]==0 && rgba[3]==255);
+                    glReadPixels(16,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+                    assert(rgba[channel]==0);
+                }
+            }
+            assert(glIsTexture(game));
+            glDeleteTextures(1,&game);
+            glUseProgram(program);
+            puts("Live menu texture changes reached both swapchain layers");
         }
         {
             Scene scene;

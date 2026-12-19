@@ -120,10 +120,17 @@ performance in a full game world.
 The Minecraft bridge job starts the official 1.21.11 demo client with an
 isolated, silent English profile on Xvfb. A test-only Java agent waits for
 the real TitleScreen to remain active without an overlay for three seconds.
-It reads a single desktop game color texture on the render thread, hands the RGBA
-frame to a separate GLES context via JNI, then checks two offset views of
-the menu for detail and matching pixels. Game files stay in runner temp.
+The probe borrows the live Minecraft texture on the render thread six times.
+It checks that the panorama changes and both outputs agree after accounting
+for the simulated eye positions. Only the test reads back the output pixels.
+Desktop GL still renders Minecraft. The Android test APK remains the chunk scene.
 
-This is a flat menu transport check. Desktop GL still renders the game.
-The readback is for CI only and is unsuitable for the Quest frame loop.
-The Android test APK still runs the independent chunk scene.
+## Android menu rendering
+
+The arm64 archive now includes Menu. Initialize it once on the session GLES
+context. Pass a Menu::Frame containing a resolved GL_TEXTURE_2D and its pixel
+dimensions to Stereo::frame with Menu::draw. Keep the texture alive and
+unchanged through the entire pair. The host owns the texture, context, and
+GL state. On shared contexts the host must synchronize producer and consumer.
+The menu is a flat plane two metres in front of the reference origin.
+This path has no CPU texture staging or readback and does not render a world.

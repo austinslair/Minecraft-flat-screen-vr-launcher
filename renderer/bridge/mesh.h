@@ -1,9 +1,8 @@
 #pragma once
 #include "../compat/desktop.h"
-#include <array>
+#include "../eye.h"
 
 namespace voxy {
-using Matrix = std::array<float,16>;
 constexpr Matrix identity = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
 
 enum class Format : int { Textured=24, Block=32 };

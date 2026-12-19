@@ -33,32 +33,12 @@ void main(){
     if(pixel.a<0.5) discard;
 })";
 
-inline voxy::Matrix multiply(const voxy::Matrix& a,const voxy::Matrix& b) {
-    voxy::Matrix c{};
-    for(int col=0;col<4;++col)
-        for(int row=0;row<4;++row)
-            for(int k=0;k<4;++k)
-                c[4*col+row]+=a[4*k+row]*b[4*col+k];
-    return c;
-}
 inline void draw(const voxy::Mesh& mesh,const XrView& eye,float t) {
     const auto p=eye.pose.position;
-    const auto q=eye.pose.orientation;
-    const float x=-q.x,y=-q.y,z=-q.z,w=q.w;
-    const voxy::Matrix inv={
-        1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y),0,
-        2*(x*y-w*z),1-2*(x*x+z*z),2*(y*z+w*x),0,
-        2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y),0,
-        0,0,0,1};
     const float c=cosf(.26f*t),s=sinf(.26f*t);
     const voxy::Matrix model={c,0,-s,0, 0,1,0,0, s,0,c,0,
         -p.x,-.24f-p.y,-1.98f-p.z,1};
-    const auto f=eye.fov;
-    float l=tanf(f.angleLeft),r=tanf(f.angleRight),b=tanf(f.angleDown),u=tanf(f.angleUp);
-    constexpr float nearZ=.045f,farZ=48;
-    const voxy::Matrix projection={2/(r-l),0,0,0, 0,2/(u-b),0,0,
-        (r+l)/(r-l),(u+b)/(u-b),-(farZ+nearZ)/(farZ-nearZ),-1,
-        0,0,-2*nearZ*farZ/(farZ-nearZ),0};
-    mesh.draw(multiply(inv,model),projection);
+    auto camera=voxy::transform(eye,model);
+    mesh.draw(camera.view,camera.projection);
 }
 }
