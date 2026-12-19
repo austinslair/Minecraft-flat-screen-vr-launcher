@@ -82,10 +82,7 @@ with ZipFile(root/'client.jar') as jar:
 
 def library(lib):
     artifact = lib.get('downloads',{}).get('artifact')
-    if not artifact or not lib['name'].startswith(('org.lwjgl:', 'org.joml:', 'org.apache.logging.log4j:',
-        'com.mojang:logging:', 'org.slf4j:', 'com.google.guava:', 'com.google.code.gson:',
-        'it.unimi.dsi:', 'org.apache.commons:', 'com.mojang:datafixerupper:', 'org.jspecify:',
-        'com.mojang:authlib:', 'com.mojang:brigadier:', 'commons-io:', 'org.apache.logging:')):
+    if not artifact:
         return
     if 'natives-' in lib['name'] and not lib['name'].endswith(':natives-linux'):
         return

@@ -39,6 +39,6 @@ jobs:
         run: bash renderer/quest/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: VoxyQuest-GL-Test
-          path: build/quest/VoxyQuest-GL-Test.apk
+          name: VoxyQuest-Bridge-Test
+          path: build/quest/VoxyQuest-Bridge-Test.apk
           if-no-files-found: error

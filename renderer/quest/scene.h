@@ -2,6 +2,7 @@
 #include "../stereo.h"
 #include "atlas.h"
 #include "shaders.h"
+#include "beacon.h"
 #include "timing.h"
 
 namespace valley {
@@ -46,6 +47,7 @@ struct Scene {
     unsigned nextChunk=0;
     XrTime first=0,lastLoad=0;
     Timing timing;
+    voxy::Mesh beaconMesh;
     std::string error;
     voxy::compat::Quads indices;
 
@@ -142,6 +144,10 @@ struct Scene {
         glEnable(GL_DEPTH_TEST);
         s.terrain.draw();
         for(auto& edge:s.edges) edge.land.draw();
+        if(s.beaconMesh.count) {
+            beacon::draw(s.beaconMesh,v,float((time-s.first)*1e-9));
+            glUseProgram(s.program);
+        }
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
