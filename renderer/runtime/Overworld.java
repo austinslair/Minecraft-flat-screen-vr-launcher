@@ -34,14 +34,29 @@ final class Overworld {
     }
 
     private int surface(int x,int z) throws Exception {
+        return surface(x,z,null);
+    }
+    private int surface(int x,int z,byte[] voxels) throws Exception {
         Object cells = column.invoke(generator,x,z,heights,random);
+        int first=-1;
         for(int y=319;y>=-64;y--) {
             Object state = block.invoke(cells,y);
             if(!(boolean)air.invoke(state)) {
-                String material=type.invoke(state).toString();
-                return ((y+64)<<1) | (material.contains("minecraft:water") ? 1 : 0);
+                if(first<0){
+                    boolean water=type.invoke(state).toString().contains("minecraft:water");
+                    first=((y+64)<<1) | (water?1:0);
+                    if(voxels==null) return first;
+                }
+                // Occupancy comes from the generator, including overhangs and caves.
+                // Use a preview palette until the full biome and surface passes run.
+                int depth=(first>>1)-(y+64);
+                int tile=depth==0 ? ((first&1)!=0?5:y<=64?4:1) : depth<=3?2:3;
+                voxels[y+64]=(byte)tile;
+            }else if(voxels!=null){
+                voxels[y+64]=0;
             }
         }
+        if(first>=0) return first;
         throw new IOException("Empty column at "+x+","+z);
     }
 
@@ -61,13 +76,16 @@ final class Overworld {
             if(score>best) {best=score;originX=x;originZ=z;}
         }
         int lo=320,hi=-64,water=0;
-        try(var out=new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(Path.of("terrain.bin"))))) {
+        byte[] voxels=new byte[384];
+        try(var out=new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(Path.of("terrain.bin"))));
+            var volume=new BufferedOutputStream(Files.newOutputStream(Path.of("columns.bin")))) {
             out.writeInt(SIZE);
             out.writeLong(SEED);
             out.writeInt(originX);
             out.writeInt(originZ);
             for(int z=0;z<SIZE;z++) for(int x=0;x<SIZE;x++) {
-                int sample=surface(originX+x,originZ+z);
+                int sample=surface(originX+x,originZ+z,voxels);
+                volume.write(voxels);
                 int y=(sample>>1)-64;
                 lo=Math.min(lo,y);
                 hi=Math.max(hi,y);

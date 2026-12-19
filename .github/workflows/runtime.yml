@@ -2,7 +2,7 @@ name: Android Java runtime
 on:
   push:
     branches: [renderer/native-stereo]
-    paths: ['renderer/runtime/**', '.github/workflows/runtime.yml', 'renderer/menu.*', 'renderer/eye.h']
+    paths: ['renderer/explorer/**', 'renderer/quest/session.h', 'renderer/runtime/**', '.github/workflows/runtime.yml', 'renderer/menu.*', 'renderer/eye.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,6 +54,15 @@ jobs:
             -o build/runtime/lib/$ABI/libvoxyhost.so
       - name: Package and verify standalone Android diagnostic
         run: bash renderer/runtime/package.sh build/runtime
+      - name: Build standalone Quest multiview explorer
+        if: matrix.abi == 'arm64-v8a'
+        run: bash renderer/explorer/build.sh build/runtime
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'arm64-v8a'
+        with:
+          name: VoxyQuest-Overworld-VR
+          path: build/runtime/VoxyQuest-Overworld-VR.apk
+          if-no-files-found: error
       - name: Run Android app in emulator
         if: matrix.abi == 'x86_64'
         run: bash renderer/runtime/emulator.sh
