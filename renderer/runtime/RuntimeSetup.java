@@ -88,7 +88,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     }
 
     private String failureDetails() {
-        Path root = client() && !getPackageName().equals("dev.voxyquest.client")?getDir("voxyclient",MODE_PRIVATE).toPath():getFilesDir().toPath();
+        Path root = client()?getDir("voxyclient",MODE_PRIVATE).toPath():getFilesDir().toPath();
         String step = "Android host startup";
         try (BufferedReader input = Files.newBufferedReader(root.resolve("stage"))) {
             step = input.readLine();

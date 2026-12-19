@@ -36,7 +36,22 @@ public final class ClientPlatform implements ClassFileTransformer {
         var visitor=new ClassVisitor(Opcodes.ASM9,writer){
             int redirects;
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
-                var target=super.visitMethod(flags,method,desc,sig,errors);
+                // GLFW supplies events only. presentTexture already swapped the EGL surface.
+                var target=new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
+                        if(op==Opcodes.INVOKESTATIC && owner.equals("org/lwjgl/glfw/GLFW")){
+                            if(call.equals("glfwSwapBuffers") && descriptor.equals("(J)V")){
+                                super.visitInsn(Opcodes.POP2);
+                                return;
+                            }
+                            if(call.equals("glfwSwapInterval") && descriptor.equals("(I)V")){
+                                super.visitInsn(Opcodes.POP);
+                                return;
+                            }
+                        }
+                        super.visitMethodInsn(op,owner,call,descriptor,iface);
+                    }
+                };
                 if(backend){
                     if(!method.equals("initRenderer") || !desc.equals("(JIZLfyy;Z)V")) return target;
                     // Remove only NEW/DUP and replace the matching constructor

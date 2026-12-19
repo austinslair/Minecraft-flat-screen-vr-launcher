@@ -11,7 +11,12 @@ apk=VoxyQuest-Runtime-Check.apk
 if [[ "${2:-}" == client ]]; then
     manifest="$src/../client/AndroidManifest.xml"
     sources=("$src"/Runtime{Service,Setup}.java "$src/../client/ClientActivity.java")
-    libs=(lib/*/*.so)
+    mv assets payload
+    mkdir -p assets
+    mv payload assets/voxyclient
+    mkdir -p assets/voxyclient/native
+    cp lib/*/*.so assets/voxyclient/native/
+    libs=()
     apk=VoxyQuest-Client.apk
 fi
 "$tools/aapt2" link -I "$platform" --manifest "$manifest" -A assets -o base.apk
@@ -27,7 +32,9 @@ keytool -genkeypair -keystore check.jks -storepass android -keypass android -ali
 "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > manifest.txt
 grep -E "allowNativeHeapPointerTagging.*(false|0x0$)" manifest.txt
 unzip -Z1 "$apk" > entries
-for name in assets/runtime.zip assets/bootstrap.jar assets/client.txt assets/libraries.txt classes.dex; do
+prefix=assets
+if [[ "${2:-}" == client ]]; then prefix=assets/voxyclient; fi
+for name in "$prefix"/{runtime.zip,bootstrap.jar,client.txt,libraries.txt} classes.dex; do
   grep -Fx "$name" entries
 done
 if grep -F 'client.jar' entries; then exit 1; fi

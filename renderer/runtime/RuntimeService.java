@@ -56,9 +56,8 @@ public final class RuntimeService extends Service {
 
     private void check(Messenger ui,boolean demo,android.view.Surface surface) {
         try {
-            boolean embedded=demo && !getPackageName().equals("dev.voxyquest.client");
-            if(embedded) prefix="voxyclient/";
-            Path root = embedded?getDir("voxyclient",MODE_PRIVATE).toPath():getFilesDir().toPath();
+            if(demo) prefix="voxyclient/";
+            Path root = demo?getDir("voxyclient",MODE_PRIVATE).toPath():getFilesDir().toPath();
             Files.deleteIfExists(root.resolve("stage"));
             if(demo){
                 Files.deleteIfExists(root.resolve("client-stage"));
@@ -93,7 +92,7 @@ public final class RuntimeService extends Service {
             }else report(ui,0,"4   Generating 48 × 48 Overworld columns");
             String natives=null;
             if(demo){
-                natives=embedded?installNative(root).toString():getApplicationInfo().nativeLibraryDir;
+                natives=installNative(root).toString();
                 System.load(natives+"/libvoxygpu.so");
                 if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");
                 surface.release();

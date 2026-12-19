@@ -48,12 +48,22 @@ for i in {1..64}; do
   sleep 2
   snapshot
   if [[ "${1:-}" == client ]]; then
-    stage=$(adb shell run-as dev.voxyquest.client cat files/client-stage 2>/dev/null || true)
+    stage=$(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-stage 2>/dev/null || true)
     echo "Android client stage: $stage"
     if grep -iq 'text="close"' screen.xml || [[ $stage == "GLES presented 60" || $stage == "GLES presented 300" || $stage == *Error* || $stage == *Exception* ]]; then
+      if [[ $stage == "GLES presented "* ]]; then
+        for frame_wait in {1..30}; do
+          grep -q "^GLES presented 300" <(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-stage) && break
+          sleep 1
+        done
+        sleep 4
+        snapshot
+        adb shell run-as dev.voxyquest.client cat app_voxyclient/demo/logs/latest.log > client.log || true
+        if grep -F "Cannot swap buffers" client.log; then exit 1; fi
+      fi
       # Main may call System.exit before the JVM host can return an exception.
       # Keep only the startup cause and stack, never the environment dump.
-      for dir in files files/demo; do
+      for dir in app_voxyclient app_voxyclient/demo; do
         adb shell run-as dev.voxyquest.client cat "$dir/logs/latest.log" 2>/dev/null |
           grep -E 'ERROR|[Ee]xception|[Ee]rror:|[Ll]ibrary|[[:space:]]at ' | tail -35 | cut -c1-210 || true
         report=$(adb shell run-as dev.voxyquest.client ls "$dir/crash-reports" 2>/dev/null |
@@ -63,7 +73,7 @@ for i in {1..64}; do
             sed '/^-- /,$d' | head -55 | cut -c1-210 || true
         fi
       done
-      adb shell run-as dev.voxyquest.client cat files/client-history > history.txt
+      adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history > history.txt
       cat history.txt
       adb logcat -d -s VoxyWindow:I AndroidRuntime:E | tail -40
       grep -Fxq "LWJGL core loaded" history.txt
@@ -75,8 +85,9 @@ for i in {1..64}; do
       grep -q "^GLES linked " history.txt
       grep -q "^GLES draw " history.txt
       grep -q "^GLES presented 60" history.txt
+      grep -q "^GLES presented 300" history.txt
       grep -qi "Close preview" screen.xml
-      echo "60 live client frames presented. World rendering is not tested here."
+      echo "300 live client frames presented. World rendering is not tested here."
       exit 0
     fi
     continue
