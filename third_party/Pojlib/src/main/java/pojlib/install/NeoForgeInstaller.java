@@ -113,17 +113,47 @@ final class NeoForgeInstaller {
         throw new IOException("NeoForge profile has no NeoForm version");
     }
 
+    static String bundled(Activity host, String mc) throws IOException {
+        return bundle(mc).loader(host);
+    }
+
+    private static String installed(Activity host, MinecraftInstances.Instance instance) throws IOException {
+        if (LoaderCatalog.matches(instance.versionName, instance.loaderVersion)) return instance.loaderVersion;
+        return bundled(host, instance.versionName);
+    }
+
+    private static VersionInfo downloadedProfile(String version, String build, Consumer<String> progress) throws IOException {
+        if (!LoaderCatalog.matches(version, build)) throw new IOException("Mismatched NeoForge build");
+        File installer = NeoForgeSetup.verifiedInstaller(build, progress);
+        try (JarFile jar = new JarFile(installer)) {
+            java.util.jar.JarEntry entry = jar.getJarEntry("version.json");
+            if (entry == null || entry.getSize() > 2000000) throw new IOException("Missing NeoForge profile");
+            try (InputStreamReader reader = new InputStreamReader(jar.getInputStream(entry), StandardCharsets.UTF_8)) {
+                VersionInfo info = GsonUtils.GLOBAL_GSON.fromJson(reader, VersionInfo.class);
+                if (info == null || !("neoforge-" + build).equals(info.id) || !version.equals(info.inheritsFrom)
+                        || info.arguments == null || info.libraries == null
+                        || !"cpw.mods.bootstraplauncher.BootstrapLauncher".equals(info.mainClass))
+                    throw new IOException("Unsupported NeoForge profile for Minecraft " + version);
+                return info;
+            }
+        }
+    }
+
     private NeoForgeInstaller() {}
 
     static void prepareAndDownload(Activity activity, MinecraftInstances.Instance instance,
-            String name, String version, String directory, Consumer<String> progress) throws Exception {
+            String name, String version, String directory, Consumer<String> progress, boolean loaderOnly) throws Exception {
         Bundle bundle = bundle(version);
         progress.accept("Checking NeoForge and Minecraft metadata…");
         VersionInfo minecraft = MinecraftMeta.getVersionInfo(version);
         if (minecraft == null || minecraft.assetIndex == null)
             throw new IOException("Minecraft " + version + " metadata unavailable");
-        VersionInfo neoforge = profile(activity, bundle);
+        String loader = installed(activity, instance);
+        VersionInfo neoforge = loader.equals(bundle.loader(activity)) ? profile(activity, bundle)
+                : downloadedProfile(version, loader, progress);
+        instance.loaderVersion = loader;
         String neoForm = neoFormVersion(neoforge);
+        instance.neoFormVersion = neoForm;
 
         File root = new File(Constants.USER_HOME, "instances").getCanonicalFile();
         Files.createDirectories(root.toPath());
@@ -142,7 +172,7 @@ final class NeoForgeInstaller {
 
         // NeoForge's installer runs on the embedded Java runtime, so a first install needs it now.
         VoxyQuestJavaRuntime.install(activity, progress);
-        NeoForgeSetup.run(activity, bundle.version, bundle.loader(activity), systemJars(activity, bundle, neoForm), progress);
+        NeoForgeSetup.run(activity, bundle.version, loader, systemJars(bundle, neoForm, loader), progress);
         progress.accept("Downloading Minecraft and NeoForge libraries…");
         String client = Installer.installClient(minecraft, Constants.USER_HOME).get();
         String libraries = Installer.installLibraries(minecraft, Constants.USER_HOME).get();
@@ -158,12 +188,11 @@ final class NeoForgeInstaller {
         }
         String lwjgl = PojlibRuntime.installLWJGL(activity);
         String neoLwjgl = PojlibRuntime.installNeoForgeLWJGL(activity);
-        String loader = bundle.loader(activity);
         File neoRoot = new File(Constants.USER_HOME,
                 "libraries/net/neoforged/neoforge/" + loader);
         File universal = new File(neoRoot, "neoforge-" + loader + "-universal.jar");
         File patched = new File(neoRoot, "neoforge-" + loader + "-client.jar");
-        ensureSystemJars(activity, bundle, neoForm);
+        ensureSystemJars(bundle, neoForm, loader);
         // NeoForge's production locators discover both the processed Minecraft
         // client and NeoForge universal by Maven path. Boot classpath entries for
         // any of these game modules either duplicate packages or hide the mod.
@@ -173,6 +202,7 @@ final class NeoForgeInstaller {
         instance.jvmLaunchArgs = expandArguments(neoforge.arguments.jvm, neoforge.id);
         instance.gameLaunchArgs = expandArguments(neoforge.arguments.game, neoforge.id);
 
+        if (loaderOnly) return;
         progress.accept("Downloading Minecraft assets…");
         instance.assetsDir = Installer.installAssets(minecraft, Constants.USER_HOME).get();
         if (instance.assetsDir == null) throw new IOException("Minecraft asset download failed");
@@ -205,34 +235,24 @@ final class NeoForgeInstaller {
             throw new IOException("NeoForge runtime installation is incomplete");
     }
 
-    /**
-     * True when the instance was installed with an older bundled NeoForge build.
-     * Its saved classpath and launch arguments still name that build, so mods that
-     * require the bundled version (Create's Sable needs 21.1.228) would refuse to load.
-     */
-    static boolean needsLoaderUpgrade(Activity activity, MinecraftInstances.Instance instance) throws IOException {
-        if (instance.gameLaunchArgs == null) return false;
-        return !java.util.Arrays.asList(instance.gameLaunchArgs).contains(bundle(instance.versionName).loader(activity));
+    static void ensureSystemJars(Activity activity, MinecraftInstances.Instance instance) throws IOException {
+        Bundle bundle = bundle(instance.versionName);
+        String neoForm = instance.neoFormVersion == null ? neoFormVersion(profile(activity, bundle)) : instance.neoFormVersion;
+        if (!neoForm.matches("[0-9A-Za-z._-]+")) throw new IOException("Invalid NeoForm version");
+        ensureSystemJars(bundle, neoForm, installed(activity, instance));
     }
 
-    /** The production NeoForge locator loads these by Maven path, not from -cp. */
-    static void ensureSystemJars(Activity activity, String minecraftVersion) throws IOException {
-        Bundle bundle = bundle(minecraftVersion);
-        ensureSystemJars(activity, bundle, neoFormVersion(profile(activity, bundle)));
-    }
-
-    private static void ensureSystemJars(Activity activity, Bundle bundle, String neoForm) throws IOException {
-        for (NeoForgeSetup.Output output : systemJars(activity, bundle, neoForm)) {
+    private static void ensureSystemJars(Bundle bundle, String neoForm, String loader) throws IOException {
+        for (NeoForgeSetup.Output output : systemJars(bundle, neoForm, loader)) {
             if (!output.isPresent()) throw new IOException("NeoForge " + bundle.version +
                     " files are missing (" + output.file.getName() + "). Repair the instance to set NeoForge up again.");
         }
     }
 
     /** The files NeoForge's installer produces, each with an entry that proves it is complete. */
-    private static NeoForgeSetup.Output[] systemJars(Activity activity, Bundle bundle, String neoForm) throws IOException {
+    private static NeoForgeSetup.Output[] systemJars(Bundle bundle, String neoForm, String loader) throws IOException {
         String version = bundle.version + "-" + neoForm;
         File root = new File(Constants.USER_HOME, "libraries/net/minecraft/client/" + version);
-        String loader = bundle.loader(activity);
         File neoRoot = new File(Constants.USER_HOME, "libraries/net/neoforged/neoforge/" + loader);
         return new NeoForgeSetup.Output[] {
                 new NeoForgeSetup.Output(new File(root, "client-" + version + "-srg.jar"),
@@ -248,7 +268,7 @@ final class NeoForgeInstaller {
 
     static void useNeoForgeGlfw(Activity activity, MinecraftInstances.Instance instance) throws IOException {
         Bundle bundle = bundle(instance.versionName);
-        String loader = bundle.loader(activity);
+        String loader = installed(activity, instance);
         String original = Constants.USER_HOME + "/lwjgl3/lwjgl-glfw-classes.jar";
         String replacement = PojlibRuntime.installNeoForgeLWJGL(activity);
         instance.classpath = ClasspathUtils.excluding(instance.classpath.replace(original, replacement),

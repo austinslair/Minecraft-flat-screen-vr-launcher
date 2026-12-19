@@ -41,6 +41,8 @@ class FakeRuntime extends RefCounted:
 		return true
 	func get_instance_snapshot() -> Dictionary:
 		return snapshot
+	func loader_builds(loader: String, _mc: String) -> String:
+		return '["21.5.3","21.5.2-beta"]' if loader == "neoforge" else '["0.16.14","0.16.9"]'
 	func get_install_versions() -> Array:
 		return ["test"]
 	func get_neoforge_versions() -> Array:
@@ -242,6 +244,12 @@ func run_checks() -> void:
 	ui.install_loader.select(1)
 	ui._on_install_loader_selected(1)
 	assert(ui.install_version.item_count == 3)
+	assert(ui.create_build.get_item_metadata(0) == "auto")
+	assert(ui.create_build.get_item_metadata(1) == "bundled")
+	ui.create_build.item_selected.emit(2)
+	assert(ui.create_build.policy == "21.5.3")
+	ui.install_version.item_selected.emit(0)
+	assert(ui.create_build.policy == "auto")
 	assert(ui.install_version.get_item_text(0) == "1.21.5")
 	assert(ui.install_version.get_item_text(1) == "1.21.4")
 	assert(ui.install_version.get_item_text(2) == "1.21.1")

@@ -54,9 +54,7 @@ final class NeoForgeSetup {
 
     private NeoForgeSetup() {}
 
-    static void run(Activity activity, String minecraft, String loader, Output[] outputs,
-            Consumer<String> progress) throws IOException {
-        if (allPresent(outputs)) return;
+    static File verifiedInstaller(String loader, Consumer<String> progress) throws IOException {
         File home = new File(Constants.USER_HOME);
         File installers = new File(home, "neoforge-installers");
         Files.createDirectories(installers.toPath());
@@ -69,6 +67,14 @@ final class NeoForgeSetup {
             if (!DownloadUtils.compareSHA1(installer, sha1))
                 throw new IOException("The NeoForge installer download is corrupt");
         }
+        return installer;
+    }
+
+    static void run(Activity activity, String minecraft, String loader, Output[] outputs,
+            Consumer<String> progress) throws IOException {
+        if (allPresent(outputs)) return;
+        File home = new File(Constants.USER_HOME);
+        File installer = verifiedInstaller(loader, progress);
         // The installer refuses to run in a folder without a launcher profile list.
         File profiles = new File(home, "launcher_profiles.json");
         if (!profiles.isFile()) Files.write(profiles.toPath(), "{\"profiles\":{}}".getBytes(StandardCharsets.UTF_8));

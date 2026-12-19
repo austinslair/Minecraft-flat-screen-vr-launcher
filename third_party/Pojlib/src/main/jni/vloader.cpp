@@ -55,10 +55,31 @@ Java_org_vivecraft_util_VLoader_getDalvikVM(JNIEnv* env, jclass clazz) {
     return reinterpret_cast<jlong>(pojav_environ->dalvikJavaVMPtr);
 }
 
+// Vivecraft calls this from HotSpot. Use ART's JNIEnv for Android objects.
+static jobject xrActivity = nullptr;
 extern "C"
 JNIEXPORT jlong JNICALL
 Java_org_vivecraft_util_VLoader_getDalvikActivity(JNIEnv* env, jclass clazz) {
-    return reinterpret_cast<jlong>(pojav_environ->activity);
+    if (xrActivity) return reinterpret_cast<jlong>(xrActivity);
+    JNIEnv* art = nullptr;
+    JavaVM* vm = pojav_environ->dalvikJavaVMPtr;
+    jobject host = pojav_environ->activity;
+    if (!host || !vm || vm->AttachCurrentThread(&art, nullptr) != JNI_OK)
+        return reinterpret_cast<jlong>(host);
+    jclass type = art->GetObjectClass(host);
+    jmethodID acquire = art->GetMethodID(type, "acquireXrActivity", "()Landroid/app/Activity;");
+    jobject presentation = acquire ? art->CallObjectMethod(host, acquire) : nullptr;
+    if (art->ExceptionCheck()) {
+        art->ExceptionDescribe();
+        art->ExceptionClear();
+        presentation = nullptr;
+    }
+    if (presentation) {
+        xrActivity = art->NewGlobalRef(presentation);
+        art->DeleteLocalRef(presentation);
+    }
+    art->DeleteLocalRef(type);
+    return reinterpret_cast<jlong>(xrActivity ? xrActivity : host);
 }
 
 extern "C"

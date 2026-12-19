@@ -308,3 +308,13 @@ func install_modrinth_mod(instance_name: String, project_id: String) -> bool:
 func edit_instance_cover(instance_name: String, reset: bool) -> bool:
 	var plugin: Object = _refresh_plugin()
 	return _plugin_has_method(plugin, &"editInstanceCover") and bool(plugin.editInstanceCover(instance_name, reset))
+
+func loader_builds(loader: String, minecraft: String) -> String:
+	var plugin := _refresh_plugin()
+	if not _plugin_has_method(plugin, &"getLoaderBuilds"):
+		return "[]"
+	return str(plugin.getLoaderBuilds(loader, minecraft))
+
+func install_build(profile: String, minecraft: String, loader: String, build: String) -> bool:
+	var plugin := _refresh_plugin()
+	return _plugin_has_method(plugin, &"installLoaderBuild") and bool(plugin.installLoaderBuild(profile, minecraft, loader, build))

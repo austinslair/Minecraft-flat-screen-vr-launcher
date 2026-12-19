@@ -204,9 +204,12 @@ void pojavSetWindowHint(int hint, int value) {
 
 int32_t stride;
 void pojavSwapBuffers() {
+    // Once OpenXR owns presentation avoid a sequentially consistent write
+    // to the cross-thread detach flag on every Minecraft frame.
+    if (atomic_load_explicit(&vrMirrorDetached, memory_order_acquire)) return;
     // Surface destruction is notified on Android's UI thread. Move the EGL
     // context to an offscreen surface only here, on Minecraft's render thread.
-    if (atomic_exchange(&windowDetached, false) && flatWindow) {
+    if (atomic_load(&windowDetached) && atomic_exchange(&windowDetached, false) && flatWindow) {
         const EGLint size[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
         EGLSurface fallback = eglCreatePbufferSurface_p(xrEglDisplay, xrConfig, size);
         if (fallback != EGL_NO_SURFACE &&
@@ -216,13 +219,10 @@ void pojavSwapBuffers() {
             ANativeWindow_release(flatWindow);
             flatWindow = NULL;
             atomic_store(&vrMirrorDetached, true);
+            return;
+        } else if (fallback != EGL_NO_SURFACE) {
+            eglDestroySurface(xrEglDisplay, fallback);
         }
-    }
-    // OpenXR submits the headset images through its own frame lifecycle. The
-    // detached 1x1 pbuffer is never presented, so neither a swap nor a flush
-    // is needed here. Both can force needless driver work every game frame.
-    if (atomic_load(&vrMirrorDetached)) {
-        return;
     }
     eglSwapBuffers_p(xrEglDisplay, xrEglSurface);
 }

@@ -15,7 +15,6 @@ import pojlib.account.LoginHelper
 import pojlib.install.VoxyQuestInstaller
 import pojlib.util.JREUtils
 import pojlib.util.Logger
-import pojlib.util.PerformanceTuning
 import pojlib.util.Renderer
 import pojlib.util.SableNativeFix
 import pojlib.util.VLoader
@@ -154,14 +153,14 @@ open class MinecraftGameActivity : Activity() {
                 Logger.getInstance().appendToLog("VoxyQuest launch: initializing runtime")
                 PojlibRuntime.initialize(this)
                 val registry = VoxyQuestInstaller.readRegistry()
-                val instance = registry.toArray().firstOrNull { it.instanceName == name }
+                val saved = registry.toArray().firstOrNull { it.instanceName == name }
                     ?: error("Instance no longer exists")
-                if (vr && instance.loaderId() == "neoforge" &&
-                    !VoxyQuestInstaller.supportsNeoForgeVr(instance.versionName)) {
-                    error("No packaged NeoForge VR build is available for ${instance.versionName}.")
+                if (vr && saved.loaderId() == "neoforge" &&
+                    !VoxyQuestInstaller.supportsNeoForgeVr(saved.versionName)) {
+                    error("No packaged NeoForge VR build is available for ${saved.versionName}.")
                 }
-                check(VoxyQuestInstaller.isInstalled(instance)) { "Instance files are incomplete" }
-                VoxyQuestInstaller.ensureLaunchRuntime(this, instance)
+                check(VoxyQuestInstaller.isInstalled(saved)) { "Instance files are incomplete" }
+                val instance = VoxyQuestInstaller.ensureLaunchRuntime(this, saved)
                 ModDoctor.prepareForLaunch(instance)
                 Logger.getInstance().appendToLog(
                     "VoxyQuest launch: runtime checked after ${android.os.SystemClock.elapsedRealtime() - launchStartedAt}ms",
@@ -244,7 +243,6 @@ open class MinecraftGameActivity : Activity() {
                         )
                     }
                 }
-                PerformanceTuning.apply(java.io.File(instance.gameDir), vr)
                 API.currentInstance = instance
                 API.gameReady = false
                 configureJvmMemory()
@@ -293,7 +291,12 @@ open class MinecraftGameActivity : Activity() {
         }, "VoxyQuest-Minecraft").start()
     }
 
+    // Called once from the embedded JVM through vloader, on its OpenXR thread.
+    @androidx.annotation.Keep
+    fun acquireXrActivity(): Activity = VrPresentationActivity.acquire(this)
+
     private fun showExit(message: String) {
+        VrPresentationActivity.close()
         if (isFinishing || isDestroyed) return
         loadingView?.stop()
         AlertDialog.Builder(this).setTitle("VoxyQuest").setMessage(message)
@@ -309,8 +312,10 @@ open class MinecraftGameActivity : Activity() {
     }
 
     @Deprecated("Android back callback")
-    override fun onBackPressed() {
-        AlertDialog.Builder(this).setTitle("Exit Minecraft?")
+    override fun onBackPressed() = confirmExit(this)
+
+    fun confirmExit(owner: Activity) {
+        AlertDialog.Builder(owner).setTitle("Exit Minecraft?")
             .setMessage("This restarts the launcher. Save your world in Minecraft first.")
             .setNegativeButton("Keep playing", null)
             .setPositiveButton("Exit") { _, _ -> PojlibRuntime.restartSession(this) }.show()

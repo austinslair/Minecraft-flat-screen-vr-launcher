@@ -53,9 +53,6 @@ public class MinecraftInstances {
         if (obj == null) throw new IOException("Invalid Vivecraft config");
         obj.addProperty("stereoProviderPluginID", "OPENXR");
         obj.addProperty("vrEnabled", Boolean.toString(vr));
-        obj.addProperty("vrToggleButtonEnabled", "false");
-        obj.addProperty("vrHotswitchingEnabled", "false");
-        obj.addProperty("seated", "false");
         File temp = File.createTempFile("vivecraft-", ".json", config.getParentFile());
         try {
             Files.write(temp.toPath(), GsonUtils.GLOBAL_GSON.toJson(obj)
@@ -70,6 +67,8 @@ public class MinecraftInstances {
         public String versionName;
         // Missing in existing saved profiles; those profiles were all installed with Fabric.
         public String modLoader;
+        public String loaderVersion, loaderPolicy, neoFormVersion;
+        public long loaderCheckedAt;
         public String versionType;
         public String classpath;
         public String gameDir;

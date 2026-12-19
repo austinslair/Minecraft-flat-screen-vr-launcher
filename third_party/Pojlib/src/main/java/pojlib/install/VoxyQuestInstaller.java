@@ -31,32 +31,65 @@ import pojlib.util.json.ProjectInfo;
 public final class VoxyQuestInstaller {
     private VoxyQuestInstaller() {}
 
-    public static void ensureLaunchRuntime(Activity activity, MinecraftInstances.Instance instance) throws IOException {
+    public static String currentBuild(MinecraftInstances.Instance instance) {
+        if (instance.loaderVersion != null) return instance.loaderVersion;
         if ("neoforge".equals(instance.loaderId())) {
-            if (NeoForgeInstaller.needsLoaderUpgrade(activity, instance)) upgradeNeoForge(activity, instance);
-            NeoForgeInstaller.ensureSystemJars(activity, instance.versionName);
-            NeoForgeInstaller.useNeoForgeGlfw(activity, instance);
+            if (instance.gameLaunchArgs != null) for (String arg : instance.gameLaunchArgs)
+                if (LoaderCatalog.matches(instance.versionName, arg)) return arg;
+        } else if (instance.classpath != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("fabric-loader-([0-9]+\\.[0-9]+\\.[0-9]+)\\.jar")
+                    .matcher(instance.classpath);
+            if (m.find()) return m.group(1);
         }
+        return "";
     }
 
-    /** Repairs an instance onto the bundled NeoForge build, keeping worlds, mods and configs. */
-    private static void upgradeNeoForge(Activity activity, MinecraftInstances.Instance instance) throws IOException {
-        pojlib.util.Logger.getInstance().appendToLog(
-                "VoxyQuest launch: upgrading " + instance.instanceName + " to the bundled NeoForge");
-        try {
-            NeoForgeInstaller.prepareAndDownload(activity, instance, instance.instanceName, instance.versionName,
-                    new File(instance.gameDir).getName(),
-                    message -> pojlib.util.Logger.getInstance().appendToLog("VoxyQuest launch: " + message));
-        } catch (IOException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IOException("NeoForge upgrade failed", e);
-        }
+    private static String resolve(Activity activity, String loader, String mc, String policy) throws IOException {
+        if ("neoforge".equals(loader) && "bundled".equals(policy)) return NeoForgeInstaller.bundled(activity, mc);
+        return LoaderCatalog.resolve(loader, mc, policy);
+    }
+
+    /** Prepare a separate registry object. Commit only after every library has been installed. */
+    public static synchronized MinecraftInstances.Instance changeLoader(Activity activity, String name,
+            String policy, Consumer<String> progress) throws Exception {
         MinecraftInstances registry = readRegistry();
-        MinecraftInstances.Instance[] saved = registry.instances;
-        for (int i = 0; i < saved.length; i++)
-            if (instance.instanceName.equals(saved[i].instanceName)) saved[i] = instance;
+        MinecraftInstances.Instance next = registry.load(name);
+        if (next == null || !isInstalled(next)) throw new IOException("Repair this instance first");
+        String loader = next.loaderId();
+        progress.accept("Checking " + loader + " builds for " + next.versionName + "…");
+        String build = resolve(activity, loader, next.versionName, policy);
+        String old = currentBuild(next);
+        if ("auto".equals(policy) && !old.isEmpty() && LoaderCatalog.compare(build, old) < 0) build = old;
+        next.loaderVersion = build;
+        next.loaderPolicy = policy;
+        if (!build.equals(old)) {
+            String directory = new File(next.gameDir).getName();
+            if ("neoforge".equals(loader))
+                NeoForgeInstaller.prepareAndDownload(activity, next, name, next.versionName, directory, progress, true);
+            else prepareAndDownload(activity, next, name, next.versionName, directory, null, progress, true);
+            if (!isInstalled(next)) throw new IOException("Loader libraries are incomplete");
+        }
+        next.loaderCheckedAt = System.currentTimeMillis();
         saveRegistry(registry);
+        return next;
+    }
+
+    public static MinecraftInstances.Instance ensureLaunchRuntime(Activity activity, MinecraftInstances.Instance instance) throws IOException {
+        if ((instance.loaderPolicy == null || "auto".equals(instance.loaderPolicy)) &&
+                System.currentTimeMillis() - instance.loaderCheckedAt >= 86400000L) {
+            try {
+                instance = changeLoader(activity, instance.instanceName, "auto",
+                        msg -> pojlib.util.Logger.getInstance().appendToLog("VoxyQuest launch: " + msg));
+            } catch (Exception failure) {
+                pojlib.util.Logger.getInstance().appendToLog("VoxyQuest launch: keeping installed loader: " + failure.getMessage());
+            }
+        }
+        if ("neoforge".equals(instance.loaderId())) {
+            if (instance.loaderVersion == null && !currentBuild(instance).isEmpty()) instance.loaderVersion = currentBuild(instance);
+            NeoForgeInstaller.ensureSystemJars(activity, instance);
+            NeoForgeInstaller.useNeoForgeGlfw(activity, instance);
+        }
+        return instance;
     }
 
     public static String[] neoForgeVersions() {
@@ -110,6 +143,11 @@ public final class VoxyQuestInstaller {
 
     public static synchronized MinecraftInstances.Instance install(Activity activity, String name,
             String version, String loader, Consumer<String> progress) throws Exception {
+        return install(activity, name, version, loader, null, progress);
+    }
+
+    public static synchronized MinecraftInstances.Instance install(Activity activity, String name,
+            String version, String loader, String choice, Consumer<String> progress) throws Exception {
         if (!"fabric".equals(loader) && !"neoforge".equals(loader))
             throw new IOException("Unsupported mod loader");
         PojlibRuntime.ensureInitialized(activity);
@@ -137,17 +175,22 @@ public final class VoxyQuestInstaller {
                     && !version.equals(existing.versionName)) {
                 throw new IOException("Incomplete instance uses a different Minecraft version");
             }
+            if (choice != null && isInstalled(existing)) return changeLoader(activity, existing.instanceName, choice, progress);
+            if (choice != null) existing.loaderPolicy = choice;
+            configureLoader(activity, existing, loader, version);
             progress.accept("Repairing incomplete instance…");
-            if ("neoforge".equals(loader)) NeoForgeInstaller.prepareAndDownload(activity, existing, cleanName, version, directory, progress);
-            else prepareAndDownload(activity, existing, cleanName, version, directory, selected, progress);
+            if ("neoforge".equals(loader)) NeoForgeInstaller.prepareAndDownload(activity, existing, cleanName, version, directory, progress, false);
+            else prepareAndDownload(activity, existing, cleanName, version, directory, selected, progress, false);
             progress.accept("Saving repaired instance…");
             saveRegistry(registry);
             return existing;
         }
 
         MinecraftInstances.Instance instance = new MinecraftInstances.Instance();
-        if ("neoforge".equals(loader)) NeoForgeInstaller.prepareAndDownload(activity, instance, cleanName, version, directory, progress);
-        else prepareAndDownload(activity, instance, cleanName, version, directory, selected, progress);
+        instance.loaderPolicy = choice;
+        configureLoader(activity, instance, loader, version);
+        if ("neoforge".equals(loader)) NeoForgeInstaller.prepareAndDownload(activity, instance, cleanName, version, directory, progress, false);
+        else prepareAndDownload(activity, instance, cleanName, version, directory, selected, progress, false);
 
         progress.accept("Saving installed instance…");
         ArrayList<MinecraftInstances.Instance> all = new ArrayList<>(Arrays.asList(registry.toArray()));
@@ -155,6 +198,18 @@ public final class VoxyQuestInstaller {
         registry.instances = all.toArray(new MinecraftInstances.Instance[0]);
         saveRegistry(registry);
         return instance;
+    }
+
+    private static void configureLoader(Activity activity, MinecraftInstances.Instance instance, String loader, String mc) throws IOException {
+        if (instance.loaderPolicy == null) instance.loaderPolicy = "auto";
+        try {
+            instance.loaderVersion = resolve(activity, loader, mc, instance.loaderPolicy);
+            instance.loaderCheckedAt = System.currentTimeMillis();
+        } catch (IOException failure) {
+            if (!"auto".equals(instance.loaderPolicy) || !"neoforge".equals(loader)) throw failure;
+            instance.loaderVersion = NeoForgeInstaller.bundled(activity, mc);
+            instance.loaderCheckedAt = 0;
+        }
     }
 
     private static ModsJson.Version findCatalogVersion(Activity activity, String version) throws IOException {
@@ -169,21 +224,12 @@ public final class VoxyQuestInstaller {
 
     private static void prepareAndDownload(Activity activity, MinecraftInstances.Instance instance,
             String name, String version, String directory, ModsJson.Version selected,
-            Consumer<String> progress) throws Exception {
+            Consumer<String> progress, boolean loaderOnly) throws Exception {
         progress.accept("Fetching Minecraft and Fabric metadata…");
         VersionInfo minecraft = MinecraftMeta.getVersionInfo(version);
-        FabricMeta.FabricVersion stable = null;
-        FabricMeta.FabricVersion[] loaders = FabricMeta.getVersions();
-        if (loaders != null) {
-            for (FabricMeta.FabricVersion loader : loaders) {
-                if (loader.stable) {
-                    stable = loader;
-                    break;
-                }
-            }
-        }
-        if (minecraft == null || stable == null) throw new IOException("Minecraft/Fabric metadata unavailable");
-        FabricMeta.FabricVersion selectedLoader = stable;
+        if (minecraft == null) throw new IOException("Minecraft metadata unavailable");
+        FabricMeta.FabricVersion selectedLoader = new FabricMeta.FabricVersion();
+        selectedLoader.version = instance.loaderVersion;
         VersionInfo fabric = FabricMeta.getVersionInfo(selectedLoader, version);
         if (fabric == null || fabric.mainClass == null) throw new IOException("Fabric does not support this version");
 
@@ -224,6 +270,7 @@ public final class VoxyQuestInstaller {
         instance.classpath = client + File.pathSeparator + libraries + File.pathSeparator
                 + loaderLibraries + File.pathSeparator + lwjgl;
 
+        if (loaderOnly) return;
         progress.accept("Downloading Minecraft assets…");
         instance.assetsDir = Installer.installAssets(minecraft, Constants.USER_HOME).get();
         if (instance.assetsDir == null) throw new IOException("Minecraft asset download failed");

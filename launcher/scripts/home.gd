@@ -55,6 +55,12 @@ var remove_confirm: ConfirmationDialog
 
 var install_name: LineEdit
 var install_loader: OptionButton
+const BuildPicker = preload("res://scripts/loader_picker.gd")
+var create_build: BuildPicker
+var edit_build: BuildPicker
+var loader_caption: Label
+var apply_build: Button
+var editing_profile := ""
 var install_version: OptionButton
 var install_submit: Button
 var install_status: Label
@@ -685,6 +691,9 @@ func _clear_workspace() -> void:
 	instance_status = null
 	install_name = null
 	install_version = null
+	create_build = null
+	edit_build = null
+	editing_profile = ""
 	install_submit = null
 	install_status = null
 	mods_list = null
@@ -1005,6 +1014,16 @@ func _render_instances_page() -> void:
 	var library := _page_card(columns, "Your instances", "Select a tile to manage or launch that Minecraft version.")
 	library.custom_minimum_size.x = 634
 	library.add_theme_constant_override("separation", 12)
+	loader_caption = _make_label("Choose an instance to change its loader.", 17)
+	library.add_child(loader_caption)
+	var builds := HBoxContainer.new()
+	library.add_child(builds)
+	edit_build = BuildPicker.new()
+	edit_build.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	builds.add_child(edit_build)
+	apply_build = _make_button("Apply build", _apply_loader_build)
+	builds.add_child(apply_build)
+	library.add_child(_make_label("Auto checks daily at launch. Pick a build to pin it. Mods may require a specific version.", 15, true))
 	var tools := VBoxContainer.new()
 	tools.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tools.add_theme_constant_override("separation", 16)
@@ -1014,7 +1033,7 @@ func _render_instances_page() -> void:
 	library.add_child(instance_empty_hint)
 
 	instance_list = ItemList.new()
-	instance_list.custom_minimum_size = Vector2(0, 465)
+	instance_list.custom_minimum_size = Vector2(0, 346)
 	instance_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	instance_list.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	instance_list.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1087,8 +1106,11 @@ func _render_instances_page() -> void:
 	install_version = OptionButton.new()
 	install_version.custom_minimum_size = Vector2(250, 46)
 	install_version.add_theme_font_size_override("font_size", 17)
-	_on_install_loader_selected(0)
 	_field(install_row, "Minecraft version", install_version)
+	create_build = BuildPicker.new()
+	_field(install_row, "Loader build", create_build)
+	install_version.item_selected.connect(func(_index: int): _refresh_create_build())
+	_on_install_loader_selected(0)
 	install_submit = _make_button("Install", _start_install, true)
 	install_submit.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	install_submit.custom_minimum_size = Vector2(170, 46)
@@ -1111,6 +1133,7 @@ func _on_install_loader_selected(index: int) -> void:
 		install_version.add_item(str(version))
 	if install_version.item_count > 0:
 		install_version.select(0)
+	_refresh_create_build()
 
 func _populate_instance_list() -> void:
 	if not is_instance_valid(instance_list):
@@ -1135,13 +1158,20 @@ func _populate_instance_list() -> void:
 	_update_instance_editor_state()
 
 func _update_instance_editor_state() -> void:
-	if not is_instance_valid(instance_rename):
+	if not is_instance_valid(instance_rename) or not is_instance_valid(apply_build):
 		return
 	var has_selection := not selected_name.is_empty() and _has_instance(selected_name)
 	instance_rename.editable = has_selection and not install_busy
 	instance_rename.text = selected_name if has_selection else ""
 	instance_rename_button.disabled = not has_selection or install_busy
 	instance_remove_button.disabled = not has_selection or install_busy
+	var selected := _selected_instance()
+	apply_build.disabled = not has_selection or install_busy or not bool(selected.get("installed", false))
+	edit_build.disabled = apply_build.disabled
+	if editing_profile != selected_name:
+		editing_profile = selected_name
+		loader_caption.text = ("%s  ·  %s %s" % [selected_name, _loader_label(selected), str(selected.get("loader_build", ""))]) if has_selection else "Choose an instance"
+		edit_build.populate(runtime, str(selected.get("loader", "fabric")), str(selected.get("version", "")), str(selected.get("loader_policy", "auto")))
 
 func _on_instance_selected(index: int) -> void:
 	if index < 0 or index >= installed_instances.size():
@@ -1236,6 +1266,21 @@ func _repair_selected_instance() -> void:
 		install_timer.start()
 	_poll_install()
 
+func _refresh_create_build() -> void:
+	if is_instance_valid(create_build) and install_version.selected >= 0:
+		create_build.populate(runtime, "neoforge" if install_loader.selected == 1 else "fabric", install_version.get_item_text(install_version.selected))
+
+func _apply_loader_build() -> void:
+	if install_busy or selected_name.is_empty() or not runtime.has_method("install_build"):
+		return
+	var selected := _selected_instance()
+	handled_install_name = ""
+	if runtime.install_build(selected_name, str(selected.version), str(selected.get("loader", "fabric")), edit_build.policy):
+		install_timer.start()
+		_poll_install()
+	else:
+		_show_message("Loader unavailable", "Wait for the current download to finish and try again.")
+
 func _start_install() -> void:
 	if not is_instance_valid(install_name) or not is_instance_valid(install_version):
 		return
@@ -1256,7 +1301,11 @@ func _start_install() -> void:
 		install_name.text = new_name
 
 	handled_install_name = ""
-	var started: bool = runtime.install_instance(new_name, version, loader) if loader == "neoforge" else runtime.install_instance(new_name, version)
+	var started: bool
+	if runtime.has_method("install_build"):
+		started = runtime.install_build(new_name, version, loader, create_build.policy)
+	else:
+		started = runtime.install_instance(new_name, version, loader) if loader == "neoforge" else runtime.install_instance(new_name, version)
 	if started:
 		install_feedback = "Preparing installation…"
 		install_status.text = install_feedback
@@ -1282,6 +1331,8 @@ func _poll_install() -> void:
 		install_name.editable = not busy
 	if is_instance_valid(install_version):
 		install_version.disabled = busy
+		install_loader.disabled = busy
+		create_build.disabled = busy
 	var message := str(snapshot.get("message", "")).strip_edges()
 	if not message.is_empty():
 		install_feedback = message
@@ -1289,6 +1340,8 @@ func _poll_install() -> void:
 		install_feedback = "Installing Minecraft…"
 	if is_instance_valid(install_status):
 		install_status.text = install_feedback
+	if is_instance_valid(instance_status) and (busy or state == "error"):
+		instance_status.text = install_feedback
 	if busy:
 		_update_play()
 		if install_timer.is_stopped():

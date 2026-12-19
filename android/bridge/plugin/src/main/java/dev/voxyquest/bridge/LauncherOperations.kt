@@ -98,7 +98,7 @@ object LauncherOperations {
     }
 
     @Synchronized
-    fun install(activity: Activity, name: String, version: String, loader: String = "fabric"): Boolean {
+    fun install(activity: Activity, name: String, version: String, loader: String = "fabric", build: String? = null): Boolean {
         if (isBusy() || MinecraftGameActivity.isRunning) return false
         if (loader !in setOf("fabric", "neoforge")) return false
         try { VoxyQuestInstaller.directoryName(name) } catch (_: IllegalArgumentException) {
@@ -111,9 +111,9 @@ object LauncherOperations {
         installedName = ""
         worker.execute {
             try {
-                val result = VoxyQuestInstaller.install(activity, name, version, loader) { message = it }
+                val result = VoxyQuestInstaller.install(activity, name, version, loader, build) { message = it }
                 installedName = result.instanceName
-                message = "Installed ${result.instanceName}"
+                message = "Installed ${result.instanceName} · ${result.loaderId()} ${result.loaderVersion}"
                 state = "installed"
             } catch (failure: Exception) {
                 // Keep the step and the real reason; "check your connection" alone hid every other cause.

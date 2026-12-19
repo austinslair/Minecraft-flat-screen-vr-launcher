@@ -302,6 +302,8 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
                         .put("cover", runCatching { InstanceCover.file(instance.gameDir)?.takeIf { it.isFile }?.path }.getOrNull() ?: "")
                         .put("version", instance.versionName ?: "")
                         .put("loader", instance.loaderId())
+                        .put("loader_build", VoxyQuestInstaller.currentBuild(instance))
+                        .put("loader_policy", instance.loaderPolicy ?: "auto")
                         .put("installed", VoxyQuestInstaller.isInstalled(instance)))
                 }
                 result.put("instances", items)
@@ -328,6 +330,30 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
         // on the install worker. Do not reject the click merely because launcher
         // initialization has not completed yet.
         return LauncherOperations.install(host, name, version)
+    }
+
+    private val catalogs = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val catalogWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    @UsedByGodot
+    fun getLoaderBuilds(loader: String, minecraft: String): String {
+        val key = "$loader/$minecraft"
+        catalogs.putIfAbsent(key, "pending")?.let { return it }
+        catalogWorker.execute {
+            catalogs[key] = runCatching {
+                JSONArray(pojlib.install.LoaderCatalog.builds(loader, minecraft)).toString()
+            }.getOrElse {
+                catalogs.remove(key)
+                return@execute
+            }
+        }
+        return "pending"
+    }
+
+    @UsedByGodot
+    fun installLoaderBuild(name: String, version: String, loader: String, build: String): Boolean {
+        val host = activity ?: return false
+        return LauncherOperations.install(host, name, version, loader, build)
     }
 
     @UsedByGodot

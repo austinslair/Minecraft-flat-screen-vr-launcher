@@ -5,6 +5,7 @@ import com.google.gson.annotations.SerializedName;
 public class VersionInfo {
     @SerializedName("id")
     public String id;
+    public String inheritsFrom;
     @SerializedName("type")
     public String type;
     @SerializedName("assetIndex")

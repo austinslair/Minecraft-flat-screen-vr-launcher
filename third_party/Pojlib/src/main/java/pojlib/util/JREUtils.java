@@ -123,17 +123,17 @@ public class JREUtils {
             @Override
             public void run() {
                 try {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
                     if (logcatPb == null) {
                         // VrApi is the Quest runtime's once-a-second line: FPS, app GPU time,
                         // CPU/GPU utilisation and clock levels, so a log shows what limits frames.
-                        logcatPb = new ProcessBuilder().command("logcat", "-v", "brief", "-s", "jrelog:I", "LIBGL:I", "VrApi:I").redirectErrorStream(true);
+                        logcatPb = new ProcessBuilder().command("logcat", "-T", "1", "-v", "brief", "-s", "jrelog:I", "LIBGL:I", "VrApi:I").redirectErrorStream(true);
                     }
-                            Log.i("jrelog-logcat","Clearing logcat");
-                    new ProcessBuilder().command("logcat", "-c").redirectErrorStream(true).start();
+
                     Log.i("jrelog-logcat","Starting logcat");
                     java.lang.Process p = logcatPb.start();
 
-                    byte[] buf = new byte[1024];
+                    byte[] buf = new byte[8192];
                     int len;
                     while ((len = p.getInputStream().read(buf)) != -1) {
                         String currStr = new String(buf, 0, len);

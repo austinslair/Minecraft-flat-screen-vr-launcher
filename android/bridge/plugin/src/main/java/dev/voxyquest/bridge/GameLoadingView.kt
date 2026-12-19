@@ -24,6 +24,11 @@ internal class GameLoadingView(context: Context, private val readyFile: File,
     private val handler = Handler(Looper.getMainLooper())
     private val logFile = File(Constants.USER_HOME, "latestlog.txt")
     private var offset = logFile.length()
+    private val ansi = Regex("\\u001B\\[[;\\d]*m")
+    private val startedAt = SystemClock.elapsedRealtime()
+    private val subtitle = TextView(context)
+    private var phase = "Preparing game files"
+    private var failedOnce = false
     private val recent = ArrayDeque<String>()
     private var partialLine = ""
     private var vrConfiguredAt = 0L
@@ -36,6 +41,14 @@ internal class GameLoadingView(context: Context, private val readyFile: File,
         override fun run() {
             if (!running) return
             readOutput()
+            val elapsed = (SystemClock.elapsedRealtime() - startedAt) / 1000
+            val label = "$phase  ·  ${elapsed}s"
+            if (subtitle.text != label) subtitle.text = label
+            if (vr && vrFailed && !failedOnce) {
+                failedOnce = true
+                VrPresentationActivity.close()
+                phase = "OpenXR failed · see output below"
+            }
             // The first GLFW swap can be NeoForge's early splash screen. Keep
             // the log visible until Vivecraft has configured the VR renderer.
             val now = SystemClock.elapsedRealtime()
@@ -77,12 +90,12 @@ internal class GameLoadingView(context: Context, private val readyFile: File,
         isClickable = false
 
         val title = TextView(context).apply {
-            text = "Launching Minecraft"
+            text = if (vr) "VoxyQuest  /  Starting VR" else "Launching Minecraft"
             textSize = 25f
             setTextColor(Color.WHITE)
         }
         addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        val subtitle = TextView(context).apply {
+        subtitle.apply {
             text = "Starting the game · live output"
             textSize = 15f
             setTextColor(Color.rgb(170, 196, 205))
@@ -105,6 +118,7 @@ internal class GameLoadingView(context: Context, private val readyFile: File,
             setPadding(padding / 2, padding / 2, padding / 2, padding / 2)
         }
         scroll.addView(output)
+        output.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll.fullScroll(ScrollView.FOCUS_DOWN) }
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
             topMargin = padding / 2
         })
@@ -116,12 +130,13 @@ internal class GameLoadingView(context: Context, private val readyFile: File,
             RandomAccessFile(logFile, "r").use { file ->
                 if (file.length() < offset) offset = 0
                 if (file.length() - offset > 32768) offset = file.length() - 32768
+                if (file.length() == offset) return
                 file.seek(offset)
                 val bytes = ByteArray((file.length() - offset).toInt())
                 file.readFully(bytes)
                 offset = file.filePointer
                 val text = (partialLine + String(bytes, Charsets.UTF_8))
-                    .replace(Regex("\\u001B\\[[;\\d]*m"), "")
+                    .replace(ansi, "")
                 val completeLines = text.split('\n')
                 partialLine = completeLines.last().takeLast(250)
                 val lines = completeLines.dropLast(1).filter { it.isNotBlank() }
@@ -131,6 +146,14 @@ internal class GameLoadingView(context: Context, private val readyFile: File,
                     if (line.contains("Vivecraft: OpenXR initialized & VR connected"))
                         vrConnectedAt = SystemClock.elapsedRealtime()
                     if (line.contains("Vivecraft: Failed to initialize VR:")) vrFailed = true
+                    if (!vrFailed) when {
+                        line.contains("starting Java VM") -> phase = "Starting Java"
+                        line.contains("Loading Minecraft") -> phase = "Loading Minecraft and mods"
+                        line.contains("Reloading ResourceManager") -> phase = "Loading resources"
+                        line.contains("OpenXR initialized") -> phase = "Connecting headset"
+                        line.contains("New VR render config:") -> phase = "Preparing first VR frame"
+                        line.startsWith("VoxyQuest launch: Checking ") -> phase = line.substringAfter(": ").take(80)
+                    }
                     recent.addLast(line.take(250))
                     while (recent.size > 60) recent.removeFirst()
                 }
