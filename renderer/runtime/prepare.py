@@ -96,3 +96,11 @@ assert len(symbols)==len(classes)+len(wanted), symbols
 # Continuation lines in JAR manifests begin with one extra space.
 paths = ['libraries/'+line.split()[0] for line in lines]
 (root/'client.mf').write_text('Class-Path: '+' \n '.join(paths)+'\n')
+
+for line in mapping.splitlines():
+    if line.endswith(':') and not line.startswith(' ') and ' -> ' in line:
+        current=line.split(' -> ')[0].split('.')[-1]
+        if current in ['VanillaRegistries','RegistryAccess','WorldPresets','RandomState','LevelHeightAccessor','NoiseColumn','HolderLookup$Provider','ChunkGenerator','NoiseBasedChunkGenerator','WorldDimensions','NoiseGeneratorSettings','Registries','HolderGetter','Holder','BlockBehaviour$BlockStateBase']:
+            print(current,line)
+    elif current in ['VanillaRegistries','RegistryAccess','WorldPresets','RandomState','LevelHeightAccessor','NoiseColumn','HolderLookup$Provider','ChunkGenerator','NoiseBasedChunkGenerator','WorldDimensions','NoiseGeneratorSettings','Registries','HolderGetter','Holder','BlockBehaviour$BlockStateBase'] and any(k in line for k in ['create','lookupOrThrow','overworld(','getBaseColumn','getBlockState(','getBlock(','isAir(','getOrThrow',' value(',' NOISE',' OVERWORLD','generatorSettings']):
+        print(current,line)
