@@ -29,13 +29,13 @@ poses and asymmetric fields of view. The shader selects a camera by view ID
 and writes to two layers, each with independent depth. No game framebuffer
 is used by this pass.
 
-World::init borrows a block atlas for its lifetime. Upload solid BLOCK
+World::init borrows a block atlas for its lifetime. Upload solid and cutout BLOCK
 quads (32 bytes per vertex, four vertices per face) by section ID on the
 render thread outside the frame loop. Supply section origins in meters
 relative to the reference space, one meter per block. Replace changed
 sections and remove unloaded IDs. Vertex buffers stay resident across frames.
 Bounds include vertex overhang. Only sections outside both eyes are skipped.
-The solid shader uses an approximate light curve. Other render layers,
+Solid and cutout faces share a draw with alpha testing and an approximate light curve. Other render layers,
 entities, UI and continuous on-device client updates remain open.
 
 Stream::offer copies versioned mesh updates from worker threads. Use a

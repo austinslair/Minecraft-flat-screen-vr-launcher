@@ -284,9 +284,11 @@ LiveWorld* live=nullptr;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_dev_voxyquest_tests_SectionProbe_offer(JNIEnv* env,jclass,jint x,jint y,jint z,jlong revision,jobject data){
+Java_dev_voxyquest_tests_SectionProbe_offer(JNIEnv* env,jclass,jint x,jint y,jint z,jlong revision,jobject data,jobject cutout){
     stream.offer({x,y,z},revision,data?env->GetDirectBufferAddress(data):nullptr,
-                 data?env->GetDirectBufferCapacity(data):0);
+                 data?env->GetDirectBufferCapacity(data):0,
+                 cutout?env->GetDirectBufferAddress(cutout):nullptr,
+                 cutout?env->GetDirectBufferCapacity(cutout):0);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -317,12 +319,12 @@ Java_dev_voxyquest_tests_SectionProbe_sample(JNIEnv* env,jclass,jdouble x,jdoubl
     world.locate({float(x),float(y),float(z)});
     glBindFramebuffer(GL_FRAMEBUFFER,live->target.target(0));
     glViewport(0,0,size,size);
-    glClearColor(0,0,0,1);
+    glClearColor(.54f,.74f,.97f,0);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     XrView eyes[2]{};
     for(int i=0;i<2;i++){
-        eyes[i].pose.position={i?.032f:-.032f,1.62f,0};
-        eyes[i].pose.orientation={-sinf(.2f),0,0,cosf(.2f)};
+        eyes[i].pose.position={i?-.032f:.032f,1.62f,0};
+        eyes[i].pose.orientation={0,cosf(.15f),sinf(.15f),0};
         eyes[i].fov={-.78f,.78f,.78f,-.78f};
     }
     assert(voxy::World::draw(&world,eyes,0));

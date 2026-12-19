@@ -8,7 +8,7 @@ import java.util.*;
 import jdk.internal.org.objectweb.asm.*;
 import static org.lwjgl.opengl.GL30.*;
 
-/** CI only. Forward solid sections before vanilla consumes its temporary buffers. */
+/** CI only. Forward solid and cutout sections before vanilla consumes its temporary buffers. */
 public final class SectionProbe implements ClassFileTransformer {
     private static final Properties names=new Properties();
     private static final java.util.concurrent.atomic.AtomicLong sequence=new java.util.concurrent.atomic.AtomicLong();
@@ -71,11 +71,14 @@ public final class SectionProbe implements ClassFileTransformer {
         if(work==null || !active || failure!=null) return;
         try {
             var layers=(Map<?,?>)result.getClass().getField(key("renderedLayers")).get(result);
-            var solid=Class.forName(key("layer")).getField(key("SOLID")).get(null);
-            var mesh=layers.get(solid);
-            var data=mesh==null?null:((ByteBuffer)mesh.getClass().getMethod(key("vertexBuffer")).invoke(mesh)).slice();
-            offer(work.x,work.y,work.z,work.revision,data);
+            offer(work.x,work.y,work.z,work.revision,vertices(layers,"SOLID"),vertices(layers,"CUTOUT"));
         } catch(Throwable error){failure=error;}
+    }
+
+    private static ByteBuffer vertices(Map<?,?> layers,String layer) throws Exception {
+        var id=Class.forName(key("layer")).getField(key(layer)).get(null);
+        var mesh=layers.get(id);
+        return mesh==null?null:((ByteBuffer)mesh.getClass().getMethod(key("vertexBuffer")).invoke(mesh)).slice();
     }
 
     record Atlas(ByteBuffer pixels,int width,int height){}
@@ -108,7 +111,7 @@ public final class SectionProbe implements ClassFileTransformer {
         }
     }
 
-    private static native void offer(int x,int y,int z,long revision,ByteBuffer data);
+    private static native void offer(int x,int y,int z,long revision,ByteBuffer data,ByteBuffer cutout);
     private static native void open(ByteBuffer pixels,int width,int height);
     private static native int sample(double x,double y,double z,ByteBuffer pair);
     private static native void close();
@@ -131,8 +134,7 @@ public final class SectionProbe implements ClassFileTransformer {
         int[] visible={0,0};
         for(int eye=0;eye<2;eye++) for(int y=size-1;y>=0;y--) for(int x=0;x<size;x++){
             int rgb=((pair.get()&255)<<16)|((pair.get()&255)<<8)|(pair.get()&255);
-            pair.get();
-            if(rgb!=0) visible[eye]++;
+            if(pair.get()!=0) visible[eye]++;
             if(eye==1 && (image.getRGB(x,y)&0xffffff)!=rgb) differences++;
             image.setRGB(x+eye*size,y,rgb);
             hash=31*hash+rgb;

@@ -6,7 +6,7 @@
 
 namespace voxy {
 // Render-thread owned. Origins are relative to the current OpenXR space.
-// Upload only dirty solid sections, before acquiring a swapchain image.
+// Upload only dirty solid and cutout sections, before acquiring a swapchain image.
 class World {
     struct Section {
         GLuint vao=0, buffer=0;
@@ -48,7 +48,11 @@ in highp vec2 tex;
 in lowp vec3 shade;
 uniform sampler2D blocks;
 out vec4 color;
-void main(){ color=vec4(texture(blocks,tex).rgb*shade,1.0); }
+void main(){
+    vec4 block=texture(blocks,tex);
+    if(block.a<0.5) discard;
+    color=vec4(block.rgb*shade,1.0);
+}
 )",error);
         if(!program) return false;
         cameras=glGetUniformLocation(program,"camera[0]");

@@ -290,7 +290,8 @@ int main() {
         }
         world.remove(1);
         voxy::Stream stream(sizeof(quad)*2);
-        assert(stream.offer({-1,0,0},1,quad,sizeof quad));
+        assert(!stream.offer({0,0,0},1,quad,sizeof quad,quad,sizeof(quad)-1));
+        assert(stream.offer({-1,0,0},1,nullptr,0,quad,sizeof quad));
         assert(stream.offer({0,0,0},2,quad,sizeof quad));
         assert(stream.offer({0,0,0},1,nullptr,0));
         assert(!stream.offer({0,1,0},1,quad,sizeof quad));

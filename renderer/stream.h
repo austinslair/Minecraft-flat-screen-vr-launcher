@@ -39,18 +39,27 @@ private:
 public:
     explicit Stream(size_t budget=64u<<20):limit(budget){}
     // An empty update unloads a section. False means retry or request a rebuild.
-    bool offer(Position pos,uint64_t revision,const void* src,size_t bytes){
-        if(bytes%128 || bytes>limit || bytes>(32u<<20) || (bytes && !src) ||
+    bool offer(Position pos,uint64_t revision,const void* src,size_t bytes,
+               const void* cutout=nullptr,size_t extra=0){
+        constexpr size_t maxSection=32u<<20;
+        if(bytes%128 || extra%128 || extra>maxSection || bytes>maxSection-extra ||
+           bytes+extra>limit || (bytes && !src) || (extra && !cutout) ||
            pos.x < -2097152 || pos.x>2097151 || pos.z < -2097152 ||
            pos.z>2097151 || pos.y < -524288 || pos.y>524287) return false;
         Update next{revision,{}};
-        if(bytes){
+        if(bytes+extra){
             {
                 std::lock_guard<std::mutex> guard(lock);
                 if(located && pos.distance(center)>radius) return false;
             }
-            auto data=static_cast<const unsigned char*>(src);
-            next.data.assign(data,data+bytes);
+            next.data.reserve(bytes+extra);
+            auto append=[&](const void* source,size_t length){
+                auto data=static_cast<const unsigned char*>(source);
+                if(length) next.data.insert(next.data.end(),data,data+length);
+            };
+            append(src,bytes);
+            append(cutout,extra);
+            bytes+=extra;
         }
         std::lock_guard<std::mutex> guard(lock);
         if(located && pos.distance(center)>radius) return false;

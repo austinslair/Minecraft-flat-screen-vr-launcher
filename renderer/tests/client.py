@@ -167,7 +167,7 @@ wanted = {
     'net.minecraft.core.SectionPos': ['x()', 'y()', 'z()'],
     chunk+'SectionCompiler': ['compile('],
     chunk+'SectionCompiler$Results': ['renderedLayers'],
-    chunk+'ChunkSectionLayer': ['SOLID'],
+    chunk+'ChunkSectionLayer': ['SOLID','CUTOUT'],
     vertex('MeshData'): ['vertexBuffer()'],
     client: ['getTextureManager()'],
     'net.minecraft.client.renderer.texture.TextureManager': ['getTexture('],
