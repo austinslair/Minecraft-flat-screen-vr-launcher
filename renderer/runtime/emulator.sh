@@ -74,7 +74,7 @@ for i in {1..64}; do
         fi
       done
       adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history > history.txt
-      cat history.txt
+      grep -E "^(GLES|Starting|Minecraft|GLFW|LWJGL|Pipeline .*failed|ERROR:)" history.txt | cut -c1-240 | sort -u | head -90 || true
       adb logcat -d -s VoxyWindow:I AndroidRuntime:E | tail -40
       grep -Fxq "LWJGL core loaded" history.txt
       grep -Fxq "GLFW event callback passed" history.txt

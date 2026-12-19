@@ -21,6 +21,9 @@ final class Programs {
 
     private static String es(String source,String defines){
         Objects.requireNonNull(source,"Shader source missing");
+        // Desktop GLSL promotes integer light-map coordinates implicitly.
+        // GLES requires an explicit vector conversion before float division.
+        source=source.replaceAll("(clamp\\s*[(]\\s*)([a-zA-Z_]\\w*)\\s*/\\s*256[.]0\\b","$1vec2($2) / 256.0");
         return """
             #version 300 es
             precision highp float;
@@ -78,6 +81,7 @@ final class Programs {
         }catch(Exception e){
             String error="Pipeline "+pipeline.getLocation()+" failed: "+e;
             try{ClientEntry.stage(error);}catch(Exception io){e.addSuppressed(io);}
+            if(override!=null) return new Program(0); // Report invalid precompiled variants to the resource manager.
             throw new IllegalStateException(error,e);
         }
     }
