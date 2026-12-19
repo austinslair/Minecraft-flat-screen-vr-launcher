@@ -33,9 +33,16 @@ jobs:
             build/libvoxy_stereo.a
             build/stereo.h
             build/README.md
-      - name: Check tracked build outputs and stale files
+      - name: Check asset references
         run: |
-          git ls-files | cut -d/ -f1 | sort | uniq -c | head -90
-          git ls-files | grep -Ei '(^|/)(\.DS_Store|Thumbs.db|\.gradle/|\.idea/|__pycache__/|\.godot/|\.cxx/)|\.(tmp|bak|orig|pyc|apk|log|old|rej)$' | head -70 || true
-          git ls-files | grep -Ev '^(third_party|flat_screen)/' | grep -E '(^docs/|\.zip$|\.png$|\.aar$)' | head -75 || true
-          curl -fsSL https://repo.maven.apache.org/maven2/org/khronos/openxr/openxr_loader_for_android/1.1.43/openxr_loader_for_android-1.1.43.aar -o /tmp/xr.aar && unzip -Z1 /tmp/xr.aar |grep -E 'openxr.h|arm64-v8a/.*so' || true
+          git ls-files assets launcher scripts tools
+          git grep -nIE 'ui_reference|background_scenic' -- ':!.github/workflows/native-stereo.yml' | cut -c1-160 || true
+          git ls-files flat_screen | cut -d/ -f1-4 |sort|uniq -c|head -60
+          git ls-files -s | sort -k2 | awk 'a[$2] && $4 !~ /^(flat_screen|third_party)/ {print a[$2],$4} {a[$2]=$4}' | head -40
+      - name: Assemble and verify Quest test
+        run: bash renderer/quest/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoxyQuest-Stereo-Test
+          path: build/quest/VoxyQuest-Stereo-Test.apk
+          if-no-files-found: error
