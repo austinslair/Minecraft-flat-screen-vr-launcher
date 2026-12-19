@@ -330,7 +330,7 @@ public final class LoginHelper {
 
         try {
             Set<IAccount> accountsInCache = application.getAccounts().join();
-            for (IAccount account : accountsInCache) {
+            for (IAccount account : accountsInCache) try {
                 IAuthenticationResult result = application.acquireTokenSilently(
                         SilentParameters.builder(SCOPES, account).build()).join();
                 MinecraftAccount refreshed = new Msa(activity).performLogin(result.accessToken());
@@ -346,6 +346,10 @@ public final class LoginHelper {
                     }
                     return refreshed;
                 }
+            } catch (Exception unavailable) {
+                // One revoked or offline account must not block the rest of the cache.
+                Logger.getInstance().appendToLog("MicrosoftLogin | Cached profile refresh unavailable: "
+                        + unavailable.getClass().getSimpleName());
             }
         } catch (Exception e) {
             Logger.getInstance().appendToLog("MicrosoftLogin | Couldn't refresh token: " + safeMessage(e));

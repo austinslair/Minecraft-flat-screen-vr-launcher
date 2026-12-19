@@ -24,9 +24,11 @@ internal object InstanceCover {
         return file(instance?.gameDir)
     }
 
-    fun importImage(context: Context, name: String, uri: Uri) {
+    fun logo(context: Context) = File(context.filesDir, "launcher-logo.png")
+
+    fun importImage(context: Context, name: String, uri: Uri, branding: Boolean = false) {
         require(uri.scheme == "content")
-        val target = AtomicFile(requireNotNull(forName(name)))
+        val target = AtomicFile(if (branding) logo(context) else requireNotNull(forName(name)))
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val width = info.size.width
@@ -39,7 +41,7 @@ internal object InstanceCover {
         try {
             val stream = target.startWrite()
             try {
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream))
+                check(bitmap.compress(if (branding) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, stream))
                 target.finishWrite(stream)
             } catch (error: Exception) {
                 target.failWrite(stream)

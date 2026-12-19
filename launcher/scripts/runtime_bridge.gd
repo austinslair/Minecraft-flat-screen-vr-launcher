@@ -318,3 +318,19 @@ func loader_builds(loader: String, minecraft: String) -> String:
 func install_build(profile: String, minecraft: String, loader: String, build: String) -> bool:
 	var plugin := _refresh_plugin()
 	return _plugin_has_method(plugin, &"installLoaderBuild") and bool(plugin.installLoaderBuild(profile, minecraft, loader, build))
+
+func launcher_logo_path() -> String:
+	var plugin: Object = _refresh_plugin()
+	return str(plugin.launcherLogoPath()) if _plugin_has_method(plugin, &"launcherLogoPath") else ""
+
+func edit_launcher_logo(reset: bool) -> bool:
+	var plugin: Object = _refresh_plugin()
+	return _plugin_has_method(plugin, &"editLauncherLogo") and bool(plugin.editLauncherLogo(reset))
+
+func import_world(instance: String) -> bool:
+	var plugin: Object = _refresh_plugin()
+	return _plugin_has_method(plugin, &"importWorld") and bool(plugin.importWorld(instance))
+
+func retry_saved_account() -> bool:
+	var plugin: Object = _refresh_plugin()
+	return _plugin_has_method(plugin, &"retrySavedAccount") and bool(plugin.retrySavedAccount())

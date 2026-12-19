@@ -77,6 +77,10 @@ func _label(key: String, caption: String, y: int, points: int) -> void:
 	if key == "Brand":
 		label.position.x = 131
 		var logo := TextureRect.new()
+		logo.name = "LauncherLogo"
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		logo.size = Vector2(48, 48)
 		logo.texture = _mark(key, 48)
 		logo.modulate = INK
 		logo.position = Vector2(72, y + 4)

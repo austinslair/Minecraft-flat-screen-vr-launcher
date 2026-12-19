@@ -114,6 +114,7 @@ var microphone_status: Label
 var renderer_status: Label
 var microphone_grant_button: Button
 
+var retry_account: Button
 var ridge_menu: TextureRect
 var landscape: TextureRect
 const Ridge = preload("res://scripts/ridge_menu.gd")
@@ -165,6 +166,7 @@ func _ready() -> void:
 		$AccountWindow.queue_free()
 	if runtime.is_available():
 		runtime.initialize()
+	_refresh_logo()
 	_refresh_auth_ui()
 	_refresh_instances()
 
@@ -545,6 +547,7 @@ func _library_editor() -> void:
 	var reset := _make_button("Reset", _edit_cover.bind(true))
 	reset.disabled = str(_selected_instance().get("cover", "")).is_empty()
 	images.add_child(reset)
+	library_inspector.add_child(_make_button("Import world ZIP", _import_world))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	library_inspector.add_child(row)
@@ -1707,6 +1710,8 @@ func _render_accounts_page() -> void:
 	row.add_child(account_page_copy)
 	account_page_cancel = _make_button("Cancel", _cancel_account_login)
 	row.add_child(account_page_cancel)
+	retry_account = _make_button("Reconnect", _retry_account)
+	row.add_child(retry_account)
 	account.add_child(row)
 	var guide := _page_card(columns, "Sign in from your headset")
 	_detail_row(guide, "01   Get your code", "Select Sign in with Microsoft to get a code.")
@@ -1724,6 +1729,7 @@ func _refresh_account_page_fields(auth: Dictionary) -> void:
 	var error := str(auth.get("error", ""))
 	var is_signed_in := bool(auth.get("signed_in", false))
 
+	retry_account.visible = state == "idle" and not profile.is_empty() and not is_signed_in
 	account_page_title.text = "Signed in as %s" % profile if is_signed_in else "Microsoft account"
 	account_page_code.text = code if state == "waiting_for_user" else ""
 	account_page_code.get_parent().visible = state == "waiting_for_user" and not code.is_empty()
@@ -1759,7 +1765,7 @@ func _refresh_account_page_fields(auth: Dictionary) -> void:
 		account_page_action.text = "Try again"
 		account_page_action.disabled = false
 	else:
-		account_page_status.text = "Sign in with the Microsoft account that owns Minecraft: Java Edition."
+		account_page_status.text = ("Reconnect %s or sign in again if access expired." % profile) if retry_account.visible else "Sign in with the Microsoft account that owns Minecraft: Java Edition."
 		account_page_action.text = "Sign in with Microsoft"
 		account_page_action.disabled = false
 
@@ -1845,6 +1851,11 @@ func _render_settings_page() -> void:
 	microphone_actions.add_child(microphone_grant_button)
 	microphone_actions.add_child(_make_button("Android app permissions", _open_microphone_app_settings))
 	_refresh_microphone_status()
+	var branding := _page_card(left, "Launcher logo", "Choose an image for the main menu.")
+	var controls := HBoxContainer.new()
+	branding.add_child(controls)
+	controls.add_child(_make_button("Choose logo", _edit_logo.bind(false)))
+	controls.add_child(_make_button("Reset", _edit_logo.bind(true)))
 	var shortcuts := _page_card(left, "Shortcuts", "Jump to your account or installed mods.")
 	var shortcut_row := HBoxContainer.new()
 	shortcut_row.add_theme_constant_override("separation", 12)
@@ -1918,6 +1929,7 @@ func _notification(what: int) -> void:
 		cover_cache.clear()
 		_refresh_instances.call_deferred()
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN and current_section == "Settings":
+		_refresh_logo()
 		_refresh_microphone_status()
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN and current_section == "Mods":
 		_refresh_mods_page()
@@ -1941,3 +1953,39 @@ func _clear_instance_selection() -> void:
 	if current_section == "Settings":
 		_render_settings_page()
 		settings_status.text = "Instance selection cleared."
+
+func _retry_account() -> void:
+	if runtime.has_method("retry_saved_account") and runtime.retry_saved_account():
+		_refresh_auth_ui()
+	else:
+		account_page_status.text = "Could not reconnect. Check your connection or sign in again."
+
+func _import_world() -> void:
+	if not runtime.has_method("import_world") or not runtime.import_world(selected_name):
+		instance_notice = "Close the game and finish any active downloads before importing."
+		_refresh_instances()
+
+func _edit_logo(reset: bool) -> void:
+	if not runtime.has_method("edit_launcher_logo") or not runtime.edit_launcher_logo(reset):
+		settings_status.text = "Could not change the logo on this device."
+	elif reset:
+		_refresh_logo()
+
+func _refresh_logo() -> void:
+	if not runtime.has_method("launcher_logo_path") or not is_instance_valid(ridge_menu):
+		return
+	var badge := ridge_menu.get_node_or_null("LauncherLogo") as TextureRect
+	if badge == null:
+		return
+	var path := str(runtime.launcher_logo_path())
+	var picture := Image.new()
+	if path.is_empty() or picture.load(path) != OK:
+		badge.texture = Ridge._mark("Brand", 48)
+		badge.modulate = Ridge.INK
+		$ReturnToMenu.icon = Ridge._mark("Brand", 32)
+		return
+	badge.texture = ImageTexture.create_from_image(picture)
+	badge.modulate = Color.WHITE
+	var scale_factor := 32.0 / maxi(picture.get_width(), picture.get_height())
+	picture.resize(maxi(1, roundi(picture.get_width() * scale_factor)), maxi(1, roundi(picture.get_height() * scale_factor)), Image.INTERPOLATE_LANCZOS)
+	$ReturnToMenu.icon = ImageTexture.create_from_image(picture)

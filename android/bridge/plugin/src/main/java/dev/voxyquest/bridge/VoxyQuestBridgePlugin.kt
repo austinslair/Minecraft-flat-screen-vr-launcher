@@ -450,6 +450,40 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
         ?.getString(KEY_RENDERER, null))
 
     @UsedByGodot
+    fun retrySavedAccount(): Boolean {
+        val host = activity ?: return false
+        if (LoginHelper.isSignedIn() || MinecraftGameActivity.isRunning) return false
+        return LoginHelper.restoreSession(host, BuildConfig.MICROSOFT_CLIENT_ID)
+    }
+
+    @UsedByGodot
+    fun launcherLogoPath(): String = activity?.let { InstanceCover.logo(it).takeIf { file -> file.isFile }?.path } ?: ""
+
+    @UsedByGodot
+    fun editLauncherLogo(reset: Boolean): Boolean {
+        val host = activity ?: return false
+        return runCatching {
+            val file = InstanceCover.logo(host)
+            if (reset) return !file.exists() || file.delete()
+            host.startActivity(Intent(host, ModImportActivity::class.java)
+                .putExtra("instance_name", "").putExtra("logo", true))
+            true
+        }.getOrDefault(false)
+    }
+
+    @UsedByGodot
+    fun importWorld(name: String): Boolean {
+        val host = activity ?: return false
+        if (!PojlibRuntime.isInitialized() || LauncherOperations.isBusy() || MinecraftGameActivity.isRunning) return false
+        return runCatching {
+            requireNotNull(InstanceCover.forName(name))
+            host.startActivity(Intent(host, ModImportActivity::class.java)
+                .putExtra("instance_name", name).putExtra("world", true))
+            true
+        }.getOrDefault(false)
+    }
+
+    @UsedByGodot
     fun editInstanceCover(name: String, reset: Boolean): Boolean {
         val host = activity ?: return false
         if (!PojlibRuntime.isInitialized() || LauncherOperations.isBusy() || MinecraftGameActivity.isRunning) return false

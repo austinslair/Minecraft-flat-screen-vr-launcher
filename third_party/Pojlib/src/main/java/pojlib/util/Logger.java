@@ -73,17 +73,17 @@ public class Logger {
     }
 
     private static boolean fileContains(File file, String marker) {
-        try {
-            return file.isFile() && new String(
-                    Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8
-            ).contains(marker);
+        try (java.io.BufferedReader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = reader.readLine()) != null;)
+                if (line.contains(marker)) return true;
+            return false;
         } catch (IOException ignored) {
             return false;
         }
     }
 
     private static void promoteSavedCrashDiagnostics(File file) {
-        if (!file.isFile() || file.length() <= 0L) return;
+        if (!file.isFile() || file.length() <= 0L || file.length() > (4L << 20)) return;
         try {
             String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
             String promoted = text
@@ -134,7 +134,14 @@ public class Logger {
     }
 
     /** Print the text to the log file, no china censoring there */
+    private long stoppedFrames;
+
     public synchronized void appendToLogUnchecked(String text){
+        if (text != null && text.contains("XR_ERROR_SESSION_NOT_RUNNING")) {
+            long count = ++stoppedFrames;
+            if (count > 3 && count % 1000 != 0) return;
+            if (count > 3) text = "OpenXR session stopped (" + count + " occurrences): " + text;
+        }
         if (mLogStream == null) return;
         mLogStream.println(text);
         // Flush every launch breadcrumb so a native process crash does not erase the clue.
@@ -144,6 +151,7 @@ public class Logger {
 
     /** Reset the log file, effectively erasing any previous logs */
     public synchronized void reset(){
+        stoppedFrames = 0;
         try{
             if (mLogStream != null) mLogStream.close();
             mLogFile.delete();
