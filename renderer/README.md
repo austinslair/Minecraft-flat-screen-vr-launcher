@@ -6,7 +6,7 @@ The launcher still uses its existing backend. Do not run two frame loops on one 
 
 ## Host contract
 
-Link the arm64 archive with GLESv3, the OpenXR loader and the C++ runtime.
+Link the arm64 archive with EGL, GLESv3, the OpenXR loader and the C++ runtime.
 Use a dedicated GLES context on the session thread. Supply an opaque stereo
 session, reference space and a single-sample two-layer color swapchain with
 color attachment usage. Pass the enumerated GL texture names to attach in runtime
@@ -19,6 +19,30 @@ the program, blend, depth, cull and texture state needed by each pass. The rende
 binds the target, sets the viewport and clears color, depth and stencil. Returning
 false cancels the entire pair. No frame-loop allocation, readback or glFinish is
 required by the renderer.
+
+## Direct multiview world pass
+
+Use Stereo::attach with singlePass=true on a GLES context with
+GL_OVR_multiview2. Fail initialization if unavailable. Supply World::draw
+and a World pointer to Stereo::frame. One callback receives both predicted
+poses and asymmetric fields of view. The shader selects a camera by view ID
+and writes to two layers, each with independent depth. No game framebuffer
+is used by this pass.
+
+World::init borrows a block atlas for its lifetime. Upload solid BLOCK
+quads (32 bytes per vertex, four vertices per face) by section ID on the
+render thread outside the frame loop. Supply section origins in meters
+relative to the reference space, one meter per block. Replace changed
+sections and remove unloaded IDs. Vertex buffers stay resident across frames.
+Bounds include vertex overhang. Only sections outside both eyes are skipped.
+The solid shader uses an approximate light curve. Other render layers,
+entities, UI and continuous on-device client updates remain open.
+
+The desktop CI agent copies one section at the return from vanilla section
+compilation and reads the atlas once outside the timed sample. A separate
+GLES context draws that geometry into two layers and checks for visible,
+distinct output. No game data ships with the native library. The Quest
+chunk demo below is separate and does not exercise the live Java bridge.
 
 ## Verification
 

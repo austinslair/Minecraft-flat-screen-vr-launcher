@@ -83,6 +83,7 @@ final class WorldProbe {
         try {
             play();
             capture("spawn");
+            SectionProbe.verify(render(()->SectionProbe.atlas(game)));
             // The client switched targets during world load. Bind the current one.
             int spawn=render(()->TitleFrame.verify(game,names));
             Files.writeString(Path.of("timings.txt"),"Minecraft 1.21.11 demo, Xvfb / Mesa CPU rendering, 854x480. GLFW swap intervals including two 256x256 panel draws. No headset.\n");
@@ -106,8 +107,6 @@ final class WorldProbe {
             int moved=render(()->TitleFrame.verify(game,names));
             if (moved==spawn) throw new AssertionError("World image did not change");
             capture("world");
-            var atlas=render(()->SectionProbe.atlas(game));
-            SectionProbe.verify(atlas);
         } catch(Throwable error) {
             capture("failure");
             throw error;

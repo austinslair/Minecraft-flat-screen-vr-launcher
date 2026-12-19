@@ -168,8 +168,8 @@ wanted = {
     chunk+'SectionCompiler$Results': ['renderedLayers'],
     chunk+'ChunkSectionLayer': ['SOLID'],
     vertex('MeshData'): ['vertexBuffer()'],
-    client: ['getAtlasManager()'],
-    'net.minecraft.client.resources.model.AtlasManager': ['getAtlasOrThrow('],
+    client: ['getTextureManager()'],
+    'net.minecraft.client.renderer.texture.TextureManager': ['getTexture('],
     'net.minecraft.client.renderer.texture.TextureAtlas': ['LOCATION_BLOCKS'],
     'net.minecraft.client.renderer.texture.AbstractTexture': ['getTexture()'],
 }
@@ -181,7 +181,7 @@ for line in mapping.splitlines():
         token = left.split()[-1].split(':')[0]
         for prefix in wanted[current]:
             if token.startswith(prefix):
-                symbols[prefix.split('(')[0]] = right
+                symbols['lookup' if prefix=='getTexture(' else prefix.split('(')[0]] = right
 for keys in wanted.values():
     for key in keys:
         assert key.split('(')[0] in symbols, key

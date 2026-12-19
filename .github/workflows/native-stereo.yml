@@ -26,9 +26,10 @@ jobs:
           mkdir -p build/include
           cp -r /usr/include/openxr build/include/
           "$tools/aarch64-linux-android29-clang++" -std=c++17 -O2 -fPIC -Wall -Werror -Wno-missing-field-initializers -Ibuild/include -c renderer/stereo.cpp -o build/stereo.o
+          "$tools/aarch64-linux-android29-clang++" -std=c++17 -O2 -fPIC -Wall -Werror -Wno-missing-field-initializers -Ibuild/include -include renderer/world.h -x c++ -fsyntax-only /dev/null
           "$tools/aarch64-linux-android29-clang++" -std=c++17 -O2 -fPIC -Wall -Werror -Wno-missing-field-initializers -Ibuild/include -c renderer/menu.cpp -o build/menu.o
           "$tools/llvm-ar" rcs build/libvoxy_stereo.a build/stereo.o build/menu.o
-          cp renderer/{menu,stereo,multiview,world,gpu,eye}.h renderer/README.md build/
+          cp renderer/{menu,stereo,multiview,world,gpu,eye,visibility}.h renderer/README.md build/
       - uses: actions/upload-artifact@v4
         with:
           name: voxy-stereo-android-arm64
@@ -39,6 +40,7 @@ jobs:
             build/world.h
             build/gpu.h
             build/eye.h
+            build/visibility.h
             build/menu.h
             build/README.md
       - name: Assemble and verify Quest test

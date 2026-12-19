@@ -1,5 +1,6 @@
 #pragma once
 #include "eye.h"
+#include "visibility.h"
 #include "gpu.h"
 #include <map>
 
@@ -11,6 +12,7 @@ class World {
         GLuint vao=0, buffer=0;
         GLsizei count=0;
         XrVector3f origin{};
+        Bounds bounds{};
         ~Section(){glDeleteBuffers(1,&buffer); glDeleteVertexArrays(1,&vao);}
     };
     std::map<uint64_t,Section> sections;
@@ -57,6 +59,8 @@ void main(){ color=vec4(texture(blocks,tex).rgb*shade,1.0); }
     bool upload(uint64_t key,XrVector3f offset,const void* data,size_t bytes){
         constexpr int stride=32;
         if(!program || !data || !bytes || bytes%(stride*4) || bytes>32*1024*1024) return false;
+        Bounds bounds{};
+        if(!bounds.measure(data,bytes,stride)) return false;
         auto& s=sections[key];
         if(!s.vao){
             glGenVertexArrays(1,&s.vao);
@@ -75,6 +79,7 @@ void main(){ color=vec4(texture(blocks,tex).rgb*shade,1.0); }
         glBindBuffer(GL_ARRAY_BUFFER,0);
         if(glGetError()!=GL_NO_ERROR){remove(key);return false;}
         s.origin=offset;
+        s.bounds=bounds;
         s.count=GLsizei(bytes/(stride*4)*6);
         return true;
     }
@@ -94,8 +99,10 @@ void main(){ color=vec4(texture(blocks,tex).rgb*shade,1.0); }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D,world.atlas);
         glUniformMatrix4fv(world.cameras,2,GL_FALSE,vp[0].data());
+        Frustum left(vp[0]),right(vp[1]);
         for(auto& entry:world.sections){
             auto& s=entry.second;
+            if(!left.sees(s.bounds,s.origin) && !right.sees(s.bounds,s.origin)) continue;
             glUniform3f(world.origin,s.origin.x,s.origin.y,s.origin.z);
             glBindVertexArray(s.vao);
             glDrawElements(GL_TRIANGLES,s.count,GL_UNSIGNED_INT,nullptr);

@@ -259,6 +259,13 @@ int main() {
         }
         assert(!world.upload(1,{},quad,sizeof(quad)-1));
         assert(world.upload(1,{0,0,-.5f},quad,sizeof(quad)));
+        voxy::Bounds box{{0,0,0},{.01f,.01f,.01f}};
+        voxy::Matrix view={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        voxy::Frustum left(view);
+        view[12]=-.064f;
+        voxy::Frustum right(view);
+        assert(!left.sees(box,{1.02f,0,0}) && right.sees(box,{1.02f,0,0}));
+        assert(!right.sees(box,{0,0,2}) && !left.sees(box,{0,0,-2}));
         scenario=Normal;
         for(int f=0;f<120;f++){
             calls.clear();

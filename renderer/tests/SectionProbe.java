@@ -61,9 +61,10 @@ public final class SectionProbe implements ClassFileTransformer {
     record Atlas(ByteBuffer pixels,int width,int height){}
     // One test-only transfer between isolated desktop GL and GLES contexts.
     static Atlas atlas(Object game) throws Exception {
-        var manager=game.getClass().getMethod(key("getAtlasManager")).invoke(game);
+        var manager=game.getClass().getMethod(key("getTextureManager")).invoke(game);
         var id=Class.forName(key("atlas")).getField(key("LOCATION_BLOCKS")).get(null);
-        var blocks=manager.getClass().getMethod(key("getAtlasOrThrow"),id.getClass()).invoke(manager,id);
+        var blocks=manager.getClass().getMethod(key("lookup"),id.getClass()).invoke(manager,id);
+        if(!Class.forName(key("atlas")).isInstance(blocks)) throw new AssertionError("Block atlas missing");
         var texture=blocks.getClass().getMethod(key("getTexture")).invoke(blocks);
         int handle=(int) texture.getClass().getMethod(key("glId")).invoke(texture);
         int previous=glGetInteger(GL_TEXTURE_BINDING_2D), pack=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
