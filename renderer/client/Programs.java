@@ -21,6 +21,8 @@ final class Programs {
 
     private static String es(String source,String defines){
         Objects.requireNonNull(source,"Shader source missing");
+        source=source.replaceAll("(?<=\\d)f\\b","")
+                     .replaceAll("(textureLod\\([^;\\n]+?,\\s*)MipMapLevel\\s*\\)","$1float(MipMapLevel))");
         // The pinned desktop shaders rely on implicit int-to-float promotion.
         // Change only the mixed expressions, preserving integer texel addressing.
         if(source.contains("ivec2 uv"))

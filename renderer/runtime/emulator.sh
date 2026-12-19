@@ -50,7 +50,7 @@ for i in {1..64}; do
   if [[ "${1:-}" == client ]]; then
     stage=$(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-stage 2>/dev/null || true)
     echo "Android client stage: $stage"
-    if grep -iq 'text="close"' screen.xml || [[ $stage == "GLES presented 60" || $stage == "GLES presented 300" || $stage == *Error* || $stage == *Exception* ]]; then
+    if grep -Eiq 'text="(close"|Stopped during|Runtime stopped)' screen.xml || [[ $stage == "GLES presented 60" || $stage == "GLES presented 300" || $stage == *Error* || $stage == *Exception* ]]; then
       if [[ $stage == "GLES presented "* ]]; then
         for frame_wait in {1..30}; do
           grep -q "^GLES presented 300" <(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-stage) && break
