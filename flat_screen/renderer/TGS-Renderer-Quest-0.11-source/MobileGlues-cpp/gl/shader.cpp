@@ -7,6 +7,7 @@
 
 #include <cctype>
 #include "shader.h"
+#include "vr_transparency.h"
 
 #include <GL/gl.h>
 #include "log.h"
@@ -72,6 +73,14 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar* const* string, c
         for (int i = 0; i < count; i++) {
             glsl_src += string[i];
         }
+    }
+
+    if (glsl_src.find("VrHandsDepthSampler") != std::string::npos) {
+        GLint units = 0;
+        GLES.glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &units);
+        bool adapted = voxyquest::fitTransparency(glsl_src, units);
+        printf("VoxyQuest stereo: fragment sampler limit=%d, transparency=%s\n",
+               units, adapted ? "16 samplers" : "original");
     }
 
     bool is_sampler_buffer_emulated = hardware->emulate_texture_buffer && check_if_sampler_buffer_used(glsl_src);

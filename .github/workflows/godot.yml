@@ -247,8 +247,9 @@ jobs:
           # Vivecraft for 1.21.8 and later moved RenderPass and rewrote the mirror code, so the
           # stencil and mirror patches are tested against both generations.
           curl --fail --location --retry 3 https://github.com/QuestCraftPlusPlus/VivecraftMod/releases/download/6.0.1-1.21.11/vivecraft.jar -o "$RUNNER_TEMP/vivecraft-1.21.11.jar"
-          unzip -Z1 "$RUNNER_TEMP/vivecraft-1.21.11.jar" | grep -i vrtransparency || true
-          unzip -p "$RUNNER_TEMP/vivecraft-1.21.11.jar" '*vrtransparency.fsh' | grep -E 'uniform sampler|texture\(|texelFetch' || true
+          g++ -std=c++17 -Iflat_screen/renderer/TGS-Renderer-Quest-0.11-source/MobileGlues-cpp/gl tools/vr_transparency_test.cpp -o "$RUNNER_TEMP/verify-transparency"
+          unzip -p "$RUNNER_TEMP/vivecraft-1.21.11.jar" '*vrtransparency.fsh' > "$RUNNER_TEMP/vrtransparency.frag"
+          "$RUNNER_TEMP/verify-transparency" < "$RUNNER_TEMP/vrtransparency.frag" > "$RUNNER_TEMP/quest.frag"
           for jar in "$VOXYQUEST_VIVECRAFT_TEST_JAR" "$RUNNER_TEMP/vivecraft-1.21.11.jar"; do
             VOXYQUEST_VIVECRAFT_TEST_JAR="$jar" \
             VOXYQUEST_VIVECRAFT_STENCIL_HELPER=third_party/Pojlib/src/main/assets/voxyquest/compat/VoxyQuestStencil.bin \
