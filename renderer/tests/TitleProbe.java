@@ -63,6 +63,18 @@ public final class TitleProbe {
             }
             if (samples.size() < 2) throw new AssertionError("Frozen title panorama");
             System.out.println("Distinct live title frames " + samples.size());
+            // Capture the displayed client window only in the isolated Xvfb test.
+            var window = new FutureTask<>(() -> {
+                var handle = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
+                int[] x={0},y={0},w={0},h={0};
+                org.lwjgl.glfw.GLFW.glfwGetWindowPos(handle,x,y);
+                org.lwjgl.glfw.GLFW.glfwGetWindowSize(handle,w,h);
+                return new java.awt.Rectangle(x[0],y[0],w[0],h[0]);
+            });
+            game.execute(window);
+            System.setProperty("java.awt.headless","false");
+            var screenshot = new java.awt.Robot().createScreenCapture(window.get(10,TimeUnit.SECONDS));
+            javax.imageio.ImageIO.write(screenshot, "png", Path.of("Minecraft-1.21.11.png").toFile());
             Files.createFile(Path.of("title.ready"));
             var close = new FutureTask<>(() -> stop.invoke(game));
             game.execute(close);
