@@ -12,10 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          sudo apt-get install -y glslang-tools
+          sudo apt-get update -qq && sudo apt-get install -y glslang-tools
           python3 renderer/runtime/prepare.py build/client arm64-v8a client
           python3 renderer/client/check_shaders.py
   client:
+    if: github.event.head_commit.message != 'Run standalone fragment validator'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
