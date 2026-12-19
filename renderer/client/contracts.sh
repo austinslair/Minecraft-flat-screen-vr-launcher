@@ -8,3 +8,4 @@ javap -classpath "$jar" -protected \
     fzf fyy fyh 'fyh$a' com.mojang.blaze3d.buffers.GpuBufferSlice 'com.mojang.blaze3d.buffers.GpuBuffer$MappedView'
 javap -classpath "$jar" -p -c com.mojang.blaze3d.systems.RenderSystem | grep -A26 'void initRenderer('
 javap -classpath "$jar" -p -c ilc | grep -E 'GpuTexture|CommandEncoder|fyh\.' 
+javap -classpath "$jar" -protected com.mojang.blaze3d.pipeline.{RenderPipeline,CompiledRenderPipeline} com.mojang.blaze3d.systems.RenderPass 'com.mojang.blaze3d.systems.RenderPass$Draw' com.mojang.blaze3d.vertex.{VertexFormat,VertexFormatElement} com.mojang.blaze3d.shaders.ShaderType com.mojang.blaze3d.buffers.GpuFence || true
