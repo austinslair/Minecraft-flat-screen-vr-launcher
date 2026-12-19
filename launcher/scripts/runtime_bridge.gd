@@ -304,3 +304,7 @@ func search_modrinth_mods(instance_name: String, query: String, sort := "relevan
 func install_modrinth_mod(instance_name: String, project_id: String) -> bool:
 	var plugin: Object = _refresh_plugin()
 	return _plugin_has_method(plugin, &"installModrinthMod") and bool(plugin.installModrinthMod(instance_name, project_id))
+
+func edit_instance_cover(instance_name: String, reset: bool) -> bool:
+	var plugin: Object = _refresh_plugin()
+	return _plugin_has_method(plugin, &"editInstanceCover") and bool(plugin.editInstanceCover(instance_name, reset))

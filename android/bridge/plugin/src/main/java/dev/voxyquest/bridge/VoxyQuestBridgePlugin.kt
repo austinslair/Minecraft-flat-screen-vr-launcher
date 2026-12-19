@@ -299,6 +299,7 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
                 for (instance in saved.toArray()) {
                     items.put(JSONObject()
                         .put("name", instance.instanceName ?: "Unnamed instance")
+                        .put("cover", runCatching { InstanceCover.file(instance.gameDir)?.takeIf { it.isFile }?.path }.getOrNull() ?: "")
                         .put("version", instance.versionName ?: "")
                         .put("loader", instance.loaderId())
                         .put("installed", VoxyQuestInstaller.isInstalled(instance)))
@@ -413,6 +414,19 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
     private fun selectedRenderer(): Renderer = Renderer.fromId(activity
         ?.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         ?.getString(KEY_RENDERER, null))
+
+    @UsedByGodot
+    fun editInstanceCover(name: String, reset: Boolean): Boolean {
+        val host = activity ?: return false
+        if (!PojlibRuntime.isInitialized() || LauncherOperations.isBusy() || MinecraftGameActivity.isRunning) return false
+        return runCatching {
+            val file = InstanceCover.forName(name) ?: return false
+            if (reset) return !file.exists() || file.delete()
+            host.startActivity(Intent(host, ModImportActivity::class.java)
+                .putExtra("instance_name", name).putExtra("cover", true))
+            true
+        }.getOrDefault(false)
+    }
 
     @UsedByGodot
     fun addInstanceMod(name: String): Boolean {

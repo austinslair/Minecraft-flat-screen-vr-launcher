@@ -261,13 +261,13 @@ func _build_ridge_menu() -> void:
 	$BrandCaption.hide()
 	var back := Button.new()
 	back.name = "ReturnToMenu"
-	back.position = Vector2(30, 18)
-	back.size = Vector2(235, 60)
+	back.position = Vector2(8, 22)
+	back.size = Vector2(216, 60)
 	back.text = "Main menu"
 	back.icon = Ridge._mark("Brand", 32)
 	back.add_theme_constant_override("h_separation", 12)
 	back.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
-	back.add_theme_font_size_override("font_size", 23)
+	back.add_theme_font_size_override("font_size", 21)
 	add_child(back)
 	style_button(back)
 	back.pressed.connect(_return_to_menu)
@@ -305,10 +305,11 @@ func _set_mode(index: int) -> void:
 
 func _build_play_mode() -> void:
 	var mode := OptionButton.new()
+	mode.fit_to_longest_item = false
 	mode.name = "PlayMode"
-	mode.position = Vector2(867, 929)
-	mode.size = Vector2(310, 54)
-	mode.add_item("Virtual reality")
+	mode.position = Vector2(14, 833)
+	mode.size = Vector2(205, 58)
+	mode.add_item("VR")
 	mode.add_item("Flatscreen")
 	mode.tooltip_text = "Choose VR or flatscreen for the selected instance."
 	mode.item_selected.connect(_set_mode)
@@ -317,8 +318,8 @@ func _build_play_mode() -> void:
 func _build_workspace() -> void:
 	workspace = Panel.new()
 	workspace.name = "Workspace"
-	workspace.position = Vector2(24, 193)
-	workspace.size = Vector2(1488, 684)
+	workspace.position = Vector2(250, 85)
+	workspace.size = Vector2(1266, 918)
 	workspace.visible = false
 	workspace.clip_contents = true
 	workspace.add_theme_stylebox_override("panel", style_box(Color("031f20b8"), Color.TRANSPARENT, 0))
@@ -360,10 +361,10 @@ func _build_inline_account_status() -> void:
 	account_code = Label.new()
 	account_code.name = "AccountCode"
 	account_code.visible = false
-	account_code.position = Vector2(780, 33)
-	account_code.size = Vector2(310, 40)
+	account_code.position = Vector2(18, 661)
+	account_code.size = Vector2(200, 40)
 	account_code.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	account_code.add_theme_font_size_override("font_size", 18)
+	account_code.add_theme_font_size_override("font_size", 15)
 	account_code.add_theme_color_override("font_color", Color(0.95, 0.97, 0.94, 1))
 	add_child(account_code)
 
@@ -373,7 +374,10 @@ func _apply_library_shell() -> void:
 	$NavigationLabel.hide()
 	$SidebarFooter.hide()
 	$QuickEmpty.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
-	$Sidebar.color = Color("041f21bf")
+	$QuickEmpty.add_theme_font_size_override("font_size", 15)
+	$QuickEmpty.clip_text = true
+	$QuickEmpty.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	$Sidebar.color = Color("051d1fec")
 	$SidebarRule.color = Color("041f21bf")
 	$HeaderRule.color = Color("dfc79a55")
 	$Brand.text = "VOXYQUEST"
@@ -405,12 +409,12 @@ func _apply_library_shell() -> void:
 func _build_library_home() -> void:
 	library_home = HBoxContainer.new()
 	library_home.name = "LibraryHome"
-	library_home.position = Vector2(0, 169)
-	library_home.size = Vector2(1536, 721)
+	library_home.position = Vector2(250, 85)
+	library_home.size = Vector2(1266, 918)
 	library_home.add_theme_constant_override("separation", 0)
 	add_child(library_home)
 	var area := PanelContainer.new()
-	area.custom_minimum_size.x = 1170
+	area.custom_minimum_size.x = 800
 	area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	area.add_theme_stylebox_override("panel", style_box(Color("052323bd"), Color.TRANSPARENT, 0))
 	library_home.add_child(area)
@@ -429,7 +433,7 @@ func _build_library_home() -> void:
 	library_grid.add_theme_constant_override("separation", 26)
 	scroll.add_child(library_grid)
 	var sidebar := PanelContainer.new()
-	sidebar.custom_minimum_size.x = 348
+	sidebar.custom_minimum_size.x = 426
 	sidebar.add_theme_stylebox_override("panel", style_box(Color("0a2829ee"), Color("607167"), 0))
 	library_home.add_child(sidebar)
 	var side_margin := MarginContainer.new()
@@ -439,30 +443,88 @@ func _build_library_home() -> void:
 	side_margin.add_theme_constant_override("margin_bottom", 20)
 	sidebar.add_child(side_margin)
 	library_inspector = VBoxContainer.new()
-	library_inspector.add_theme_constant_override("separation", 12)
-	side_margin.add_child(library_inspector)
+	library_inspector.add_theme_constant_override("separation", 9)
+	var inspector_scroll := ScrollContainer.new()
+	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inspector_scroll.follow_focus = true
+	side_margin.add_child(inspector_scroll)
+	library_inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspector_scroll.add_child(library_inspector)
 	library_home.visible = false
 
-func _library_icon(title: String, version: String, large := false) -> PanelContainer:
-	var accent := Color("30554e") if title == selected_name else Color("123638")
+var cover_cache := {}
+var pending_cover := false
+
+func _cover_texture(title: String) -> Texture2D:
+	for instance in installed_instances:
+		if str(instance.get("name", "")) != title:
+			continue
+		var path := str(instance.get("cover", ""))
+		if path.is_empty():
+			break
+		if cover_cache.has(path):
+			return cover_cache[path]
+		var picture := Image.load_from_file(path)
+		if picture != null and not picture.is_empty():
+			var texture := ImageTexture.create_from_image(picture)
+			if cover_cache.size() >= 24:
+				cover_cache.erase(cover_cache.keys()[0])
+			cover_cache[path] = texture
+			return texture
+	return preload("res://assets/textures/ridge.jpg")
+
+func _library_icon(title: String, _version: String, large := false) -> PanelContainer:
 	var tile := PanelContainer.new()
-	tile.custom_minimum_size = Vector2(112, 112) if large else Vector2(88, 88)
-	var surface := style_box(accent, accent.darkened(0.12), 13)
-	surface.content_margin_left = 5
-	surface.content_margin_right = 5
-	surface.content_margin_top = 5
-	surface.content_margin_bottom = 5
-	tile.add_theme_stylebox_override("panel", surface)
-	var mark := Label.new()
-	mark.text = title.left(1).to_upper() if not version.is_empty() else "+"
-	mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	mark.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
-	mark.add_theme_font_size_override("font_size", 46 if large else 38)
-	mark.add_theme_color_override("font_color", Color("ffeaca"))
-	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tile.add_child(mark)
+	tile.custom_minimum_size = Vector2(362, 204) if large else Vector2(340, 190)
+	var edge := Color("f5d299") if title == selected_name else Color.TRANSPARENT
+	var frame := style_box(Color.TRANSPARENT, edge, 0)
+	frame.set_border_width_all(3)
+	tile.add_theme_stylebox_override("panel", frame)
+	var cover := TextureRect.new()
+	cover.texture = _cover_texture(title)
+	cover.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	cover.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(cover)
 	return tile
+
+func _edit_cover(reset: bool) -> void:
+	if install_busy or selected_name.is_empty():
+		return
+	if not runtime.has_method("edit_instance_cover") or not runtime.edit_instance_cover(selected_name, reset):
+		_show_message("Instance image", "Image selection requires the Quest build and an idle instance.")
+		return
+	pending_cover = not reset
+	if reset:
+		cover_cache.clear()
+		_refresh_instances()
+
+func _library_editor() -> void:
+	var images := HBoxContainer.new()
+	images.add_theme_constant_override("separation", 10)
+	library_inspector.add_child(images)
+	var choose := _make_button("Change image", _edit_cover.bind(false))
+	choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	images.add_child(choose)
+	var reset := _make_button("Reset", _edit_cover.bind(true))
+	reset.disabled = str(_selected_instance().get("cover", "")).is_empty()
+	images.add_child(reset)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	library_inspector.add_child(row)
+	var field := LineEdit.new()
+	field.name = "CoverName"
+	field.text = selected_name
+	field.max_length = 48
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.placeholder_text = "Instance name"
+	row.add_child(field)
+	var rename := _make_button("Rename", func(): _rename_instance_to(field.text))
+	rename.custom_minimum_size.x = 116
+	row.add_child(rename)
+	field.text_submitted.connect(_rename_instance_to)
+	if not instance_notice.is_empty():
+		library_inspector.add_child(_make_label(instance_notice, 15, true))
 
 func _library_section(heading: String, profiles: Array) -> void:
 	if profiles.is_empty():
@@ -470,8 +532,8 @@ func _library_section(heading: String, profiles: Array) -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 16)
 	library_grid.add_child(line)
-	var caption := _make_label(heading, 24)
-	caption.custom_minimum_size.x = 210
+	var caption := _make_label(heading, 32)
+	caption.custom_minimum_size.x = 320
 	caption.autowrap_mode = TextServer.AUTOWRAP_OFF
 	caption.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	line.add_child(caption)
@@ -479,19 +541,19 @@ func _library_section(heading: String, profiles: Array) -> void:
 	separator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(separator)
 	var cards := GridContainer.new()
-	cards.columns = 5
-	cards.add_theme_constant_override("h_separation", 14)
+	cards.columns = 2
+	cards.add_theme_constant_override("h_separation", 24)
 	cards.add_theme_constant_override("v_separation", 22)
 	library_grid.add_child(cards)
 	for instance in profiles:
 		var name := str(instance.get("name", "Unnamed instance"))
 		var version := str(instance.get("version", ""))
 		var card := VBoxContainer.new()
-		card.custom_minimum_size.x = 195
+		card.custom_minimum_size.x = 340
 		card.add_theme_constant_override("separation", 7)
 		cards.add_child(card)
 		var icon_row := CenterContainer.new()
-		icon_row.custom_minimum_size.y = 102
+		icon_row.custom_minimum_size.y = 188
 		var icon := _library_icon(name, version)
 		icon.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		icon.gui_input.connect(func(event: InputEvent):
@@ -508,11 +570,12 @@ func _library_section(heading: String, profiles: Array) -> void:
 		if name == selected_name:
 			_style_primary_button(select)
 		card.add_child(select)
-		var version_label := _make_label("Minecraft " + version, 13, true)
+		var version_label := _make_label(_loader_label(instance) + "  ·  " + version, 17, true)
 		version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.add_child(version_label)
 
 func _select_library_instance(name: String) -> void:
+	instance_notice = ""
 	selected_name = name
 	_refresh_instances()
 
@@ -535,31 +598,36 @@ func _refresh_library_home() -> void:
 	_library_section("Your instances", ready)
 	_library_section("Needs repair", repair)
 	if installed_instances.is_empty():
-		library_grid.add_child(_make_label("No instances yet", 26))
+		library_grid.add_child(_make_label("Create your first instance", 32))
 		library_grid.add_child(_make_label("Add a Minecraft version to start building your library.", 17, true))
 		var add_instance := _make_button("+  Add instance", _open_section.bind("Instances"), true)
 		add_instance.custom_minimum_size.x = 220
 		add_instance.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		library_grid.add_child(add_instance)
 	var selected := _selected_instance()
+	if selected.is_empty():
+		library_inspector.add_child(_make_label("Instance details", 26))
+		library_inspector.add_child(_make_label("Select a cover to rename an instance, change its image or play.", 18, true))
+		library_launch_button = null
+		return
 	var preview := CenterContainer.new()
 	preview.custom_minimum_size.y = 125
 	library_inspector.add_child(preview)
 	preview.add_child(_library_icon(selected_name, str(selected.get("version", "")), true))
-	var title := _make_label(selected_name if not selected.is_empty() else "Select an instance", 21)
+	var title := _make_label(selected_name, 23)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
 	library_inspector.add_child(title)
-	var detail := _make_label("Minecraft %s · %s" % [str(selected.get("version", "")), _loader_label(selected)] if not selected.is_empty() else "Choose a tile in your library", 14, true)
+	var detail := _make_label("Minecraft %s · %s" % [str(selected.get("version", "")), _loader_label(selected)], 16, true)
 	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	library_inspector.add_child(detail)
+	_library_editor()
 	library_inspector.add_child(HSeparator.new())
 	var launch := _make_button("▷   Launch selected", _on_play_pressed, true)
 	launch.disabled = $Play.disabled
 	library_launch_button = launch
 	library_inspector.add_child(launch)
-	var mode := _make_label("Use the VR / Flatscreen selector below", 13, true)
-	library_inspector.add_child(mode)
+
 	library_inspector.add_child(HSeparator.new())
 	var manage := _make_button("▤   Edit instance", _open_section.bind("Instances"))
 	manage.disabled = selected.is_empty()
@@ -651,7 +719,7 @@ func _select_nav(button: Button) -> void:
 			Color.TRANSPARENT
 		))
 		var active_box := item.get_theme_stylebox("normal") as StyleBoxFlat
-		active_box.border_width_bottom = 3 if selected else 0
+		active_box.border_width_left = 3 if selected else 0
 		active_box.border_color = Color("ebce99") if selected else Color.TRANSPARENT
 		var caption := get_node(str(item.name) + "Text") as Label
 		caption.add_theme_color_override("font_color", Color("ffe1ae") if selected else Color("c9d6c8"))
@@ -922,7 +990,7 @@ func _render_instances_page() -> void:
 	columns.add_theme_constant_override("separation", 24)
 	workspace_body.add_child(columns)
 	var library := _page_card(columns, "Your instances", "Select a tile to manage or launch that Minecraft version.")
-	library.custom_minimum_size.x = 875
+	library.custom_minimum_size.x = 634
 	library.add_theme_constant_override("separation", 12)
 	var tools := VBoxContainer.new()
 	tools.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -940,9 +1008,9 @@ func _render_instances_page() -> void:
 	instance_list.focus_mode = Control.FOCUS_ALL
 	instance_list.add_theme_font_size_override("font_size", 15)
 	instance_list.icon_mode = ItemList.ICON_MODE_TOP
-	instance_list.fixed_icon_size = Vector2i(80, 80)
-	instance_list.fixed_column_width = 190
-	instance_list.max_columns = 4
+	instance_list.fixed_icon_size = Vector2i(156, 88)
+	instance_list.fixed_column_width = 176
+	instance_list.max_columns = 3
 	instance_list.same_column_width = true
 	instance_list.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	instance_list.add_theme_stylebox_override("panel", style_box(Color("123538"), Color("486564")))
@@ -1045,10 +1113,7 @@ func _populate_instance_list() -> void:
 		var name := str(instance.get("name", "Unnamed instance"))
 		var version := str(instance.get("version", "Unknown"))
 		var readiness := "Ready" if bool(instance.get("installed", false)) else "Needs repair"
-		var icon := Image.create(80, 80, false, Image.FORMAT_RGBA8)
-		var colors: Array[Color] = [Color("b4e7e8"), Color("f1d6ab"), Color("dad5f1"), Color("cde4ba")]
-		icon.fill(colors[int(abs(name.hash())) % colors.size()])
-		instance_list.add_item("%s\n%s · %s" % [name, version, readiness], ImageTexture.create_from_image(icon))
+		instance_list.add_item("%s\n%s · %s" % [name, version, readiness], _cover_texture(name))
 		instance_list.set_item_tooltip(index, "%s\nMinecraft %s — %s" % [name, version, readiness])
 		if name == selected_name:
 			selected_index = index
@@ -1084,17 +1149,33 @@ func _refresh_instances_page() -> void:
 func _rename_selected_instance() -> void:
 	if selected_name.is_empty() or not is_instance_valid(instance_rename):
 		return
-	var new_name := instance_rename.text.strip_edges()
+	_rename_instance_to(instance_rename.text)
+
+func _rename_instance_to(value: String) -> void:
+	if selected_name.is_empty() or install_busy:
+		return
+	var new_name := value.strip_edges()
 	if new_name.is_empty():
 		instance_notice = "Enter a new instance name."
-		instance_status.text = instance_notice
+		if current_section == "Home":
+			_show_message("Rename instance", instance_notice)
+		else:
+			instance_status.text = instance_notice
 		return
 	if new_name == selected_name:
 		instance_notice = "That is already the instance name."
-		instance_status.text = instance_notice
+		if current_section == "Home":
+			_show_message("Rename instance", instance_notice)
+		else:
+			instance_status.text = instance_notice
 		return
 	var old_name := selected_name
 	if runtime.rename_instance(old_name, new_name):
+		mode_preferences.set_value("modes", new_name.uri_encode(), play_mode)
+		if mode_preferences.has_section_key("modes", old_name.uri_encode()):
+			mode_preferences.erase_section_key("modes", old_name.uri_encode())
+		mode_preferences.save(MODES_FILE)
+		cover_cache.clear()
 		selected_name = new_name
 		instance_notice = "Renamed %s to %s." % [old_name, new_name]
 	else:
@@ -1116,6 +1197,10 @@ func _confirm_remove_instance() -> void:
 	var removing := pending_remove_name
 	pending_remove_name = ""
 	if runtime.remove_instance(removing):
+		cover_cache.clear()
+		if mode_preferences.has_section_key("modes", removing.uri_encode()):
+			mode_preferences.erase_section_key("modes", removing.uri_encode())
+			mode_preferences.save(MODES_FILE)
 		if selected_name == removing:
 			selected_name = ""
 		instance_notice = "Removed %s." % removing
@@ -1625,12 +1710,12 @@ func _render_settings_page() -> void:
 	columns.add_theme_constant_override("separation", 16)
 	workspace_body.add_child(columns)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 690
+	left.custom_minimum_size.x = 570
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", 16)
 	columns.add_child(left)
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 690
+	right.custom_minimum_size.x = 570
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 16)
 	columns.add_child(right)
@@ -1676,7 +1761,6 @@ func _render_settings_page() -> void:
 	logs.add_child(settings_log_export_button)
 	var info: Dictionary = runtime.get_info()
 	var diagnostics := _page_card(right, "Launcher status")
-	_detail_row(diagnostics, "Host engine", str(info.get("engine", "Godot")))
 	_detail_row(diagnostics, "Android bridge", str(info.get("bridge_version", "Unavailable")))
 	_detail_row(diagnostics, "Pojlib runtime", str(info.get("pojlib", "Not loaded")))
 	var diagnostic_actions := HBoxContainer.new()
@@ -1723,6 +1807,10 @@ func _open_microphone_app_settings() -> void:
 		microphone_status.text = "Could not open Android app permissions."
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and pending_cover:
+		pending_cover = false
+		cover_cache.clear()
+		_refresh_instances.call_deferred()
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN and current_section == "Settings":
 		_refresh_microphone_status()
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN and current_section == "Mods":

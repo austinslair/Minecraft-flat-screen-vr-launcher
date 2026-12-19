@@ -21,7 +21,11 @@ func capture() -> void:
 		await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(output.path_join(section.to_lower() + ".png"))
-	fake.snapshot.instances = [{"name": "My saved world", "version": "1.20.1", "installed": true}]
+	fake.snapshot.instances = [
+		{"name": "My saved world", "version": "1.20.1", "installed": true},
+		{"name": "Creative", "version": "1.21.8", "loader": "neoforge", "installed": true},
+		{"name": "Sky islands", "version": "1.21.11", "installed": true}
+	]
 	ui._open_section("Instances")
 	ui._on_instance_selected(0)
 	await process_frame

@@ -4,6 +4,9 @@ config_version=5
 
 [application]
 config/name="VoxyQuest"
+config/icon="res://assets/voxyquest.png"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.02, 0.12, 0.13, 1)
 run/main_scene="res://scenes/main.tscn"
 
 [display]
