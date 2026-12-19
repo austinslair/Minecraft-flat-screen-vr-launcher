@@ -125,7 +125,7 @@ class CatalogPlugin extends RefCounted:
 func _initialize() -> void:
 	call_deferred("run_checks")
 
-func run_checks() -> void:
+func _check_mod_inventory() -> void:
 	var catalog := preload("res://scripts/mod_inventory.gd").new()
 	catalog.read({"mods": ["a.jar", "b.jar.disabled", "c.jar"], "profiles": [
 		{"title": "Tool", "version": "1.8"}, {"title": "Tool"}]})
@@ -134,6 +134,9 @@ func run_checks() -> void:
 	assert(catalog.matching("1.8", 1, false).size() == 1)
 	assert(catalog.matching("b.jar", 2, false).size() == 1)
 	assert(catalog.manifest().contains("disabled | b.jar.disabled"))
+
+func run_checks() -> void:
+	_check_mod_inventory()
 	create_timer(10).timeout.connect(func(): quit(1))
 	var bridge := VoxyQuestRuntimeBridge.new()
 	bridge._plugin = null
