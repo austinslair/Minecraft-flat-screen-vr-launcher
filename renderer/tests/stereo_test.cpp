@@ -1,3 +1,5 @@
+#include <atomic>
+#include <thread>
 #include "../stream.h"
 #include "../world.h"
 #include "compat.h"
@@ -299,6 +301,23 @@ int main() {
         assert(stream.offer({0,0,0},2,quad,sizeof quad));
         assert(stream.drain(world,{0,0,0})==0 && stream.count()==1);
         assert(stream.drain(world,{6,0,0})==0 && stream.count()==0);
+        voxy::Stream concurrent;
+        std::atomic<int> finished{0};
+        auto producer=[&](int x){
+            for(int revision=1;revision<=500;revision++)
+                for(int z=-3;z<=3;z++)
+                    assert(concurrent.offer({x,0,z},revision,quad,sizeof quad));
+            ++finished;
+        };
+        std::thread a(producer,-1),b(producer,1);
+        while(finished<2) assert(concurrent.drain(world,{0,0,0},2)>=0);
+        a.join();
+        b.join();
+        assert(concurrent.drain(world,{0,0,0},16)>=0);
+        assert(concurrent.count()==14);
+        assert(concurrent.drain(world,{6,0,0})==0 && concurrent.count()==7);
+        assert(concurrent.drain(world,{7,0,0})==0 && concurrent.count()==0);
+        puts("Stream passed concurrent replacements, revision checks and boundary eviction");
         glDeleteFramebuffers(1,&read);
         glDeleteTextures(1,&atlas);
         puts("Multiview passed 120 single-pass pairs with stereo disparity");

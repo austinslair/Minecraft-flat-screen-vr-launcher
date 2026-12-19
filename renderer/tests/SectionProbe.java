@@ -30,12 +30,17 @@ public final class SectionProbe implements ClassFileTransformer {
                 var method=super.visitMethod(flags,name,desc,sig,errors);
                 if(!name.equals(key("compile")) || !desc.endsWith(")L"+key("result")+";")) return method;
                 return new MethodVisitor(Opcodes.ASM9,method){
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        super.visitVarInsn(Opcodes.ALOAD,(flags&Opcodes.ACC_STATIC)==0?1:0);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/tests/SectionProbe",
+                                              "begin","(Ljava/lang/Object;)V",false);
+                    }
                     @Override public void visitInsn(int op){
                         if(op==Opcodes.ARETURN){
                             super.visitInsn(Opcodes.DUP);
-                            super.visitVarInsn(Opcodes.ALOAD,1);
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/tests/SectionProbe",
-                                                  "capture","(Ljava/lang/Object;Ljava/lang/Object;)V",false);
+                                                  "capture","(Ljava/lang/Object;)V",false);
                         }
                         super.visitInsn(op);
                     }
@@ -45,7 +50,11 @@ public final class SectionProbe implements ClassFileTransformer {
         return writer.toByteArray();
     }
 
-    public static void capture(Object result,Object position){
+    // The optimized client drops argument locals before ARETURN.
+    private record Work(int x,int y,int z,long revision){}
+    private static final ThreadLocal<Work> compiling=new ThreadLocal<>();
+    public static void begin(Object position){
+        compiling.remove();
         if(!active || failure!=null) return;
         long revision=sequence.incrementAndGet();
         try {
@@ -53,11 +62,19 @@ public final class SectionProbe implements ClassFileTransformer {
             int x=(int)type.getMethod(key("x")).invoke(position);
             int y=(int)type.getMethod(key("y")).invoke(position);
             int z=(int)type.getMethod(key("z")).invoke(position);
+            compiling.set(new Work(x,y,z,revision));
+        } catch(Throwable error){failure=error;}
+    }
+    public static void capture(Object result){
+        var work=compiling.get();
+        compiling.remove();
+        if(work==null || !active || failure!=null) return;
+        try {
             var layers=(Map<?,?>)result.getClass().getField(key("renderedLayers")).get(result);
             var solid=Class.forName(key("layer")).getField(key("SOLID")).get(null);
             var mesh=layers.get(solid);
             var data=mesh==null?null:((ByteBuffer)mesh.getClass().getMethod(key("vertexBuffer")).invoke(mesh)).slice();
-            offer(x,y,z,revision,data);
+            offer(work.x,work.y,work.z,work.revision,data);
         } catch(Throwable error){failure=error;}
     }
 

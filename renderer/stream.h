@@ -2,6 +2,7 @@
 #include "world.h"
 #include <mutex>
 #include <tuple>
+#include <deque>
 
 namespace voxy {
 // One stream per world. Producers own the source only until offer returns.
@@ -33,6 +34,8 @@ private:
     Position center{};
     bool located=false;
     static constexpr int radius=5;
+    // One FIFO per distance. Rebuild only on crossing a section boundary.
+    std::array<std::deque<Position>,radius+1> ready;
 public:
     explicit Stream(size_t budget=64u<<20):limit(budget){}
     // An empty update unloads a section. False means retry or request a rebuild.
@@ -42,6 +45,10 @@ public:
            pos.z>2097151 || pos.y < -524288 || pos.y>524287) return false;
         Update next{revision,{}};
         if(bytes){
+            {
+                std::lock_guard<std::mutex> guard(lock);
+                if(located && pos.distance(center)>radius) return false;
+            }
             auto data=static_cast<const unsigned char*>(src);
             next.data.assign(data,data+bytes);
         }
@@ -51,6 +58,7 @@ public:
         if(it!=pending.end() && it->second.revision>=revision) return true;
         size_t old=it==pending.end()?0:it->second.data.size();
         if(queued-old+bytes>limit || (it==pending.end() && pending.size()>=4096)) return false;
+        if(located && it==pending.end()) ready[pos.distance(center)].push_back(pos);
         queued=queued-old+bytes;
         std::swap(pending[pos],next);
         return true;
@@ -59,24 +67,33 @@ public:
     // Keep all GL operations outside the queue lock. A single oversized section
     // may exceed the byte target to avoid blocking the queue indefinitely.
     int drain(World& world,Position camera,size_t maxUpdates=8,size_t maxBytes=1u<<20){
+        bool moved=false;
         {
             std::lock_guard<std::mutex> guard(lock);
-            if(!located || camera.distance(center)){
+            moved=!located || camera.distance(center)!=0;
+            if(moved){
                 center=camera;
                 located=true;
+                for(auto& bucket:ready) bucket.clear();
                 for(auto i=pending.begin();i!=pending.end();){
-                    if(i->first.distance(center)>radius){
+                    int distance=i->first.distance(center);
+                    if(distance>radius){
                         queued-=i->second.data.size();
                         i=pending.erase(i);
-                    }else ++i;
+                    }else{
+                        ready[distance].push_back(i->first);
+                        ++i;
+                    }
                 }
             }
         }
-        for(auto it=resident.begin();it!=resident.end();){
-            if(it->first.distance(camera)>radius){
-                if(it->second.loaded){world.remove(it->first.id()); --loaded;}
-                it=resident.erase(it);
-            }else ++it;
+        if(moved){
+            for(auto it=resident.begin();it!=resident.end();){
+                if(it->first.distance(camera)>radius){
+                    if(it->second.loaded){world.remove(it->first.id()); --loaded;}
+                    it=resident.erase(it);
+                }else ++it;
+            }
         }
         int applied=0;
         size_t used=0;
@@ -86,11 +103,11 @@ public:
             {
                 std::lock_guard<std::mutex> guard(lock);
                 if(pending.empty()) break;
-                auto best=pending.begin();
-                for(auto it=pending.begin();it!=pending.end();++it)
-                    if(it->first.distance(camera)<best->first.distance(camera)) best=it;
+                auto bucket=std::find_if(ready.begin(),ready.end(),[](const auto& q){return !q.empty();});
+                p=bucket->front();
+                auto best=pending.find(p);
                 if(used && used+best->second.data.size()>maxBytes) break;
-                p=best->first;
+                bucket->pop_front();
                 next=std::move(best->second);
                 queued-=next.data.size();
                 pending.erase(best);
