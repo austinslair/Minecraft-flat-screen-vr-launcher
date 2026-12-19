@@ -2,6 +2,40 @@
 // Created by Judge on 12/23/2021.
 //
 #include <thread>
+#include <atomic>
+
+// Only the Vivecraft client thread may mutate VRState. The panel posts a single request.
+enum SwitchState { UNAVAILABLE, READY, REQUESTED, CONNECTING };
+static std::atomic<int> switchState{UNAVAILABLE};
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_pojlib_util_VLoader_requestVr(JNIEnv*, jclass) {
+    int ready = READY;
+    return switchState.compare_exchange_strong(ready, REQUESTED);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_pojlib_util_VLoader_switchState(JNIEnv*, jclass) {
+    return switchState.load();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_pojlib_util_VLoader_cancelRequest(JNIEnv*, jclass) {
+    int pending = REQUESTED;
+    switchState.compare_exchange_strong(pending, UNAVAILABLE);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_vivecraft_util_VLoader_voxyquestEnableVr(JNIEnv*, jclass, jboolean enabled, jboolean allowed) {
+    int state = switchState.load(std::memory_order_relaxed);
+    if (enabled || !allowed) {
+        if (state != UNAVAILABLE && state != CONNECTING) switchState.store(UNAVAILABLE);
+        return enabled;
+    }
+    if (state == REQUESTED && switchState.compare_exchange_strong(state, CONNECTING)) return JNI_TRUE;
+    if (state == UNAVAILABLE || state == CONNECTING) switchState.store(READY);
+    return JNI_FALSE;
+}
 #include <string>
 #include <errno.h>
 #include <android/hardware_buffer.h>

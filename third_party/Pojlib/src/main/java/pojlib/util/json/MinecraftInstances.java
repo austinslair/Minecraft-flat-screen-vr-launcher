@@ -53,6 +53,7 @@ public class MinecraftInstances {
         if (obj == null) throw new IOException("Invalid Vivecraft config");
         obj.addProperty("stereoProviderPluginID", "OPENXR");
         obj.addProperty("vrEnabled", Boolean.toString(vr));
+        obj.addProperty("vrToggleButtonEnabled", Boolean.toString(!vr));
         File temp = File.createTempFile("vivecraft-", ".json", config.getParentFile());
         try {
             Files.write(temp.toPath(), GsonUtils.GLOBAL_GSON.toJson(obj)

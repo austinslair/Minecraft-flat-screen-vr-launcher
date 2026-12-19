@@ -137,7 +137,20 @@ func _check_mod_inventory() -> void:
 	assert(catalog.matching("b.jar", 2, false).size() == 1)
 	assert(catalog.manifest().contains("disabled | b.jar.disabled"))
 
+func _check_library_index() -> void:
+	var library := preload("res://scripts/library_index.gd").new()
+	library.prefs = ConfigFile.new()
+	library.update([{"name":"Ridge 10", "loader":"neoforge", "version":"1.21.8"}, {"name":"Ridge 2"}])
+	library.prefs.set_value("favorites", "Ridge 2".uri_encode(), true)
+	library.prefs.set_value("recent", "Ridge 10".uri_encode(), 42)
+	assert(library.visible_entries("Forge  ", false, 0).size() == 1)
+	assert(library.visible_entries("1.21.8", true, 0).is_empty())
+	assert(library.visible_entries("", false, 1)[0].name == "Ridge 2")
+	assert(library.visible_entries("", false, 2)[0].name == "Ridge 10")
+	assert(library.visible_entries("", true, 0).size() == 1)
+
 func run_checks() -> void:
+	_check_library_index()
 	_check_mod_inventory()
 	create_timer(10).timeout.connect(func(): quit(1))
 	var bridge := VoxyQuestRuntimeBridge.new()

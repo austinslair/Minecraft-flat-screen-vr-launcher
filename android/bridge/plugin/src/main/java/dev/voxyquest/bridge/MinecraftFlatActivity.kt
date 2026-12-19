@@ -17,6 +17,74 @@ import pojlib.input.LwjglGlfwKeycode
 /** Physical keyboard and mouse input is delivered to the focused game surface. */
 class MinecraftFlatActivity : MinecraftGameActivity() {
     private var grabbing = false
+    private var enteredWorld = false
+    private var vrButton: android.widget.Button? = null
+    private var shortcutTouch = false
+
+    override fun enableVrShortcut() {
+        if (isFinishing || isDestroyed || vrButton != null) return
+        val density = resources.displayMetrics.density
+        val button = android.widget.Button(this).apply {
+            text = "VR On"
+            isAllCaps = false
+            isFocusable = false
+            visibility = View.GONE
+            setTextColor(0xffffeaca.toInt())
+            setBackgroundColor(0xf0143836.toInt())
+            setOnClickListener {
+                if (!pojlib.util.VLoader.requestVr()) {
+                    android.widget.Toast.makeText(context, "VR switching is unavailable here. Try the title screen.", android.widget.Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                text = "Starting VR…"
+                isEnabled = false
+                postDelayed({
+                    if (!switchingToVr && !isDestroyed) {
+                        pojlib.util.VLoader.cancelRequest()
+                        isEnabled = true
+                        text = "VR On"
+                    }
+                }, 5000)
+            }
+        }
+        val layout = android.widget.FrameLayout.LayoutParams(
+            (146 * density).toInt(), (52 * density).toInt(),
+            android.view.Gravity.TOP or android.view.Gravity.END)
+        layout.topMargin = (12 * density).toInt()
+        layout.marginEnd = layout.topMargin
+        vrButton = button
+        addContentView(button, layout)
+    }
+
+    override fun onVrHandoff() {
+        inputHandler.removeCallbacks(controllerTick)
+        inputHandler.removeCallbacks(controllerAxisWrite)
+        controllerAxisWriteScheduled = false
+        vrButton?.visibility = View.GONE
+        if (gameView.hasPointerCapture()) gameView.releasePointerCapture()
+        releaseInputs()
+        controllerButtons = 0
+        controllerId = -1
+        controllerAxes.fill(0f)
+        writeController()
+    }
+
+    private fun shortcutEvent(event: MotionEvent): Boolean {
+        val button = vrButton ?: return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            shortcutTouch = false
+            if (!button.isShown) return false
+            val position = IntArray(2)
+            button.getLocationOnScreen(position)
+            shortcutTouch = event.rawX >= position[0] && event.rawX < position[0] + button.width &&
+                event.rawY >= position[1] && event.rawY < position[1] + button.height
+        }
+        if (!shortcutTouch) return false
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
+            shortcutTouch = false
+        super.dispatchTouchEvent(event)
+        return true
+    }
     private val keys = mutableSetOf<Int>()
     private var buttons = 0
     private val virtualKeys = mutableSetOf<Int>()
@@ -27,7 +95,7 @@ class MinecraftFlatActivity : MinecraftGameActivity() {
     private val inputHandler = Handler(Looper.getMainLooper())
     private val controllerTick = object : Runnable {
         override fun run() {
-            if (!isFinishing && !isDestroyed) {
+            if (!isFinishing && !isDestroyed && !switchingToVr) {
                 if (controllerId >= 0 && InputDevice.getDevice(controllerId) == null) {
                     controllerId = -1
                     controllerAxes.fill(0f)
@@ -70,13 +138,16 @@ class MinecraftFlatActivity : MinecraftGameActivity() {
     private val gameView: View get() = gameSurface
     private val grabListener = pojlib.input.GrabListener { active ->
         runOnUiThread {
+            if (switchingToVr) return@runOnUiThread
             grabbing = active
+            if (active) enteredWorld = true
+            vrButton?.visibility = if (enteredWorld && !active) View.VISIBLE else View.GONE
             syncPointerCapture()
         }
     }
 
     private fun syncPointerCapture() {
-        if (grabbing && hasWindowFocus()) gameView.requestPointerCapture()
+        if (grabbing && hasWindowFocus() && !switchingToVr) gameView.requestPointerCapture()
         else if (gameView.hasPointerCapture()) gameView.releasePointerCapture()
     }
 
@@ -118,7 +189,7 @@ class MinecraftFlatActivity : MinecraftGameActivity() {
             controllerAxes.fill(0f)
             writeController()
         }
-        else if (!isFinishing) {
+        else if (!isFinishing && !switchingToVr) {
             gameView.requestFocus()
             syncPointerCapture()
             updateControllerControls()
@@ -296,6 +367,7 @@ class MinecraftFlatActivity : MinecraftGameActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (shortcutEvent(event)) return true
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             reportMouse(event)
             if (!grabbing) moveAbsolute(event) else if (!gameView.hasPointerCapture()) moveUncaptured(event)
@@ -332,17 +404,23 @@ class MinecraftFlatActivity : MinecraftGameActivity() {
             sources and InputDevice.SOURCE_DPAD == InputDevice.SOURCE_DPAD
     }
 
+    private var lastConnected: Boolean? = null
+    private var lastButtons = 0
+    private val lastAxes = FloatArray(6)
+
     private fun writeController() {
         // A complete snapshot is written to a temporary file, then renamed for the JVM reader.
         if (controllerAxisWriteScheduled) {
             inputHandler.removeCallbacks(controllerAxisWrite)
             controllerAxisWriteScheduled = false
         }
+        val connected = controllerId >= 0 && InputDevice.getDevice(controllerId) != null
+        if (lastConnected == connected && lastButtons == controllerButtons && lastAxes.contentEquals(controllerAxes)) return
         val temp = controllerTempFile
         runCatching {
             DataOutputStream(temp.outputStream().buffered()).use { stream ->
                 stream.writeInt(0x56475143)
-                stream.writeBoolean(controllerId >= 0 && InputDevice.getDevice(controllerId) != null)
+                stream.writeBoolean(connected)
                 stream.writeInt(controllerButtons)
                 controllerAxes.forEach(stream::writeFloat)
             }
@@ -350,6 +428,9 @@ class MinecraftFlatActivity : MinecraftGameActivity() {
                 controllerFile.delete()
                 check(temp.renameTo(controllerFile))
             }
+            lastConnected = connected
+            lastButtons = controllerButtons
+            controllerAxes.copyInto(lastAxes)
         }
     }
 

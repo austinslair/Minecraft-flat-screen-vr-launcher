@@ -7,5 +7,8 @@ public class VLoader {
         System.loadLibrary("vloader");
     }
 
+    public static native boolean requestVr();
+    public static native int switchState();
+    public static native void cancelRequest();
     public static native void setAndroidInitInfo(Context ctx);
 }

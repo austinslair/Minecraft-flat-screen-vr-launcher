@@ -44,11 +44,20 @@ until Vivecraft asks for the immersive Android activity. The handoff can still t
 before the first eye frame. Startup no longer applies the performance-defaults migration
 to graphics or simulation preferences. Previous changes are not reversed.
 
-VR launches the existing OpenXR game activity. Flatscreen launches a separate Android
-SurfaceView activity backed by an EGL window surface, with keyboard and mouse input and
-pointer capture. Flatscreen has no touch movement/gamepad layout yet. A destroyed game
-surface restarts the launcher, because the embedded JVM cannot safely be started twice.
-Test suspend/resume behavior on the target headset before treating this as release-ready.
+## Switching from flat screen to VR
+
+Launch a Vivecraft instance in Flat screen. At the title screen, use Vivecraft's VR toggle.
+In a world, open the pause menu to release the pointer, then select **VR On** in the
+upper right. The shortcut is available on supported Quest Vivecraft builds. A server can
+disallow live switching. In that case, return to the title screen before enabling VR.
+The headset still needs time to initialize tracking and the eye buffers.
+
+The switch keeps the same JVM and world. It does not change the launch preference for
+next time. To return to flat screen, save and exit, then launch in Flat screen again.
+
+The library searches instance names, Minecraft versions, loaders and builds locally.
+Use Add favorite to pin an instance to the Favorites filter. Recent orders entries by
+the time the launcher accepted each launch request.
 
 In Mods, select Add mod JAR, choose a Fabric JAR with Android's file picker, then refresh
 when you return. Import validates archive metadata, limits file/metadata size, rejects

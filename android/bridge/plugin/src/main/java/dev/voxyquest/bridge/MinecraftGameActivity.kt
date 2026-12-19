@@ -29,6 +29,9 @@ open class MinecraftGameActivity : Activity() {
     }
 
     private var started = false
+    @Volatile protected var switchingToVr = false
+    protected open fun onVrHandoff() {}
+    protected open fun enableVrShortcut() {}
     private var launchStartedAt = 0L
     protected lateinit var gameSurface: SurfaceView
         private set
@@ -61,7 +64,7 @@ open class MinecraftGameActivity : Activity() {
                 if (!vr) fastestRefreshRate?.let { hintSurfaceFrameRate(holder.surface, it) }
             }
             override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {
-                if (width <= 0 || height <= 0) return
+                if (width <= 0 || height <= 0 || switchingToVr) return
                 pojlib.util.FlatDisplay.attach(holder.surface, width, height)
                 org.lwjgl.glfw.CallbackBridge.sendUpdateWindowSize(width, height)
                 if (!started) startGame(name, vr)
@@ -69,8 +72,8 @@ open class MinecraftGameActivity : Activity() {
             override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
                 // Do not restart the JVM during the Android-to-OpenXR handoff.
                 // Flat mode cannot reuse a destroyed native window.
-                if (vr) pojlib.util.FlatDisplay.detachNative()
-                if (started && !vr) PojlibRuntime.restartSession(this@MinecraftGameActivity)
+                if (vr || switchingToVr) pojlib.util.FlatDisplay.detachNative()
+                else if (started) PojlibRuntime.restartSession(this@MinecraftGameActivity)
             }
         })
         frame.addView(surface, FrameLayout.LayoutParams(-1, -1))
@@ -170,7 +173,9 @@ open class MinecraftGameActivity : Activity() {
                 }
                 val account = API.currentAcc ?: error("Sign in again")
                 check(account.isDemoMode || account.expiresOn >= System.currentTimeMillis()) { "Sign in again" }
-                if (vr) {
+                val xrCapable = instance.loaderId() != "neoforge" ||
+                    VoxyQuestInstaller.supportsNeoForgeVr(instance.versionName)
+                if (xrCapable) {
                     val gameDir = java.io.File(instance.gameDir)
                     // Asks Horizon OS for sustained high CPU/GPU levels (compat/vivecraft).
                     val performance = runCatching {
@@ -211,8 +216,13 @@ open class MinecraftGameActivity : Activity() {
                         Logger.getInstance().appendToLog("VoxyQuest launch: Vivecraft mirror fix skipped: ${e.message}")
                     }
                 }
-                if (instance.loaderId() != "neoforge" ||
-                    VoxyQuestInstaller.supportsNeoForgeVr(instance.versionName)) {
+                if (xrCapable) {
+                    if (!vr) {
+                        val supported = runCatching { pojlib.util.VivecraftSwitch.prepare(File(instance.gameDir)) }
+                            .onFailure { Logger.getInstance().appendToLog("VoxyQuest launch: pause shortcut unavailable: ${it.message}") }
+                            .getOrDefault(false)
+                        if (supported) runOnUiThread { enableVrShortcut() }
+                    }
                     MinecraftInstances.configurePlayMode(instance, vr)
                 }
                 if (File(applicationInfo.nativeLibraryDir, "libsable_rapier.so").isFile) {
@@ -229,7 +239,7 @@ open class MinecraftGameActivity : Activity() {
                         Logger.getInstance().appendToLog("VoxyQuest launch: Sable natives not patched: ${e.message}")
                     }
                 }
-                if (vr) {
+                if (xrCapable) {
                     val helper = runCatching {
                         assets.open("voxyquest/compat/VoxyQuestVrHold.bin").use { it.readBytes() }
                     }.getOrNull()
@@ -254,8 +264,8 @@ open class MinecraftGameActivity : Activity() {
                 JREUtils.redirectAndPrintJRELog()
                 Logger.getInstance().appendToLog("VoxyQuest launch: Java output capture ready")
 
-                if (vr) {
-                    Logger.getInstance().appendToLog("VoxyQuest launch: configuring OpenXR")
+                if (xrCapable) {
+                    Logger.getInstance().appendToLog("VoxyQuest launch: preparing OpenXR bridge")
                     VLoader.setAndroidInitInfo(this)
                     Logger.getInstance().appendToLog("VoxyQuest launch: OpenXR configuration ready")
                 }
@@ -293,7 +303,14 @@ open class MinecraftGameActivity : Activity() {
 
     // Called once from the embedded JVM through vloader, on its OpenXR thread.
     @androidx.annotation.Keep
-    fun acquireXrActivity(): Activity = VrPresentationActivity.acquire(this)
+    fun acquireXrActivity(): Activity {
+        switchingToVr = true
+        runOnUiThread {
+            onVrHandoff()
+            loadingView?.stop()
+        }
+        return VrPresentationActivity.acquire(this)
+    }
 
     private fun showExit(message: String) {
         VrPresentationActivity.close()

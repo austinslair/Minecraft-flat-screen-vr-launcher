@@ -441,9 +441,8 @@ public class JREUtils {
         if (flatGamepad) {
             args.add("-Dglfwstub.gamepadStateFile=" +
                     new File(ctx.getFilesDir(), "flat-gamepad.bin").getAbsolutePath());
-        } else {
-            args.add("-Dvoxyquest.vrRenderMetrics=true");
         }
+        args.add("-Dvoxyquest.vrRenderMetrics=true");
         return args;
     }
 

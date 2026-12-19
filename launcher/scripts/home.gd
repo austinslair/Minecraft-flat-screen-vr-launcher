@@ -39,6 +39,10 @@ var workspace_title: Label
 var workspace_subtitle: Label
 var workspace_body: VBoxContainer
 var library_home: Control
+var index_store := preload("res://scripts/library_index.gd").new()
+var library_search: LineEdit
+var library_favorites: Button
+var library_order: OptionButton
 var library_grid: VBoxContainer
 var library_inspector: VBoxContainer
 var library_launch_button: Button
@@ -430,10 +434,30 @@ func _build_library_home() -> void:
 	main_margin.add_theme_constant_override("margin_right", 34)
 	main_margin.add_theme_constant_override("margin_bottom", 18)
 	area.add_child(main_margin)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 18)
+	main_margin.add_child(content)
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 10)
+	content.add_child(tools)
+	library_search = LineEdit.new()
+	library_search.placeholder_text = "Search name, loader or version"
+	library_search.clear_button_enabled = true
+	library_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	library_search.text_changed.connect(func(_value: String): _refresh_tiles())
+	tools.add_child(library_search)
+	library_order = OptionButton.new()
+	for label in ["Default", "Name A–Z", "Recent"]:
+		library_order.add_item(label)
+	library_order.item_selected.connect(func(_value: int): _refresh_tiles())
+	tools.add_child(library_order)
+	library_favorites = _make_button("☆ Favorites", _refresh_tiles)
+	library_favorites.toggle_mode = true
+	tools.add_child(library_favorites)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main_margin.add_child(scroll)
+	content.add_child(scroll)
 	library_grid = VBoxContainer.new()
 	library_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	library_grid.add_theme_constant_override("separation", 26)
@@ -462,12 +486,9 @@ var cover_cache := {}
 var pending_cover := false
 
 func _cover_texture(title: String) -> Texture2D:
-	for instance in installed_instances:
-		if str(instance.get("name", "")) != title:
-			continue
-		var path := str(instance.get("cover", ""))
-		if path.is_empty():
-			break
+	var instance: Dictionary = index_store.by_name.get(title, {})
+	var path := str(instance.get("cover", ""))
+	if not path.is_empty():
 		if cover_cache.has(path):
 			return cover_cache[path]
 		var picture := Image.load_from_file(path)
@@ -484,11 +505,7 @@ func _cover_texture(title: String) -> Texture2D:
 	]
 	var region := AtlasTexture.new()
 	region.atlas = preload("res://assets/textures/ridge.jpg")
-	var slot := 0
-	for instance in installed_instances:
-		if str(instance.get("name", "")) == title:
-			break
-		slot += 1
+	var slot := int(index_store.slots.get(title, 0))
 	region.region = views[slot % views.size()]
 	return region
 
@@ -581,7 +598,7 @@ func _library_section(heading: String, profiles: Array) -> void:
 		)
 		icon_row.add_child(icon)
 		card.add_child(icon_row)
-		var select := _make_button(name, _select_library_instance.bind(name))
+		var select := _make_button(("★  " if index_store.favorite(name) else "") + name, _select_library_instance.bind(name))
 		select.custom_minimum_size = Vector2(190, 48)
 		select.tooltip_text = "%s\nMinecraft %s" % [name, version]
 		select.clip_text = true
@@ -593,23 +610,30 @@ func _library_section(heading: String, profiles: Array) -> void:
 		version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.add_child(version_label)
 
+func _toggle_favorite() -> void:
+	if not selected_name.is_empty():
+		index_store.toggle(selected_name)
+		_refresh_library_home()
+
 func _select_library_instance(name: String) -> void:
 	instance_notice = ""
 	selected_name = name
 	_refresh_instances()
 
 func _refresh_library_home() -> void:
+	_refresh_tiles()
+	_refresh_inspector()
+
+func _refresh_tiles() -> void:
 	if not is_instance_valid(library_grid):
 		return
 	for child in library_grid.get_children():
 		library_grid.remove_child(child)
 		child.queue_free()
-	for child in library_inspector.get_children():
-		library_inspector.remove_child(child)
-		child.queue_free()
 	var ready: Array = []
 	var repair: Array = []
-	for instance in installed_instances:
+	var entries := index_store.visible_entries(library_search.text, library_favorites.button_pressed, library_order.selected)
+	for instance in entries:
 		if bool(instance.get("installed", false)):
 			ready.append(instance)
 		else:
@@ -623,6 +647,15 @@ func _refresh_library_home() -> void:
 		add_instance.custom_minimum_size.x = 220
 		add_instance.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		library_grid.add_child(add_instance)
+	elif entries.is_empty():
+		library_grid.add_child(_make_label("No matches. Clear the search or turn off Favorites.", 20, true))
+
+func _refresh_inspector() -> void:
+	if not is_instance_valid(library_inspector):
+		return
+	for child in library_inspector.get_children():
+		library_inspector.remove_child(child)
+		child.queue_free()
 	var selected := _selected_instance()
 	if selected.is_empty():
 		library_inspector.add_child(_make_label("Instance details", 26))
@@ -642,6 +675,8 @@ func _refresh_library_home() -> void:
 	library_inspector.add_child(detail)
 	_library_editor()
 	library_inspector.add_child(HSeparator.new())
+	var favorite := _make_button("★  Remove favorite" if index_store.favorite(selected_name) else "☆  Add favorite", _toggle_favorite)
+	library_inspector.add_child(favorite)
 	var launch := _make_button("▷   Launch selected", _on_play_pressed, true)
 	launch.disabled = $Play.disabled
 	library_launch_button = launch
@@ -796,7 +831,9 @@ func _on_play_pressed() -> void:
 	if $Play.disabled:
 		return
 	var launched: bool = runtime.launch_minecraft_flat(selected_name) if play_mode == "flat" else runtime.launch_minecraft_vr(selected_name)
-	if not launched:
+	if launched:
+		index_store.launched(selected_name)
+	else:
 		_show_message("Could not start Minecraft", "Check your sign-in and installed instance, then try again.")
 
 func _set_account_code(code: String) -> void:
@@ -886,6 +923,7 @@ func _refresh_instances() -> void:
 	if not bool(snapshot.get("available", false)):
 		instance_read_error = "Instances need the Android runtime. Open an APK with the VoxyQuest bridge included."
 	installed_instances = snapshot.get("instances", [])
+	index_store.update(installed_instances)
 	if bool(snapshot.get("available", false)) and instance_read_error.is_empty():
 		if not selection_loaded and not installed_instances.is_empty():
 			var config := ConfigFile.new()
@@ -1214,6 +1252,7 @@ func _rename_instance_to(value: String) -> void:
 		return
 	var old_name := selected_name
 	if runtime.rename_instance(old_name, new_name):
+		index_store.move(old_name, new_name)
 		mode_preferences.set_value("modes", new_name.uri_encode(), play_mode)
 		if mode_preferences.has_section_key("modes", old_name.uri_encode()):
 			mode_preferences.erase_section_key("modes", old_name.uri_encode())
@@ -1240,6 +1279,7 @@ func _confirm_remove_instance() -> void:
 	var removing := pending_remove_name
 	pending_remove_name = ""
 	if runtime.remove_instance(removing):
+		index_store.move(removing)
 		cover_cache.clear()
 		if mode_preferences.has_section_key("modes", removing.uri_encode()):
 			mode_preferences.erase_section_key("modes", removing.uri_encode())
