@@ -172,3 +172,29 @@ and gameplay are absent. The viewer assigns preview grass, sand, stone and
 water materials using the verified installation at runtime. The desktop
 title capture is a separate GitHub Actions artifact. It is never drawn in
 place of live content on Android.
+
+## Gameplay frame pacing
+
+The Minecraft bridge workflow launches the official Java 1.21.11 demo in a
+fresh temporary directory, opens Play Demo World and waits for both a level
+and player without an active screen. The test records 12 seconds standing
+and 15 seconds of forward input with jumping. It checks horizontal displacement
+and compares the panel images at spawn and after movement.
+
+The test Java agent instruments LWJGL's GLFW swap return in the disposable
+desktop process. Each sampled swap draws the client's existing main color
+texture onto a flat virtual panel in two 256×256 test targets. The native
+probe reuses the shader, sampler and targets. Readbacks and screenshots
+are outside the timed sections. The test assumes a fixed window and game
+target during each timed section. This checks presentation of a monoscopic
+image. It does not render separate world cameras.
+
+The Minecraft-desktop-gameplay artifact includes PNGs, raw interval CSVs
+in nanoseconds and a timing summary. Mesa runs on a shared CPU runner.
+These measurements cannot predict headset performance. For real hardware,
+the native OpenXR test records actual successful submission gaps. Each
+two-second window reports p95 and p99 over up to 512 recent gaps, the full
+window maximum and the number over 50 ms. A pause between sessions resets
+the sample history. Only color is needed after each eye draw, so GLES can
+discard the private depth and stencil data. No resolution or settings change
+is involved. Submission times alone cannot establish compositor frame rate.

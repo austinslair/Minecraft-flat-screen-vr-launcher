@@ -80,6 +80,11 @@ XrResult Stereo::drawPair(XrTime time, DrawEye draw, void* user,
         glClearBufferfv(GL_COLOR, 0, black);
         glClearBufferfi(GL_DEPTH_STENCIL, 0, 1, 0);
         complete = draw(user, eye, views[eye], time);
+        // Depth and stencil are private scratch, cleared again on the next eye.
+        // Rebind in case the callback finished on a different framebuffer.
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targets[index * 2 + eye]);
+        constexpr GLenum scratch[] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
+        glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 2, scratch);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glFlush();

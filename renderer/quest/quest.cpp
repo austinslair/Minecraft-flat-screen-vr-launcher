@@ -7,6 +7,7 @@
 #include <string>
 #include <EGL/egl.h>
 #include "scene.h"
+#include "pacing.h"
 #define XR_USE_PLATFORM_ANDROID
 #define XR_USE_GRAPHICS_API_OPENGL_ES
 #include <openxr/openxr_platform.h>
@@ -198,10 +199,8 @@ struct Test {
         INFO("Section ready: %d visible block faces",scene.beaconMesh.count/6);
         if (!renderer.attach(session, space, chain, ci.width, ci.height, names.data(), count)) return false;
         bool active = false;
-        unsigned pairs = 0;
+        voxy::Pacing pacing;
         auto start = std::chrono::steady_clock::now();
-        auto previous = decltype(start){};
-        double maxGap=0;
         while (!stop) {
             XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
             XrResult result = xrPollEvent(instance, &event);
@@ -221,9 +220,7 @@ struct Test {
                     scene.timing.reset();
                     active = true;
                     start = std::chrono::steady_clock::now();
-                    pairs = 0;
-                    previous={};
-                    maxGap=0;
+                    pacing.resetSession();
                 } else if (state == XR_SESSION_STATE_STOPPING && active) {
                     active = false;
                     CHECK(xrEndSession(session));
@@ -241,29 +238,24 @@ struct Test {
             bool sent;
             auto before=std::chrono::steady_clock::now();
             XrResult frame=renderer.frame(Scene::draw, &scene, sent);
-            double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-before).count();
+            auto now=std::chrono::steady_clock::now();
+            double ms=std::chrono::duration<double,std::milli>(now-before).count();
             if (ms>=100 || frame!=XR_SUCCESS)
                 INFO("Frame took %.1f ms, XR result %d, chunk %u",ms,frame,scene.nextChunk);
             if (frame!=XR_SUCCESS) return false;
-            pairs += sent;
-            auto now = std::chrono::steady_clock::now();
-            if(sent){
-                if(previous!=decltype(start){})
-                    maxGap=std::max(maxGap,std::chrono::duration<double,std::milli>(now-previous).count());
-                previous=now;
-            }
+            if(sent) pacing.submitted(now);
             double seconds = std::chrono::duration<double>(now-start).count();
             if (seconds >= 2) {
                 GLenum error=glGetError();
                 if(error!=GL_NO_ERROR) INFO("GLES error 0x%x",error);
                 int hz=currentHz();
-                INFO("display %d Hz, draw CPU %.1f ms, GPU %.1f ms, chunk replacements %u",
-                     hz,scene.timing.cpu()/10.,scene.timing.gpu()/10.,scene.nextChunk-8);
-                scene.results(hz,int(std::round(pairs/seconds)),int(std::round(10*maxGap)));
-                INFO("Max submission gap %.1f ms",maxGap);
-                maxGap=0;
-                INFO("%.1f submitted pairs/s at %ux%u per eye", pairs/seconds, ci.width, ci.height);
-                pairs = 0;
+                auto stats=pacing.report();
+                double rate=stats.pairs/seconds;
+                INFO("%d Hz %.1f submitted pairs/s %ux%u per eye, CPU %.1f GPU %.1f ms, chunks %u, "
+                     "gaps %u p95 %.2f p99 %.2f max %.2f ms, over 50 ms %u",
+                     hz,rate,ci.width,ci.height,scene.timing.cpu()/10.,scene.timing.gpu()/10.,scene.nextChunk-8,
+                     stats.gaps,stats.p95,stats.p99,stats.maximum,stats.over50);
+                scene.results(hz,int(std::round(rate)),int(std::round(10*stats.maximum)));
                 start = now;
             }
         }

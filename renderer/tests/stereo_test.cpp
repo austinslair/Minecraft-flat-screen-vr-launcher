@@ -1,4 +1,5 @@
 #include "compat.h"
+#include "pacing.h"
 #include "../quest/scene.h"
 #include "../menu.h"
 #include <EGL/egl.h>
@@ -101,6 +102,7 @@ static void run(voxy::Stereo& renderer, Case test, const char* order, bool succe
 }
 
 int main() {
+    checkPacing();
     auto d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     assert(eglInitialize(d, nullptr, nullptr));
     EGLint attribs[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_NONE};
