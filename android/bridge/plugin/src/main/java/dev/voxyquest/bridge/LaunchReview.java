@@ -69,6 +69,10 @@ final class LaunchReview {
                 if (line.contains("Vivecraft: OpenXR initialized & VR connected")) vr = true;
                 if (line.contains("VoxyQuest VR render loop:") || line.startsWith("I/VrApi") && line.contains("FPS="))
                     keep(frames, line);
+                if (line.contains("glGetSync returned more than one value")) {
+                    if (!errors.contains("GPU fence status query failed during rendering."))
+                        keep(errors, "GPU fence status query failed during rendering.");
+                }
                 if (line.contains("Couldn't compile program for pipeline vivecraft:vrtransparency")) {
                     keep(errors, "Vivecraft VR transparency shader failed to link.");
                 }
