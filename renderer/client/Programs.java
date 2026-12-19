@@ -32,6 +32,34 @@ final class Programs {
             precision highp usampler2D;
             """+defines+"\n"+source.replaceFirst("(?m)^\\h*#version[^\\r\\n]*","");
     }
+    // Early loading screens can request a pipeline before the first resource reload.
+    // Prefer the client provider, then resolve built-in shaders in the verified JAR.
+    private static String shader(fyy source,amo key,ShaderType type) throws java.io.IOException {
+        String text=source.get(key,type);
+        if(text!=null) return text;
+        return builtin(key.toString(),type==ShaderType.VERTEX?".vsh":".fsh",new java.util.HashSet<>());
+    }
+    private static final java.util.regex.Pattern IMPORT=java.util.regex.Pattern.compile(
+        "(?m)^\\h*#moj_import\\h+<([^>]+)>\\h*$");
+    private static String builtin(String key,String suffix,java.util.Set<String> loaded) throws java.io.IOException {
+        String[] id=key.split(":",2);
+        String name=id.length==1?id[0]:id[1];
+        String ns=id.length==1?"minecraft":id[0];
+        String path="assets/"+ns+"/shaders/"+(suffix.isEmpty()?"include/":"")+name+suffix;
+        if(!path.matches("[a-z0-9_./-]+") || path.contains("..")) throw new java.io.IOException("Bad shader key");
+        if(!loaded.add(path)) return "";
+        try(var stream=Gles.class.getClassLoader().getResourceAsStream(path)){
+            if(stream==null) throw new java.io.IOException("Missing "+path);
+            String raw=new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+            var matcher=IMPORT.matcher(raw.replaceAll("(?m)^\\h*#version[^\\r\\n]*",""));
+            var output=new StringBuilder();
+            while(matcher.find()){
+                String code=builtin(matcher.group(1),"",loaded);
+                matcher.appendReplacement(output,java.util.regex.Matcher.quoteReplacement(code+"\\n"));
+            }
+            return matcher.appendTail(output).toString();
+        }
+    }
     Program compile(RenderPipeline pipeline,fyy override){
         gl.check();
         Program existing=cache.get(pipeline);
@@ -39,8 +67,8 @@ final class Programs {
         fyy source=override==null?defaults:override;
         String defines=pipeline.getShaderDefines().b();
         try{
-            int id=Gles.link(es(source.get(pipeline.getVertexShader(),ShaderType.VERTEX),defines),
-                             es(source.get(pipeline.getFragmentShader(),ShaderType.FRAGMENT),defines),
+            int id=Gles.link(es(shader(source,pipeline.getVertexShader(),ShaderType.VERTEX),defines),
+                             es(shader(source,pipeline.getFragmentShader(),ShaderType.FRAGMENT),defines),
                              pipeline.getVertexFormat().getElementAttributeNames().toArray(String[]::new));
             if(id==0) throw new IllegalStateException("No program allocated");
             Program p=new Program(id);
