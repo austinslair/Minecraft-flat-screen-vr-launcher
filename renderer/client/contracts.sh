@@ -9,3 +9,4 @@ javap -classpath "$jar" -protected \
 javap -classpath "$jar" -p -c com.mojang.blaze3d.systems.RenderSystem | grep -A26 'void initRenderer('
 javap -classpath "$jar" -p -c ilc | grep -E 'GpuTexture|CommandEncoder|fyh\.' 
 javap -classpath "$jar" -protected com.mojang.blaze3d.pipeline.{RenderPipeline,CompiledRenderPipeline} com.mojang.blaze3d.systems.RenderPass 'com.mojang.blaze3d.systems.RenderPass$a' com.mojang.blaze3d.vertex.{VertexFormat,VertexFormatElement} com.mojang.blaze3d.shaders.ShaderType com.mojang.blaze3d.buffers.GpuFence
+javap -classpath "$jar" -protected 'com.mojang.blaze3d.vertex.VertexFormat$a' 'com.mojang.blaze3d.vertex.VertexFormat$b' 'com.mojang.blaze3d.systems.RenderPass$b' com.mojang.blaze3d.pipeline.BlendFunction com.mojang.blaze3d.platform.DepthTestFunction
