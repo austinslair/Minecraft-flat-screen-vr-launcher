@@ -1,0 +1,166 @@
+#include "../stereo.h"
+#include <EGL/egl.h>
+#include <cassert>
+#include <cstdio>
+#include <string>
+
+// Simulate only the OpenXR runtime. All texture, draw and readback calls use GLES.
+namespace {
+enum Case { Normal, Hidden, TrackingLost, RightFailed, WaitFailed, BeginFailed,
+            AcquireFailed, ImageFailed, ReleaseFailed, EndFailed, PreviousDiscarded };
+Case scenario;
+std::string calls;
+uint32_t image;
+XrTime tick;
+GLuint textures[3];
+XrSwapchain chain = reinterpret_cast<XrSwapchain>(3);
+constexpr int size = 32;
+}
+
+XrResult xrWaitFrame(XrSession, const XrFrameWaitInfo*, XrFrameState* state) {
+    calls += 'W';
+    state->predictedDisplayTime = ++tick;
+    state->shouldRender = scenario != Hidden;
+    return scenario == WaitFailed ? XR_ERROR_SESSION_NOT_RUNNING : XR_SUCCESS;
+}
+XrResult xrBeginFrame(XrSession, const XrFrameBeginInfo*) {
+    calls += 'B';
+    if (scenario == PreviousDiscarded) return XR_FRAME_DISCARDED;
+    return scenario == BeginFailed ? XR_ERROR_CALL_ORDER_INVALID : XR_SUCCESS;
+}
+XrResult xrLocateViews(XrSession, const XrViewLocateInfo* info, XrViewState* state,
+                       uint32_t capacity, uint32_t* count, XrView* views) {
+    calls += 'V';
+    assert(capacity == 2 && info->displayTime == tick);
+    *count = 2;
+    if (scenario != TrackingLost)
+        state->viewStateFlags = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    views[0].pose.position.x = -0.032f;
+    views[1].pose.position.x = 0.032f;
+    return XR_SUCCESS;
+}
+XrResult xrAcquireSwapchainImage(XrSwapchain handle, const XrSwapchainImageAcquireInfo*, uint32_t* index) {
+    calls += 'A';
+    assert(handle == chain);
+    *index = image = (image + 2) % 3;
+    return scenario == AcquireFailed ? XR_ERROR_RUNTIME_FAILURE : XR_SUCCESS;
+}
+XrResult xrWaitSwapchainImage(XrSwapchain, const XrSwapchainImageWaitInfo*) {
+    calls += 'I';
+    return scenario == ImageFailed ? XR_ERROR_RUNTIME_FAILURE : XR_SUCCESS;
+}
+XrResult xrReleaseSwapchainImage(XrSwapchain, const XrSwapchainImageReleaseInfo*) {
+    calls += 'R';
+    return scenario == ReleaseFailed ? XR_ERROR_RUNTIME_FAILURE : XR_SUCCESS;
+}
+XrResult xrEndFrame(XrSession, const XrFrameEndInfo* end) {
+    calls += 'E';
+    assert(end->displayTime == tick);
+    if (scenario == Normal || scenario == PreviousDiscarded || scenario == EndFailed) {
+        assert(end->layerCount == 1);
+        auto& pair = *reinterpret_cast<const XrCompositionLayerProjection*>(end->layers[0]);
+        assert(pair.viewCount == 2);
+        for (unsigned i = 0; i < 2; ++i) {
+            const auto& eye = pair.views[i];
+            assert(eye.subImage.swapchain == chain && eye.subImage.imageArrayIndex == i);
+            assert(eye.pose.position.x == (i ? 0.032f : -0.032f));
+        }
+    } else assert(!end->layerCount && !end->layers);
+    return scenario == EndFailed ? XR_ERROR_RUNTIME_FAILURE : XR_SUCCESS;
+}
+
+static bool draw(void*, unsigned eye, const XrView& view, XrTime time) noexcept {
+    calls += eye ? '1' : '0';
+    assert(time == tick && (view.pose.position.x > 0) == bool(eye));
+    if (scenario == RightFailed && eye) return false;
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUniform2f(0, eye ? 0 : 1, eye ? 1 : 0);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    // Deliberately leave dirty write state to detect cross-eye leakage.
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, 1, 1);
+    return true;
+}
+
+static void run(voxy::Stereo& renderer, Case test, const char* order, bool success, bool visible) {
+    scenario = test;
+    calls.clear();
+    bool submitted = true;
+    auto status = renderer.frame(draw, nullptr, submitted);
+    assert(calls == order && (status == XR_SUCCESS) == success && submitted == visible);
+    assert(glGetError() == GL_NO_ERROR);
+}
+
+int main() {
+    auto d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    assert(eglInitialize(d, nullptr, nullptr));
+    EGLint attribs[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_NONE};
+    EGLConfig cfg;
+    EGLint count;
+    assert(eglChooseConfig(d, attribs, &cfg, 1, &count) && count);
+    EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    auto ctx = eglCreateContext(d, cfg, EGL_NO_CONTEXT, version);
+    assert(eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx));
+    auto program = glCreateProgram();
+    auto attach = [&](GLenum stage, const char* source) {
+        auto shader = glCreateShader(stage);
+        glShaderSource(shader, 1, &source, nullptr);
+        glCompileShader(shader);
+        glAttachShader(program, shader);
+        glDeleteShader(shader);
+    };
+    attach(GL_VERTEX_SHADER, R"(#version 310 es
+    void main(){ gl_Position=vec4(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0,0,1); })");
+    attach(GL_FRAGMENT_SHADER, R"(#version 310 es
+    precision highp float;
+    layout(location=0) uniform vec2 color;
+    out vec4 pixel;
+    void main(){ pixel=vec4(color,0,0.5); })");
+    glLinkProgram(program);
+    GLint linked;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    assert(linked);
+    glUseProgram(program);
+    glGenTextures(3, textures);
+    for (auto id : textures) {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, id);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, size, size, 2);
+    }
+    {
+        voxy::Stereo renderer;
+        assert(renderer.attach(reinterpret_cast<XrSession>(1), reinterpret_cast<XrSpace>(2),
+                               chain, size, size, textures, 3));
+        GLuint read;
+        glGenFramebuffers(1, &read);
+        for (int i = 0; i < 120; ++i) {
+            run(renderer, Normal, "WBVAI01RE", true, true);
+            glBindFramebuffer(GL_FRAMEBUFFER, read);
+            for (int eye = 0; eye < 2; ++eye) {
+                glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, textures[image], 0, eye);
+                unsigned char rgba[4];
+                glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+                assert(rgba[eye] >= 127 && rgba[eye] <= 128 && !rgba[1-eye] && !rgba[2]);
+            }
+        }
+        glDeleteFramebuffers(1, &read);
+        run(renderer, Hidden, "WBE", true, false);
+        run(renderer, TrackingLost, "WBVE", true, false);
+        run(renderer, RightFailed, "WBVAI01RE", true, false);
+        run(renderer, PreviousDiscarded, "WBVAI01RE", true, true);
+        run(renderer, WaitFailed, "W", false, false);
+        run(renderer, BeginFailed, "WB", false, false);
+        run(renderer, AcquireFailed, "WBVAE", false, false);
+        run(renderer, ImageFailed, "WBVAIE", false, false);
+        run(renderer, ReleaseFailed, "WBVAI01RE", false, false);
+        run(renderer, EndFailed, "WBVAI01RE", false, false);
+    }
+    for (auto id : textures) assert(glIsTexture(id));
+    glDeleteTextures(3, textures);
+    glDeleteProgram(program);
+    eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroyContext(d, ctx);
+    eglTerminate(d);
+    puts("Stereo checks passed: 120 pairs, 3 images, 10 lifecycle cases");
+}

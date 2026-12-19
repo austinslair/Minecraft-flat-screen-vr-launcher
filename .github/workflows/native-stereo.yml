@@ -1,0 +1,35 @@
+name: Native stereo renderer
+on:
+  push:
+    branches: [renderer/native-stereo]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Khronos headers and software GLES
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libopenxr-dev libgles-dev libegl-dev libgl1-mesa-dri
+      - name: Verify stereo rendering and frame order
+        run: bash renderer/test.sh
+      - name: Compile Quest arm64 static library
+        run: |
+          set -eu
+          tools="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p build/include
+          cp -r /usr/include/openxr build/include/
+          "$tools/aarch64-linux-android29-clang++" -std=c++17 -O2 -fPIC -Wall -Werror -Wno-missing-field-initializers -Ibuild/include -c renderer/stereo.cpp -o build/stereo.o
+          "$tools/llvm-ar" rcs build/libvoxy_stereo.a build/stereo.o
+          cp renderer/stereo.h renderer/README.md build/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voxy-stereo-android-arm64
+          path: |
+            build/libvoxy_stereo.a
+            build/stereo.h
+            build/README.md
