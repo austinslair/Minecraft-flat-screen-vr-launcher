@@ -234,3 +234,27 @@ window maximum and the number over 50 ms. A pause between sessions resets
 the sample history. Only color is needed after each eye draw, so GLES can
 discard the private depth and stencil data. No resolution or settings change
 is involved. Submission times alone cannot establish compositor frame rate.
+
+## Standalone Overworld VR explorer
+
+The Android Java runtime workflow builds VoxyQuest-Overworld-VR.apk in
+its own package, dev.voxyquest.explorer. It requires Wi-Fi on first launch.
+Generate terrain once, then choose Enter VR. On subsequent launches the
+app uses the private column cache. Left stick moves relative to the head.
+Right stick moves vertically or snap turns by 30 degrees. The system
+menu exits the activity. The app requests 120 Hz when supported and logs
+submission intervals under VoxyStereo.
+
+The embedded Java 21 process generates 48 × 48 columns of 384 cells using
+Minecraft 1.21.11 and exits before the VR session. Only exposed faces
+are meshed. The preview material palette comes from the verified client
+at runtime. The asymmetric eye projections come from OpenXR. The APK
+has no flat-screen fallback, account access or permissions to edit saves.
+Its world is read-only. It does not run a live player, game ticks, entities,
+the complete biome and lighting passes, or the desktop test agent.
+
+CI exercises the generated volume through the multiview pipeline with
+a test texture, synthetic poses and stick samples. Hardware acceptance
+still requires checking both eyes, movement, focus recovery, comfort
+and sustained frame timing on a Quest. Preserve the existing launcher
+until the full on-device client and these checks are working.
