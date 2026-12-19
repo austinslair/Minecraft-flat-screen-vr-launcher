@@ -76,31 +76,35 @@ final class WorldProbe {
             if(player==null || game.getClass().getField(names.getProperty("screen")).get(game)!=null)
                 throw new IllegalStateException("Gameplay interrupted");
             return new double[]{(double)player.getClass().getMethod(names.getProperty("getX")).invoke(player),
-                                (double)player.getClass().getMethod(names.getProperty("getZ")).invoke(player)};
+                                (double)player.getClass().getMethod(names.getProperty("getZ")).invoke(player),
+                                (double)player.getClass().getMethod(names.getProperty("getY")).invoke(player)};
         });
     }
     void run() throws Exception {
         try {
+            SectionProbe.start(render(()->SectionProbe.atlas(game)));
             play();
             capture("spawn");
-            SectionProbe.verify(render(()->SectionProbe.atlas(game)));
+
             // The client switched targets during world load. Bind the current one.
             int spawn=render(()->TitleFrame.verify(game,names));
-            Files.writeString(Path.of("timings.txt"),"Minecraft 1.21.11 demo, Xvfb / Mesa CPU rendering, 854x480. GLFW swap intervals including two 256x256 panel draws. No headset.\n");
+            Files.writeString(Path.of("timings.txt"),"Minecraft 1.21.11 demo, Xvfb / Mesa CPU rendering, 854x480. GLFW swap intervals including two 256x256 panel draws. Concurrent GLES terrain sampling. No headset.\n");
             double[] start=position();
             render(()->{FrameTimes.begin();return null;});
-            Thread.sleep(12000);
+            for(int i=0;i<24;i++){Thread.sleep(500);SectionProbe.draw(position(),null);}
             FrameTimes.report("standing",render(FrameTimes::end));
+            int first=SectionProbe.draw(position(),"spawn");
             render(()->{FrameTimes.begin();return null;});
             robot.keyPress(KeyEvent.VK_W);
             robot.keyPress(KeyEvent.VK_SPACE);
-            try { Thread.sleep(15000); }
+            try { for(int i=0;i<30;i++){Thread.sleep(500);SectionProbe.draw(position(),null);} }
             finally {
                 robot.keyRelease(KeyEvent.VK_SPACE);
                 robot.keyRelease(KeyEvent.VK_W);
             }
             FrameTimes.report("moving",render(FrameTimes::end));
             var end=position();
+            if(first==SectionProbe.draw(end,"moved")) throw new AssertionError("Frozen multiview");
             double distance=Math.hypot(start[0]-end[0],start[1]-end[1]);
             Files.writeString(Path.of("timings.txt"),"Horizontal displacement: "+distance+" blocks\n",StandardOpenOption.APPEND);
             if (!(distance>0.5)) throw new AssertionError("No verified movement");
@@ -111,6 +115,7 @@ final class WorldProbe {
             capture("failure");
             throw error;
         } finally {
+            SectionProbe.stop();
             render(()->{FrameTimes.end();TitleFrame.close();return null;});
         }
     }

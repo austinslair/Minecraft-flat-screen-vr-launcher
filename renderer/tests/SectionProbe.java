@@ -8,10 +8,11 @@ import java.util.*;
 import jdk.internal.org.objectweb.asm.*;
 import static org.lwjgl.opengl.GL30.*;
 
-/** CI only. Copy a solid section before vanilla consumes its temporary buffers. */
+/** CI only. Forward solid sections before vanilla consumes its temporary buffers. */
 public final class SectionProbe implements ClassFileTransformer {
     private static final Properties names=new Properties();
-    private static volatile ByteBuffer section;
+    private static final java.util.concurrent.atomic.AtomicLong sequence=new java.util.concurrent.atomic.AtomicLong();
+    private static volatile boolean active;
     private static volatile Throwable failure;
     private static String key(String id){return names.getProperty(id);}
 
@@ -32,8 +33,9 @@ public final class SectionProbe implements ClassFileTransformer {
                     @Override public void visitInsn(int op){
                         if(op==Opcodes.ARETURN){
                             super.visitInsn(Opcodes.DUP);
+                            super.visitVarInsn(Opcodes.ALOAD,1);
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/tests/SectionProbe",
-                                                  "capture","(Ljava/lang/Object;)V",false);
+                                                  "capture","(Ljava/lang/Object;Ljava/lang/Object;)V",false);
                         }
                         super.visitInsn(op);
                     }
@@ -43,18 +45,19 @@ public final class SectionProbe implements ClassFileTransformer {
         return writer.toByteArray();
     }
 
-    public static void capture(Object result){
-        if(section!=null || failure!=null) return;
+    public static void capture(Object result,Object position){
+        if(!active || failure!=null) return;
+        long revision=sequence.incrementAndGet();
         try {
-            var layers=(Map<?,?>) result.getClass().getField(key("renderedLayers")).get(result);
+            var type=position.getClass();
+            int x=(int)type.getMethod(key("x")).invoke(position);
+            int y=(int)type.getMethod(key("y")).invoke(position);
+            int z=(int)type.getMethod(key("z")).invoke(position);
+            var layers=(Map<?,?>)result.getClass().getField(key("renderedLayers")).get(result);
             var solid=Class.forName(key("layer")).getField(key("SOLID")).get(null);
             var mesh=layers.get(solid);
-            if(mesh==null) return;
-            var data=((ByteBuffer) mesh.getClass().getMethod(key("vertexBuffer")).invoke(mesh)).duplicate();
-            if(data.remaining()<128*256 || data.remaining()>32*1024*1024) return;
-            synchronized(SectionProbe.class){
-                if(section==null) section=ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
-            }
+            var data=mesh==null?null:((ByteBuffer)mesh.getClass().getMethod(key("vertexBuffer")).invoke(mesh)).slice();
+            offer(x,y,z,revision,data);
         } catch(Throwable error){failure=error;}
     }
 
@@ -88,12 +91,40 @@ public final class SectionProbe implements ClassFileTransformer {
         }
     }
 
-    private static native void stereo(ByteBuffer data,ByteBuffer pixels,int width,int height);
-    static void verify(Atlas atlas){
+    private static native void offer(int x,int y,int z,long revision,ByteBuffer data);
+    private static native void open(ByteBuffer pixels,int width,int height);
+    private static native int sample(double x,double y,double z,ByteBuffer pair);
+    private static native void close();
+    static void start(Atlas atlas){
+        open(atlas.pixels,atlas.width,atlas.height);
+        active=true;
+    }
+    static void stop(){
+        active=false;
+        close();
+    }
+    static int draw(double[] p,String label) throws Exception {
         if(failure!=null) throw new AssertionError(failure);
-        if(section==null) throw new AssertionError("No solid section captured");
-        stereo(section,atlas.pixels,atlas.width,atlas.height);
-        System.out.println("Single-pass world section verified: "+section.capacity()/128+
-                           " solid quads, block atlas "+atlas.width+"x"+atlas.height);
+        int size=384;
+        var pair=label==null?null:ByteBuffer.allocateDirect(2*size*size*4);
+        int count=sample(p[0],p[2],p[1],pair);
+        if(pair==null) return 0;
+        var image=new java.awt.image.BufferedImage(size*2,size,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        int hash=1, differences=0;
+        int[] visible={0,0};
+        for(int eye=0;eye<2;eye++) for(int y=size-1;y>=0;y--) for(int x=0;x<size;x++){
+            int rgb=((pair.get()&255)<<16)|((pair.get()&255)<<8)|(pair.get()&255);
+            pair.get();
+            if(rgb!=0) visible[eye]++;
+            if(eye==1 && (image.getRGB(x,y)&0xffffff)!=rgb) differences++;
+            image.setRGB(x+eye*size,y,rgb);
+            hash=31*hash+rgb;
+        }
+        javax.imageio.ImageIO.write(image,"png",Path.of("stereo-"+label+".png").toFile());
+        System.out.println("Multiview "+label+" resident sections "+count+" distinct pixels "+differences+
+                           " visible "+Arrays.toString(visible)+" position "+Arrays.toString(p));
+        if(count<2 || differences<100 || Math.min(visible[0],visible[1])<1000)
+            throw new AssertionError("Insufficient stereo terrain");
+        return hash;
     }
 }

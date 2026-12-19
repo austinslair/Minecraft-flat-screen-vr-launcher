@@ -147,7 +147,7 @@ for line in mapping.splitlines():
     elif current == 'net.minecraft.world.entity.Entity' and ' -> ' in line:
         left,right = line.split(' -> ')
         token = left.split()[-1].split(':')[0]
-        if token in ('getX()', 'getZ()'):
+        if token in ('getX()', 'getY()', 'getZ()'):
             symbols[token[:-2]]=right
     elif current in (client, 'com.mojang.blaze3d.pipeline.RenderTarget',
                      'com.mojang.blaze3d.opengl.GlTexture') and ' -> ' in line:
@@ -156,7 +156,7 @@ for line in mapping.splitlines():
         if token in ('getInstance()', 'screen', 'level', 'player', 'getOverlay()', 'stop()', 'getMainRenderTarget()',
                      'getColorTexture()', 'glId()'):
             symbols[token.rstrip('()')] = right
-for key in ('getX','getZ','level','player','getInstance', 'screen', 'getOverlay', 'stop', 'getMainRenderTarget', 'getColorTexture', 'glId'):
+for key in ('getX','getY','getZ','level','player','getInstance', 'screen', 'getOverlay', 'stop', 'getMainRenderTarget', 'getColorTexture', 'glId'):
     if key not in symbols:
         raise ValueError('Missing client symbol '+key)
 
@@ -164,6 +164,7 @@ chunk = 'net.minecraft.client.renderer.chunk.'
 symbols.update(compiler=classes[chunk+'SectionCompiler'], result=classes[chunk+'SectionCompiler$Results'],
                layer=classes[chunk+'ChunkSectionLayer'], atlas=classes['net.minecraft.client.renderer.texture.TextureAtlas'])
 wanted = {
+    'net.minecraft.core.SectionPos': ['x()', 'y()', 'z()'],
     chunk+'SectionCompiler': ['compile('],
     chunk+'SectionCompiler$Results': ['renderedLayers'],
     chunk+'ChunkSectionLayer': ['SOLID'],

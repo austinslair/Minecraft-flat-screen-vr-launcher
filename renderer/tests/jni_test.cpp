@@ -266,52 +266,83 @@ Java_dev_voxyquest_tests_TitleFrame_check(JNIEnv* env,jclass,jint id,jint width,
     return jint(sample);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_dev_voxyquest_tests_SectionProbe_stereo(JNIEnv* env,jclass,jobject data,jobject pixels,jint w,jint h){
-    startContext();
-    {
-        constexpr int size=512;
-        GLuint color,atlas,read;
-        glGenTextures(1,&color);
-        glBindTexture(GL_TEXTURE_2D_ARRAY,color);
-        glTexStorage3D(GL_TEXTURE_2D_ARRAY,1,GL_RGBA8,size,size,2);
-        voxy::Multiview target;
-        assert(target.attach(size,size,&color,1));
-        glGenTextures(1,&atlas);
-        glBindTexture(GL_TEXTURE_2D,atlas);
-        assert(env->GetDirectBufferCapacity(pixels)==4LL*w*h);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,env->GetDirectBufferAddress(pixels));
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-        voxy::World world;
-        std::string error;
-        assert(world.init(atlas,error));
-        assert(world.upload(1,{-8,-8,-8},env->GetDirectBufferAddress(data),env->GetDirectBufferCapacity(data)));
-        glBindFramebuffer(GL_FRAMEBUFFER,target.target(0));
-        glViewport(0,0,size,size);
-        glClearColor(0,0,0,1);
-        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-        XrView eyes[2]{};
-        for(int i=0;i<2;i++){
-            eyes[i].pose.position={i?.032f:-.032f,14,20};
-            eyes[i].pose.orientation={-sinf(.305f),0,0,cosf(.305f)};
-            eyes[i].fov={-.65f,.65f,.65f,-.65f};
-        }
-        assert(voxy::World::draw(&world,eyes,0));
-        glGenFramebuffers(1,&read);
-        glBindFramebuffer(GL_FRAMEBUFFER,read);
-        std::vector<GLuint> views[2];
-        for(int i=0;i<2;i++){
-            glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,color,0,i);
-            views[i].resize(size*size);
-            glReadPixels(0,0,size,size,GL_RGBA,GL_UNSIGNED_BYTE,views[i].data());
-            assert(glGetError()==GL_NO_ERROR);
-            assert(std::count_if(views[i].begin(),views[i].end(),[](GLuint p){return p&0xffffff;})>100);
-        }
-        assert(views[0]!=views[1]);
+#include "../stream.h"
+namespace {
+voxy::Stream stream;
+struct LiveWorld {
+    static constexpr int size=384;
+    voxy::World world;
+    voxy::Multiview target;
+    GLuint color=0,atlas=0,read=0;
+    ~LiveWorld(){
         glDeleteFramebuffers(1,&read);
         glDeleteTextures(1,&atlas);
         glDeleteTextures(1,&color);
     }
+};
+LiveWorld* live=nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_voxyquest_tests_SectionProbe_offer(JNIEnv* env,jclass,jint x,jint y,jint z,jlong revision,jobject data){
+    stream.offer({x,y,z},revision,data?env->GetDirectBufferAddress(data):nullptr,
+                 data?env->GetDirectBufferCapacity(data):0);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_voxyquest_tests_SectionProbe_open(JNIEnv* env,jclass,jobject pixels,jint w,jint h){
+    startContext();
+    live=new LiveWorld;
+    constexpr int size=LiveWorld::size;
+    glGenFramebuffers(1,&live->read);
+    glGenTextures(1,&live->color);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,live->color);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY,1,GL_RGBA8,size,size,2);
+    assert(live->target.attach(size,size,&live->color,1));
+    glGenTextures(1,&live->atlas);
+    glBindTexture(GL_TEXTURE_2D,live->atlas);
+    assert(env->GetDirectBufferCapacity(pixels)==4LL*w*h);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,env->GetDirectBufferAddress(pixels));
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    std::string error;
+    assert(live->world.init(live->atlas,error));
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_voxyquest_tests_SectionProbe_sample(JNIEnv* env,jclass,jdouble x,jdouble y,jdouble z,jobject pair){
+    constexpr int size=LiveWorld::size;
+    auto& world=live->world;
+    assert(stream.drain(world,{int(floor(x/16)),int(floor(y/16)),int(floor(z/16))})>=0);
+    world.locate({float(x),float(y),float(z)});
+    glBindFramebuffer(GL_FRAMEBUFFER,live->target.target(0));
+    glViewport(0,0,size,size);
+    glClearColor(0,0,0,1);
+    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+    XrView eyes[2]{};
+    for(int i=0;i<2;i++){
+        eyes[i].pose.position={i?.032f:-.032f,1.62f,0};
+        eyes[i].pose.orientation={-sinf(.2f),0,0,cosf(.2f)};
+        eyes[i].fov={-.78f,.78f,.78f,-.78f};
+    }
+    assert(voxy::World::draw(&world,eyes,0));
+    if(pair){
+        assert(env->GetDirectBufferCapacity(pair)==8*size*size);
+        auto output=static_cast<unsigned char*>(env->GetDirectBufferAddress(pair));
+        glBindFramebuffer(GL_FRAMEBUFFER,live->read);
+        for(int i=0;i<2;i++){
+            glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,live->color,0,i);
+            glReadPixels(0,0,size,size,GL_RGBA,GL_UNSIGNED_BYTE,output+4*i*size*size);
+        }
+    }
+    assert(glGetError()==GL_NO_ERROR);
+    return stream.count();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_voxyquest_tests_SectionProbe_close(JNIEnv*,jclass){
+    if(!live) return;
+    delete live;
+    live=nullptr;
     stopContext();
 }

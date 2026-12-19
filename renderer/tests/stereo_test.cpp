@@ -1,3 +1,4 @@
+#include "../stream.h"
 #include "../world.h"
 #include "compat.h"
 #include "pacing.h"
@@ -286,6 +287,18 @@ int main() {
             assert(glGetError()==GL_NO_ERROR && center[0]>center[1] && center[1]>0);
         }
         world.remove(1);
+        voxy::Stream stream(sizeof(quad)*2);
+        assert(stream.offer({-1,0,0},1,quad,sizeof quad));
+        assert(stream.offer({0,0,0},2,quad,sizeof quad));
+        assert(stream.offer({0,0,0},1,nullptr,0));
+        assert(!stream.offer({0,1,0},1,quad,sizeof quad));
+        assert(stream.drain(world,{0,0,0},8,sizeof quad)==1 && stream.count()==1);
+        assert(stream.drain(world,{0,0,0})==1 && stream.count()==2);
+        assert(stream.offer({0,0,0},3,nullptr,0));
+        assert(stream.drain(world,{0,0,0})==1 && stream.count()==1);
+        assert(stream.offer({0,0,0},2,quad,sizeof quad));
+        assert(stream.drain(world,{0,0,0})==0 && stream.count()==1);
+        assert(stream.drain(world,{6,0,0})==0 && stream.count()==0);
         glDeleteFramebuffers(1,&read);
         glDeleteTextures(1,&atlas);
         puts("Multiview passed 120 single-pass pairs with stereo disparity");

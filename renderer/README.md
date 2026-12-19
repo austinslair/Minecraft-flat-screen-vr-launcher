@@ -38,10 +38,22 @@ Bounds include vertex overhang. Only sections outside both eyes are skipped.
 The solid shader uses an approximate light curve. Other render layers,
 entities, UI and continuous on-device client updates remain open.
 
-The desktop CI agent copies one section at the return from vanilla section
-compilation and reads the atlas once outside the timed sample. A separate
-GLES context draws that geometry into two layers and checks for visible,
-distinct output. No game data ships with the native library. The Quest
+Stream::offer copies versioned mesh updates from worker threads. Use a
+monotonic revision for each edit and zero bytes for removal. The caller
+must handle rejection by scheduling a rebuild when needed. Destroy the
+stream and world together at a dimension change. Before frame acquisition,
+call Stream::drain with the player section, then World::locate with player
+coordinates in blocks. Drain prioritizes nearby updates, retaining a radius
+of five sections. Its default target is eight updates or 1 MiB per call
+with one larger mesh allowed for progress. This is a transfer budget,
+not a wall-clock guarantee.
+
+Desktop CI forwards section compiler results to the stream. An isolated
+GLES context samples the player position while standing and moving with
+a fixed downward tilt and simulated eye offsets. It saves stereo-spawn.png
+and stereo-moved.png and checks for distinct eyes and changing output.
+This observer cannot request rebuilds from the game. It can miss sections
+compiled outside the working set. No game data ships with the native library. The Quest
 chunk demo below is separate and does not exercise the live Java bridge.
 
 ## Verification

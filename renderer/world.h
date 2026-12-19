@@ -17,6 +17,7 @@ class World {
     };
     std::map<uint64_t,Section> sections;
     compat::Quads indices;
+    XrVector3f anchor{};
     GLuint program=0, atlas=0;
     GLint cameras=-1, origin=-1;
 public:
@@ -55,6 +56,7 @@ void main(){ color=vec4(texture(blocks,tex).rgb*shade,1.0); }
         atlas=borrowedAtlas;
         return cameras>=0 && origin>=0;
     }
+    void locate(XrVector3f player){anchor=player;}
     void remove(uint64_t key){sections.erase(key);}
     bool upload(uint64_t key,XrVector3f offset,const void* data,size_t bytes){
         constexpr int stride=32;
@@ -102,8 +104,9 @@ void main(){ color=vec4(texture(blocks,tex).rgb*shade,1.0); }
         Frustum left(vp[0]),right(vp[1]);
         for(auto& entry:world.sections){
             auto& s=entry.second;
-            if(!left.sees(s.bounds,s.origin) && !right.sees(s.bounds,s.origin)) continue;
-            glUniform3f(world.origin,s.origin.x,s.origin.y,s.origin.z);
+            XrVector3f offset{s.origin.x-world.anchor.x,s.origin.y-world.anchor.y,s.origin.z-world.anchor.z};
+            if(!left.sees(s.bounds,offset) && !right.sees(s.bounds,offset)) continue;
+            glUniform3f(world.origin,offset.x,offset.y,offset.z);
             glBindVertexArray(s.vao);
             glDrawElements(GL_TRIANGLES,s.count,GL_UNSIGNED_INT,nullptr);
         }
