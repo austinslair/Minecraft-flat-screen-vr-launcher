@@ -51,3 +51,44 @@ client = version['downloads']['client']
 jar = verified(client)
 (root/'client.jar').write_bytes(jar)
 (assets/'client.txt').write_text(client['url']+'\n'+hashlib.sha256(jar).hexdigest()+'\n')
+
+# Only pure Java dependencies. The ARM and x86 runtime checks must never
+# attempt to link the Mojang desktop native binaries.
+from concurrent.futures import ThreadPoolExecutor
+libraries = root/'libraries'
+libraries.mkdir(exist_ok=True)
+def resolve(lib):
+    item = lib.get('downloads',{}).get('artifact')
+    if not item or 'natives-' in lib['name'] or 'transport-native-' in lib['name']:
+        return None
+    name = Path(item['path']).name
+    data = verified(item)
+    (libraries/name).write_bytes(data)
+    return f"{name} {item['url']} {hashlib.sha256(data).hexdigest()}"
+
+with ThreadPoolExecutor(6) as pool:
+    lines = list(filter(None,pool.map(resolve,version['libraries'])))
+(assets/'libraries.txt').write_text('\n'.join(lines)+'\n')
+print('Java dependencies',len(lines))
+
+mapping = verified(version['downloads']['client_mappings']).decode()
+symbols = {}
+classes = {'net.minecraft.SharedConstants':'version',
+           'net.minecraft.server.Bootstrap':'bootstrap',
+           'net.minecraft.core.registries.BuiltInRegistries':'registries',
+           'net.minecraft.client.Minecraft':'game',
+           'net.minecraft.client.gui.screens.TitleScreen':'title'}
+wanted = {'version':'tryDetectVersion()', 'bootstrap':'bootStrap()', 'registries':'BLOCK'}
+current = None
+for line in mapping.splitlines():
+    if line.endswith(':') and not line.startswith(' ') and ' -> ' in line:
+        name, target = line[:-1].split(' -> ')
+        current = classes.get(name)
+        if current:
+            symbols[current] = target
+    elif current in wanted and ' -> ' in line:
+        left, target = line.split(' -> ')
+        if left.split()[-1].split(':')[0] == wanted[current]:
+            symbols[current+'Member'] = target
+assert len(symbols)==len(classes)+len(wanted), symbols
+(root/'client.properties').write_text(''.join(f'{k}={v}\n' for k,v in symbols.items()))

@@ -30,6 +30,7 @@ jobs:
       - name: Verify runtime archives and official client metadata
         run: |
           python3 renderer/runtime/prepare.py build/runtime "$ABI"
+          javap -classpath build/runtime/client.jar -c net.minecraft.client.main.Main | grep -E "invokestatic|java/lang/System.exit" | tail -55
       - name: Exercise embedded HotSpot, official client class and GLES
         run: |
           sudo apt-get update -qq
