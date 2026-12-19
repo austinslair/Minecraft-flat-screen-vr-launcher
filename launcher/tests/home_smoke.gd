@@ -396,7 +396,17 @@ func run_checks() -> void:
 
 	ui._rename_instance_to("Summit")
 	assert(fake.renamed and ui.selected_name == "Summit")
-	assert(ui._cover_texture("Summit") != null)
+	assert(ui._cover_texture("Summit") is AtlasTexture)
+	var test_image := Image.create(16, 12, false, Image.FORMAT_RGB8)
+	var test_path := "user://test-cover-%d.jpg" % Time.get_ticks_usec()
+	assert(test_image.save_jpg(test_path) == OK)
+	fake.snapshot.instances[0]["cover"] = test_path
+	ui._refresh_instances()
+	assert(ui._cover_texture("Summit").get_width() == 16)
+	fake.snapshot.instances[0].erase("cover")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))
+	ui._refresh_instances()
+	assert(ui._cover_texture("Summit") is AtlasTexture)
 	assert(ui.library_inspector.find_child("CoverName", true, false).text == "Summit")
 	fake.snapshot.error = "Read failed"
 	ui._refresh_instances()

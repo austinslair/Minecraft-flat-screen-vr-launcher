@@ -471,7 +471,20 @@ func _cover_texture(title: String) -> Texture2D:
 				cover_cache.erase(cover_cache.keys()[0])
 			cover_cache[path] = texture
 			return texture
-	return preload("res://assets/textures/ridge.jpg")
+	# Use regions of one shared texture until the player picks a personal cover.
+	var views := [
+		Rect2(834, 0, 672, 378), Rect2(1072, 160, 592, 333),
+		Rect2(850, 469, 784, 441), Rect2(502, 130, 800, 450)
+	]
+	var region := AtlasTexture.new()
+	region.atlas = preload("res://assets/textures/ridge.jpg")
+	var slot := 0
+	for instance in installed_instances:
+		if str(instance.get("name", "")) == title:
+			break
+		slot += 1
+	region.region = views[slot % views.size()]
+	return region
 
 func _library_icon(title: String, _version: String, large := false) -> PanelContainer:
 	var tile := PanelContainer.new()
@@ -523,7 +536,7 @@ func _library_editor() -> void:
 	rename.custom_minimum_size.x = 116
 	row.add_child(rename)
 	field.text_submitted.connect(_rename_instance_to)
-	if not instance_notice.is_empty():
+	if not instance_notice.is_empty() and not instance_notice.begins_with("Selected "):
 		library_inspector.add_child(_make_label(instance_notice, 15, true))
 
 func _library_section(heading: String, profiles: Array) -> void:
@@ -1762,7 +1775,7 @@ func _render_settings_page() -> void:
 	var info: Dictionary = runtime.get_info()
 	var diagnostics := _page_card(right, "Launcher status")
 	_detail_row(diagnostics, "Android bridge", str(info.get("bridge_version", "Unavailable")))
-	_detail_row(diagnostics, "Pojlib runtime", str(info.get("pojlib", "Not loaded")))
+	_detail_row(diagnostics, "Game runtime", "Ready" if info.get("pojlib") == "godot_host_ready" else "Not loaded")
 	var diagnostic_actions := HBoxContainer.new()
 	diagnostic_actions.add_theme_constant_override("separation", 10)
 	diagnostics.add_child(diagnostic_actions)

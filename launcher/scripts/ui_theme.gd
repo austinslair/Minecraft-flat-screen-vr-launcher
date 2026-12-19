@@ -57,4 +57,14 @@ static func create() -> Theme:
 			result.set_color("font_" + state + "_color", kind, Color("fff5df"))
 	result.set_stylebox("panel", "AcceptDialog", surface(Color("092627"), Color("62746b")))
 	result.set_stylebox("separator", "HSeparator", StyleBoxLine.new())
+	var frame := surface(Color("062324"), Color("b6a47f"))
+	frame.content_margin_top = 40
+	for state in ["embedded_border", "embedded_unfocused_border"]:
+		result.set_stylebox(state, "Window", frame)
+	result.set_color("title_color", "Window", Color("ffeaca"))
+	result.set_font("title_font", "Window", preload("res://assets/fonts/Ridge.ttf"))
+	result.set_font_size("title_font_size", "Window", 19)
+	result.set_constant("title_height", "Window", 36)
+	result.set_stylebox("panel", "TooltipPanel", surface(Color("082725"), Color("637b70")))
+	result.set_color("font_color", "TooltipLabel", Color("ffeaca"))
 	return result
