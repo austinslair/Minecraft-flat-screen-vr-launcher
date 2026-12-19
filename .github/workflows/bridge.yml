@@ -45,3 +45,8 @@ jobs:
             ${{ runner.temp }}/client/*.csv
             ${{ runner.temp }}/client/timings.txt
           if-no-files-found: error
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash renderer/tests/core-probe.sh
