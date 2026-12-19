@@ -5,9 +5,10 @@
 #include <memory>
 #include <limits>
 
-// The isolated client harness has no headset. A pbuffer makes resources
-// available to the game without a desktop window or presentation path.
+#include <android/native_window_jni.h>
 namespace {
+// The service owns one VM and a single, immutable output surface.
+ANativeWindow* output=nullptr;
 struct Context {
     EGLDisplay display=EGL_NO_DISPLAY;
     EGLContext context=EGL_NO_CONTEXT;
@@ -15,12 +16,12 @@ struct Context {
     bool start(){
         display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if(!display || !eglInitialize(display,nullptr,nullptr) || !eglBindAPI(EGL_OPENGL_ES_API)) return false;
-        const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_NONE};
+        const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_WINDOW_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_NONE};
         EGLConfig config;
         EGLint count=0;
         if(!eglChooseConfig(display,attrs,&config,1,&count) || count!=1) return false;
-        const EGLint dims[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
-        surface=eglCreatePbufferSurface(display,config,dims);
+        if(!output) return false;
+        surface=eglCreateWindowSurface(display,config,output,nullptr);
         const EGLint version[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
         context=eglCreateContext(display,config,EGL_NO_CONTEXT,version);
         return context && surface && eglMakeCurrent(display,surface,surface,context);
@@ -37,6 +38,31 @@ struct Context {
 }
 #define GPU(name) Java_dev_voxyquest_runtime_Gles_##name
 extern "C" {
+JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay(JNIEnv* env,jclass,jobject surface){
+    if(output || !surface) return false;
+    output=ANativeWindow_fromSurface(env,surface);
+    return output!=nullptr;
+}
+JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint h){
+    EGLDisplay display=eglGetCurrentDisplay();
+    EGLSurface surface=eglGetCurrentSurface(EGL_DRAW);
+    EGLint width=0,height=0;
+    if(!eglQuerySurface(display,surface,EGL_WIDTH,&width) ||
+       !eglQuerySurface(display,surface,EGL_HEIGHT,&height)) return false;
+    GLint oldRead=0,oldDraw=0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&oldRead);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&oldDraw);
+    static thread_local GLuint read=0;
+    if(!read) glGenFramebuffers(1,&read);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(ok) glBlitFramebuffer(0,0,w,h,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,oldRead);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw);
+    return ok && glGetError()==GL_NO_ERROR && eglSwapBuffers(display,surface);
+}
 JNIEXPORT jlong JNICALL GPU(open)(JNIEnv*,jclass){
     auto ctx=std::make_unique<Context>();
     if(!ctx->start()) return 0;
@@ -153,11 +179,8 @@ JNIEXPORT jboolean JNICALL GPU(unmap)(JNIEnv*,jclass,jint id){
     glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     return ok;
 }
-JNIEXPORT jboolean JNICALL GPU(readFrame)(JNIEnv*,jclass,jint,jint,jint,jobject);
 JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject dest){
-    return GPU(readFrame)(env,nullptr,id,1,1,dest);
-}
-JNIEXPORT jboolean JNICALL GPU(readFrame)(JNIEnv* env,jclass,jint id,jint w,jint h,jobject dest){
+    constexpr int w=1,h=1;
     auto ptr=env->GetDirectBufferAddress(dest);
     if(!ptr || w<1 || h<1 || env->GetDirectBufferCapacity(dest)/4<static_cast<jlong>(w)*h) return false;
     GLint old=0;

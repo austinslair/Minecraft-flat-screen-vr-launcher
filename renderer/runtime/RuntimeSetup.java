@@ -26,6 +26,8 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         return true;
     }));
 
+    protected void preparePanel(LinearLayout panel){}
+    protected void configure(Message request){}
     protected boolean client(){return false;}
     protected abstract void preview() throws IOException;
     protected String title(){ return "VoxyQuest   /   Java 21   ·   0.4"; }
@@ -59,6 +61,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
             if (!bound) status.append("\nCould not start the Android service.");
         });
         panel.addView(start);
+        preparePanel(panel);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);
@@ -69,6 +72,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         Message request = Message.obtain();
         request.what=client()?2:0;
         request.replyTo = progress;
+        configure(request);
         try { new Messenger(binder).send(request); }
         catch (RemoteException failure) { onServiceDisconnected(name); }
     }
@@ -84,7 +88,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     }
 
     private String failureDetails() {
-        Path root = getFilesDir().toPath();
+        Path root = client() && !getPackageName().equals("dev.voxyquest.client")?getDir("voxyclient",MODE_PRIVATE).toPath():getFilesDir().toPath();
         String step = "Android host startup";
         try (BufferedReader input = Files.newBufferedReader(root.resolve("stage"))) {
             step = input.readLine();
@@ -95,7 +99,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
                 String line;
                 while((line=history.readLine())!=null){
                     if(line.startsWith("Minecraft texture verified ") || line.startsWith("GLES linked ") ||
-                       line.startsWith("GLES draw ") || line.startsWith("Pipeline ") || line.startsWith("Render pass: "))
+                       line.startsWith("GLES presented ") || line.startsWith("GLES draw ") || line.startsWith("Pipeline ") || line.startsWith("Render pass: "))
                         result.append("\n").append(line,0,Math.min(line.length(),160));
                     if(result.length()>540) break;
                 }

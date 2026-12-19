@@ -168,35 +168,17 @@ final class Transfers implements CommandEncoder {
         if(!Gles.blit(attachment(src),attachment(dst),level,sx,sy,dx,dy,w,h,src.getFormat()==TextureFormat.DEPTH32))
             throw new IllegalStateException("Texture blit failed");
     }
-    // One-shot lab capture only. Never transfer headset frames through the CPU.
+    private int presented;
     public void presentTexture(GpuTextureView view){
         gl.check();
         if(view.isClosed() || view.baseMipLevel()!=0 || view.texture().getFormat()!=TextureFormat.RGBA8)
-            throw new IllegalArgumentException("Unsupported capture view");
-        int w=view.getWidth(0),h=view.getHeight(0);
-        if(w<1 || h<1 || w>4096 || h>4096) throw new IllegalArgumentException("Invalid capture size");
-        var pixels=ByteBuffer.allocateDirect(4*w*h);
-        if(!Gles.readFrame(attachment(view.texture()),w,h,pixels)) throw new IllegalStateException("Frame read failed");
-        int first=pixels.getInt(0);
-        boolean varied=false;
-        for(int i=4;i<pixels.capacity();i+=4){
-            if((pixels.getInt(i)>>>8)!=(first>>>8)){varied=true;break;}
+            throw new IllegalArgumentException("Unsupported display view");
+        if(!Gles.present(attachment(view.texture()),view.getWidth(0),view.getHeight(0)))
+            throw new IllegalStateException("Could not present startup frame");
+        if(++presented==1 || presented==60 || presented==300){
+            try{ClientEntry.stage("GLES presented "+presented);}
+            catch(Exception e){throw new IllegalStateException(e);}
         }
-        if(!varied) return;
-        try{
-            var tmp=java.nio.file.Path.of("frame.tmp");
-            try(var file=new java.io.FileOutputStream(tmp.toFile())){
-                var header=new java.io.DataOutputStream(file);
-                header.writeInt(w);header.writeInt(h);
-                var channel=file.getChannel();
-                while(pixels.hasRemaining()) channel.write(pixels);
-            }
-            ClientEntry.stage("GLES frame "+w+"x"+h);
-            java.nio.file.Files.move(tmp,java.nio.file.Path.of("frame.rgba"),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            // The Android host releases the one-use OpenJDK service after capture.
-            new java.util.concurrent.CountDownLatch(1).await(15,java.util.concurrent.TimeUnit.SECONDS);
-            throw new IllegalStateException("Capture acknowledgement timeout");
-        }catch(Exception e){throw new IllegalStateException(e);}
     }
     public GpuFence createFence(){
         gl.check();

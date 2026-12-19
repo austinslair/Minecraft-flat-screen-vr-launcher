@@ -14,22 +14,26 @@ import java.util.ArrayList;
 public final class RuntimeService extends Service {
     private static native String startVM(String directory,String nativePath);
     private boolean started;
-    private FileObserver capture;
-    private void watchFrame(Path root,Messenger ui) throws IOException {
-        Files.deleteIfExists(root.resolve("frame.rgba"));
-        capture=new FileObserver(root.toFile(),FileObserver.MOVED_TO){
-            @Override public void onEvent(int event,String name){
-                if("frame.rgba".equals(name)) report(ui,1,"PASS First client frame captured");
+    private static native boolean bindDisplay(android.view.Surface surface);
+    private String prefix="";
+    private InputStream asset(String name) throws IOException {return getAssets().open(prefix+name);}
+    private Path installNative(Path root) throws IOException {
+        Path dir=Files.createDirectories(root.resolve("native"));
+        for(String name:getAssets().list(prefix+"native")){
+            if(!name.matches("lib[a-zA-Z0-9_]+[.]so")) throw new IOException("Invalid client library");
+            try(InputStream input=asset("native/"+name)){
+                Files.copy(input,dir.resolve(name),StandardCopyOption.REPLACE_EXISTING);
             }
-        };
-        capture.startWatching();
+        }
+        return dir;
     }
     private final Messenger requests = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         Messenger ui = message.replyTo;
         if (!started) {
             started = true;
             boolean demo=message.what==2;
-            new Thread(() -> check(ui,demo),"runtime-check").start();
+            android.view.Surface surface=message.getData().getParcelable("output");
+            new Thread(() -> check(ui,demo,surface),"runtime-check").start();
         } else {
             report(ui,1,"A check is already running.");
         }
@@ -38,7 +42,6 @@ public final class RuntimeService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return requests.getBinder(); }
     @Override public void onDestroy() {
-        if(capture!=null) capture.stopWatching();
         super.onDestroy();
         // HotSpot does not support a second creation in this private process.
         android.os.Process.killProcess(android.os.Process.myPid());
@@ -51,9 +54,11 @@ public final class RuntimeService extends Service {
         try { ui.send(event); } catch (RemoteException ignored) {}
     }
 
-    private void check(Messenger ui,boolean demo) {
+    private void check(Messenger ui,boolean demo,android.view.Surface surface) {
         try {
-            Path root = getFilesDir().toPath();
+            boolean embedded=demo && !getPackageName().equals("dev.voxyquest.client");
+            if(embedded) prefix="voxyclient/";
+            Path root = embedded?getDir("voxyclient",MODE_PRIVATE).toPath():getFilesDir().toPath();
             Files.deleteIfExists(root.resolve("stage"));
             if(demo){
                 Files.deleteIfExists(root.resolve("client-stage"));
@@ -70,11 +75,11 @@ public final class RuntimeService extends Service {
                 report(ui,0,"4   Preparing client assets");
                 Path assets=root.resolve("assets");
                 Path indices=Files.createDirectories(assets.resolve("indexes"));
-                try(BufferedReader index=new BufferedReader(new InputStreamReader(getAssets().open("index.txt")))){
+                try(BufferedReader index=new BufferedReader(new InputStreamReader(asset("index.txt")))){
                     download(indices.resolve(index.readLine()+".json"),new URL(index.readLine()),index.readLine());
                 }
                 Path objects=Files.createDirectories(assets.resolve("objects"));
-                try(BufferedReader input=new BufferedReader(new InputStreamReader(getAssets().open("objects.txt")))){
+                try(BufferedReader input=new BufferedReader(new InputStreamReader(asset("objects.txt")))){
                     String line;
                     while((line=input.readLine())!=null){
                         String[] fields=line.split(" ");
@@ -84,24 +89,30 @@ public final class RuntimeService extends Service {
                         download(object,new URL(fields[1]),fields[2]);
                     }
                 }
-                watchFrame(root,ui);
                 report(ui,0,"5   Starting Minecraft Java 1.21.11 demo");
             }else report(ui,0,"4   Generating 48 × 48 Overworld columns");
-            System.loadLibrary("voxyhost");
-            report(ui,1,startVM(root.toString(),demo?getApplicationInfo().nativeLibraryDir:null));
+            String natives=null;
+            if(demo){
+                natives=embedded?installNative(root).toString():getApplicationInfo().nativeLibraryDir;
+                System.load(natives+"/libvoxygpu.so");
+                if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");
+                surface.release();
+                System.load(natives+"/libvoxyhost.so");
+            }else System.loadLibrary("voxyhost");
+            report(ui,1,startVM(root.toString(),natives));
         } catch (Exception | LinkageError failure) {
             report(ui,1,failure.toString());
         }
     }
 
     private void install(Path root) throws IOException {
-        try (InputStream input = getAssets().open("bootstrap.jar")) {
+        try (InputStream input = asset("bootstrap.jar")) {
             Files.copy(input,root.resolve("bootstrap.jar"),StandardCopyOption.REPLACE_EXISTING);
         }
         Path home = root.resolve("jre");
         Path marker = home.resolve(".ready-21-51ad6fb6");
         if (Files.isRegularFile(marker)) return;
-        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(getAssets().open("runtime.zip")))) {
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(asset("runtime.zip")))) {
             ZipEntry file;
             while ((file=zip.getNextEntry())!=null) {
                 Path output = home.resolve(file.getName()).normalize();
@@ -130,7 +141,7 @@ public final class RuntimeService extends Service {
     private void client(Path root) throws Exception {
         URL url;
         String expected;
-        try (BufferedReader input = new BufferedReader(new InputStreamReader(getAssets().open("client.txt")))) {
+        try (BufferedReader input = new BufferedReader(new InputStreamReader(asset("client.txt")))) {
             url = new URL(input.readLine());
             expected = input.readLine();
         }
@@ -141,7 +152,7 @@ public final class RuntimeService extends Service {
         Path dir = Files.createDirectories(root.resolve("libraries"));
         ExecutorService pool = Executors.newFixedThreadPool(4);
         ArrayList<Future<Void>> jobs = new ArrayList<>();
-        try (BufferedReader input = new BufferedReader(new InputStreamReader(getAssets().open("libraries.txt")))) {
+        try (BufferedReader input = new BufferedReader(new InputStreamReader(asset("libraries.txt")))) {
             String line;
             while ((line=input.readLine())!=null) {
                 String[] fields=line.split(" ");

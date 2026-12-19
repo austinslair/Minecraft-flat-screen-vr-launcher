@@ -50,7 +50,7 @@ for i in {1..64}; do
   if [[ "${1:-}" == client ]]; then
     stage=$(adb shell run-as dev.voxyquest.client cat files/client-stage 2>/dev/null || true)
     echo "Android client stage: $stage"
-    if grep -iq 'text="close"' screen.xml || [[ $stage == *Error* || $stage == *Exception* ]]; then
+    if grep -iq 'text="close"' screen.xml || [[ $stage == "GLES presented 60" || $stage == "GLES presented 300" || $stage == *Error* || $stage == *Exception* ]]; then
       # Main may call System.exit before the JVM host can return an exception.
       # Keep only the startup cause and stack, never the environment dump.
       for dir in files files/demo; do
@@ -74,9 +74,9 @@ for i in {1..64}; do
       grep -q "^Minecraft texture verified .*copy and fence passed" history.txt
       grep -q "^GLES linked " history.txt
       grep -q "^GLES draw " history.txt
-      grep -q "^GLES frame " history.txt
-      grep -q "Static startup capture" screen.xml
-      echo "First nonuniform client frame captured. World rendering is not tested here."
+      grep -q "^GLES presented 60" history.txt
+      grep -qi "Close preview" screen.xml
+      echo "60 live client frames presented. World rendering is not tested here."
       exit 0
     fi
     continue
