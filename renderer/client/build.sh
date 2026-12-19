@@ -17,7 +17,7 @@ unzip -p "$dst/jna.jar" '*libjnidispatch.so' > "$lib/libjnidispatch.so"
 test -s "$lib/libjnidispatch.so"
 curl -fsSL --retry 3 "$base/LICENSE" -o "$dst/assets/licenses/JNA.txt"
 cp /usr/share/common-licenses/Apache-2.0 "$dst/assets/licenses/Apache-2.0.txt"
-javac --release 21 -d "$dst/classes" renderer/client/ClientEntry.java
+javac --release 21 -proc:none -cp "$dst/libraries/*" -d "$dst/classes" renderer/client/ClientEntry.java
 jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" . -C "$dst" client.properties
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ -DVOXY_CLIENT_ONLY \

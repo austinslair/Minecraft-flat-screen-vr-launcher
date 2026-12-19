@@ -17,9 +17,6 @@ jobs:
           java-version: '21'
       - name: Resolve verified client fixtures
         run: python3 renderer/tests/client.py "$RUNNER_TEMP/client"
-      - run: bash renderer/tests/core-probe.sh "$RUNNER_TEMP/client"
-      - name: Locate first platform dependency without desktop libraries
-        run: bash renderer/tests/startup.sh "$RUNNER_TEMP/client"
       - name: Compile vanilla vertex fixture
         run: |
           cd "$RUNNER_TEMP/client"

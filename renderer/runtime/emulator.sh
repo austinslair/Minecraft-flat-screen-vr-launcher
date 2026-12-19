@@ -55,7 +55,9 @@ for i in {1..64}; do
       adb shell run-as dev.voxyquest.client cat files/demo/logs/latest.log 2>/dev/null | tail -40 | cut -c1-200 || true
       adb shell run-as dev.voxyquest.client cat files/client-history > history.txt
       cat history.txt
+      adb logcat -d -s VoxyWindow:I AndroidRuntime:E | tail -40
       grep -Fxq "LWJGL core loaded" history.txt
+      grep -Fxq "GLFW event callback passed" history.txt
       grep -Fxq "Starting Minecraft 1.21.11 demo" history.txt
       exit 0
     fi

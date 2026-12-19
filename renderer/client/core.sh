@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build JNI dispatch, memory and callback bindings only. No GL implementation.
 set -euo pipefail
+src="$(cd "$(dirname "$0")" && pwd)"
 out="$(realpath "$1")"
 arch="$2"
 work=$(mktemp -d)
@@ -48,3 +49,18 @@ grep -q 'Java_org_lwjgl_system_JNI_' "$work/exports"
 grep -q 'Java_org_lwjgl_system_MemoryUtil_' "$work/exports"
 grep -q 'Java_org_lwjgl_system_libffi_' "$work/exports"
 llvm-readelf -d "$out/liblwjgl.so" | grep NEEDED
+
+# Only GLFW event, timer and logical window support. No window-system renderer.
+cd "$work"
+checkout glfw glfw/glfw 7b6aead9fb88b3623e3b3725ebb42670cbe4c579
+cd glfw
+cp LICENSE.md "$out/GLFW.txt"
+echo 'VoxyQuest modification: event-only null platform, no graphics contexts.' >> "$out/GLFW.txt"
+python3 "$src/events.py"
+"$CC" -std=gnu11 -fPIC -O2 -shared -Iinclude -Isrc -D_GLFW_BUILD_DLL \
+  src/{context,init,input,monitor,platform,vulkan,window}.c \
+  src/null_{init,monitor,window,joystick}.c src/posix_{time,thread,module}.c \
+  -lm -ldl -llog -Wl,--no-undefined,-z,max-page-size=16384 -o "$out/libglfw.so"
+llvm-nm -D --defined-only "$out/libglfw.so" > "$work/events"
+grep -q ' glfwCreateWindow$' "$work/events"
+grep -q ' glfwPollEvents$' "$work/events"

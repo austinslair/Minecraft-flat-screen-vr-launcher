@@ -3,6 +3,8 @@ package dev.voxyquest.runtime;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import static org.lwjgl.glfw.GLFW.*;
+import org.lwjgl.glfw.GLFWWindowSizeCallback;
 
 /** OpenJDK process only. Use an isolated official demo profile until account integration. */
 public final class ClientEntry {
@@ -12,6 +14,31 @@ public final class ClientEntry {
                           java.nio.file.StandardOpenOption.APPEND);
         System.err.println("VoxyClient "+value);
     }
+    private static void verifyEvents() throws Exception {
+        glfwInitHint(GLFW_PLATFORM,GLFW_PLATFORM_NULL);
+        if(!glfwInit()) throw new IllegalStateException("GLFW event initialization failed");
+        long window=0;
+        try{
+            if(glfwGetPlatform()!=GLFW_PLATFORM_NULL) throw new IllegalStateException("Unexpected window system");
+            glfwWindowHint(GLFW_CLIENT_API,GLFW_NO_API);
+            window=glfwCreateWindow(640,360,"VoxyQuest",0,0);
+            if(window==0) throw new IllegalStateException("Event window creation failed");
+            int[] size={0,0};
+            try(var callback=GLFWWindowSizeCallback.create((handle,w,h)->{size[0]=w;size[1]=h;})){
+                glfwSetWindowSizeCallback(window,callback);
+                try {
+                    glfwSetWindowSize(window,854,480);
+                    glfwPollEvents();
+                    if(size[0]!=854 || size[1]!=480) throw new IllegalStateException("Missing size callback");
+                } finally {glfwSetWindowSizeCallback(window,null);}
+            }
+        } finally {
+            if(window!=0) glfwDestroyWindow(window);
+            glfwTerminate();
+        }
+        stage("GLFW event callback passed");
+    }
+
     public static String run(){
         try {
             var root=Path.of(System.getProperty("user.dir"));
@@ -33,6 +60,7 @@ public final class ClientEntry {
                     throw new IllegalStateException("Invalid JNI buffer");
             } finally { free.invoke(null,data); }
             stage("LWJGL core loaded");
+            verifyEvents();
             var main=Class.forName("net.minecraft.client.main.Main").getMethod("main",String[].class);
             String[] args={"--demo","--version","1.21.11","--username","VoxyTest","--accessToken","0",
                 "--gameDir",game.toString(),"--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex")};
