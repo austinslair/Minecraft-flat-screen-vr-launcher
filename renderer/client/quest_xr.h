@@ -11,7 +11,47 @@ struct LiveSession : Session<LiveSession> {
     jobject activity=nullptr;
     bool active=false,focused=false;
     int w=0,h=0;
-    GLuint read=0;
+    GLuint colorProgram=0,colorSampler=0,colorVao=0;
+    bool initColor(JNIEnv* env){
+        // Minecraft's RGBA8 targets contain display-encoded RGB. OpenXR
+        // consumes linear light, with automatic encoding on sRGB attachments.
+        const char* vs=R"(#version 300 es
+out highp vec2 uv;
+void main(){
+    uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+    gl_Position=vec4(uv*2.0-1.0,0.0,1.0);
+})";
+        const char* fs=R"(#version 300 es
+precision highp float;
+in highp vec2 uv;
+uniform highp sampler2D eye;
+out vec4 color;
+void main(){
+    vec3 c=texture(eye,uv).rgb;
+    vec3 linearRGB=mix(pow((c+0.055)/1.055,vec3(2.4)),c/12.92,lessThanEqual(c,vec3(0.04045)));
+    color=vec4(linearRGB,1.0);
+})";
+        colorProgram=glCreateProgram();
+        if(!colorProgram) return false;
+        for(int i=0;i<2;i++){
+            GLuint shader=glCreateShader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
+            glShaderSource(shader,1,i?&fs:&vs,nullptr);
+            glCompileShader(shader);
+            bool ok=checkStatus(env,shader,false,"Quest eye shader: ");
+            if(ok) glAttachShader(colorProgram,shader);
+            glDeleteShader(shader);
+            if(!ok) return false;
+        }
+        glLinkProgram(colorProgram);
+        if(!checkStatus(env,colorProgram,true,"Quest eye link: ")) return false;
+        glGenVertexArrays(1,&colorVao);
+        glGenSamplers(1,&colorSampler);
+        glSamplerParameteri(colorSampler,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glSamplerParameteri(colorSampler,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glSamplerParameteri(colorSampler,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glSamplerParameteri(colorSampler,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        return colorVao && colorSampler;
+    }
     XrSpace head{};
     XrActionSet set{};
     XrAction actions[12]{};
@@ -111,9 +151,8 @@ struct LiveSession : Session<LiveSession> {
             if(!makeChain(ci,images[i],&eyes[i])) return false;
         }
         w=ci.width;h=ci.height;
-        glGenFramebuffers(1,&read);
         glGenFramebuffers(1,&dest);
-        if(!read || !dest) return false;
+        if(!dest || !initColor(env)) return false;
         auto cls=env->FindClass("dev/voxyquest/runtime/QuestLoop");
         if(!cls) return false;
         bridge=static_cast<jclass>(env->NewGlobalRef(cls));
@@ -175,17 +214,29 @@ struct LiveSession : Session<LiveSession> {
         bool ok=index<images[eye].size();
         if(ok){
             jlong frame=textures[eye];
-            glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
-            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,GLuint(frame>>32),0);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dest);
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,images[eye][index],0);
-            ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
-               glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-            glDisable(GL_SCISSOR_TEST);
-            glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
-            if(ok) glBlitFramebuffer(0,0,(frame>>16)&65535,frame&65535,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            ok=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+            if(ok){
+                glDisable(GL_SCISSOR_TEST);
+                glDisable(GL_DEPTH_TEST);
+                glDisable(GL_CULL_FACE);
+                glDisable(GL_BLEND);
+                glDisable(GL_STENCIL_TEST);
+                glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+                glViewport(0,0,w,h);
+                glUseProgram(colorProgram);
+                glBindVertexArray(colorVao);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D,GLuint(frame>>32));
+                glBindSampler(0,colorSampler);
+                glDrawArrays(GL_TRIANGLES,0,3);
+                glBindSampler(0,0);
+                glBindTexture(GL_TEXTURE_2D,0);
+                glBindVertexArray(0);
+                glUseProgram(0);
+            }
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
-            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
             glBindFramebuffer(GL_FRAMEBUFFER,0);
             glFlush();
             ok=ok && glGetError()==GL_NO_ERROR;
@@ -257,7 +308,9 @@ struct LiveSession : Session<LiveSession> {
     }
     void shutdown(JNIEnv* env,JNIEnv* androidEnv){
         if(bridge) env->DeleteGlobalRef(bridge);
-        if(read) glDeleteFramebuffers(1,&read);
+        if(colorProgram) glDeleteProgram(colorProgram);
+        if(colorSampler) glDeleteSamplers(1,&colorSampler);
+        if(colorVao) glDeleteVertexArrays(1,&colorVao);
         if(dest) glDeleteFramebuffers(1,&dest);
         for(auto eye:eyes) if(eye) xrDestroySwapchain(eye);
         for(auto aim:poses) if(aim) xrDestroySpace(aim);

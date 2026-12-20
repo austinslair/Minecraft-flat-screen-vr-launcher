@@ -25,6 +25,13 @@ public final class QuestLoop {
             tick=mc.getClass().getDeclaredMethod("method_1523",boolean.class);
             tick.setAccessible(true);
         }
+        // Loading screens may pump runTick inside the current frame. Reuse
+        // the current poses and do not recurse into xrWaitFrame/xrBeginFrame.
+        if(client!=null){
+            try{tick.invoke(mc,delta);}
+            catch(InvocationTargetException e){throw e.getCause();}
+            return;
+        }
         client=mc;advance=delta;
         try{
             if(!Gles.xrFrame()){

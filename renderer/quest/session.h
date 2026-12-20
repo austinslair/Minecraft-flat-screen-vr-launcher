@@ -170,6 +170,8 @@ template<class Content> struct Session {
         CHECK(xrEnumerateSwapchainFormats(session, count, &count, formats.data()));
         ci={XR_TYPE_SWAPCHAIN_CREATE_INFO};
         ci.format = std::find(formats.begin(), formats.end(), GL_RGBA8) != formats.end() ? GL_RGBA8 : GL_SRGB8_ALPHA8;
+        if(singleEye && std::find(formats.begin(),formats.end(),GL_SRGB8_ALPHA8)!=formats.end())
+            ci.format=GL_SRGB8_ALPHA8;
         ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
         ci.width = views[0].recommendedImageRectWidth;
         ci.height = views[0].recommendedImageRectHeight;

@@ -10,6 +10,11 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     private SurfaceView output;
     private boolean running,immersive;
     private android.widget.Button vr;
+    @Override protected void runtimeStopped(){
+        running=false;
+        immersive=false;
+        vr.setVisibility(android.view.View.GONE);
+    }
     private void launchVr(){
         if(!running || immersive) return;
         immersive=true;
@@ -62,7 +67,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
-        if(request==83){
+        if(request==83 && running){
             immersive=false;
             vr.setEnabled(true);
             status.setText(result==2?"Vivecraft could not load the native OpenXR bridge.":result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft 1.21.11");

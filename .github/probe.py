@@ -108,6 +108,7 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
     .replace('if(!Gles.xrFrame()){', """
             if(!Gles.probe && java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("probe-join"))){
                 ClientEntry.stage("GLES starting VR during world join");
+                completedPairs=attempts=0;
                 Gles.probe=true;
             }
             if(Gles.probe){
@@ -139,6 +140,7 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                     for(var at:err.getStackTrace()) ClientEntry.stage("GLES at "+at);
                     throw err;
                 }
+                if(Gles.terrainReady && ((net.minecraft.class_310)client).field_1724==null){Gles.probe=true;return;}
                 if(!Gles.terrainReady){Gles.probe=true;return;}
                 if(pair==null && ++attempts<8){Gles.probe=true;return;}
                 if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
@@ -172,8 +174,7 @@ render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "at
 # Exercise a normal Save and Quit, then reopen the same emulator-only demo.
 script=emulator.read_text().replace('      for dir in app_voxyclient app_voxyclient/demo; do', '''      adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log | grep -A 35 -E 'Failed to initialize VR|Starting Vivecraft stereo check|Failed to setup VR|Vivecraft:.*[Ee]rror' | tail -110 | cut -c1-240 || true
       for dir in app_voxyclient app_voxyclient/demo; do''')
-script=script.replace('        for tick in {1..60}; do', '''        sleep 2
-        adb shell run-as dev.voxyquest.client touch app_voxyclient/probe-join
+script=script.replace('        for tick in {1..60}; do', '''        adb shell run-as dev.voxyquest.client touch app_voxyclient/probe-join
         for tick in {1..75}; do''')
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
@@ -197,6 +198,7 @@ emulator.write_text(script.replace(marker,marker+r"""
       adb exec-out screencap -p > client-screen.png
       read -r px py < <(python3 renderer/client/tap.py world)
       adb shell input tap "$px" "$py"
+      adb shell run-as dev.voxyquest.client touch app_voxyclient/probe-join
       for tries in {1..40}; do
         sleep 2
         adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > reopen.log
@@ -206,7 +208,9 @@ emulator.write_text(script.replace(marker,marker+r"""
       sleep 8
       adb shell pidof dev.voxyquest.client:openjdk >/dev/null
       adb exec-out screencap -p > world.png
-      echo 'Demo save and reopen verified'
+      adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history > reopened-history.txt
+      test "$(grep -c '^GLES Vivecraft stereo pair verified' reopened-history.txt)" -ge 2
+      echo 'Demo save and stereo reopen verified'
 """))
 tap=Path("renderer/client/tap.py")
 tap.write_text(tap.read_text().replace('if "continue" in sys.argv:', '''if "save" in sys.argv:

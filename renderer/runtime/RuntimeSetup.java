@@ -101,11 +101,54 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     @Override public void onServiceDisconnected(ComponentName name) {
         if (!bound) return;
         release();
+        runtimeStopped();
         status.setText("Runtime stopped. Reading the last step…");
         new Thread(() -> {
             String details = failureDetails();
             runOnUiThread(() -> status.setText(details));
         },"runtime-report").start();
+    }
+
+    protected void runtimeStopped(){}
+
+    // Read only this run's crash header or log tail. Never display the system
+    // details, launch command or unrelated log messages on the capture screen.
+    private String minecraftFailure(Path root){
+        File newest=null;
+        for(String dir:new String[]{"demo/crash-reports","crash-reports"}){
+            File[] files=root.resolve(dir).toFile().listFiles();
+            if(files==null) continue;
+            for(File f:files) if(f.getName().startsWith("crash-") && f.getName().endsWith(".txt")
+                    && f.lastModified()>=startedAt && (newest==null || f.lastModified()>newest.lastModified())) newest=f;
+        }
+        for(File f:new File[]{newest,root.resolve("logs/latest.log").toFile(),root.resolve("demo/logs/latest.log").toFile()}){
+            if(f==null || f.lastModified()<startedAt) continue;
+            try(RandomAccessFile in=new RandomAccessFile(f,"r")){
+                byte[] chunk=new byte[(int)Math.min(98304L,in.length())];
+                if(f!=newest) in.seek(in.length()-chunk.length);
+                in.readFully(chunk);
+                String error="",frames="";
+                boolean active=f==newest;
+                int count=0;
+                for(String raw:new String(chunk,java.nio.charset.StandardCharsets.UTF_8).split("\n")){
+                    String line=raw.trim();
+                    if(f==newest && (line.startsWith("-- ") || line.startsWith("A detailed walkthrough"))) break;
+                    if(line.contains("Unreported exception thrown") || line.contains("Reported exception thrown")
+                            || line.contains("Encountered an unexpected exception")) active=true;
+                    if(!active || line.length()>2048) continue;
+                    if(line.startsWith("Caused by: ") || (error.isEmpty() && line.matches("[\\w.$/]+(?:Exception|Error|Throwable)(?::.*)?"))){
+                        if(line.matches("(?i).*(token|authorization|bearer|password|https?://).*")) line=line.split(": ",2)[0];
+                        error=line.substring(0,Math.min(180,line.length()));
+                        frames="";
+                        count=0;
+                    }else if(!error.isEmpty() && line.startsWith("at ") && count++<3){
+                        frames+="\n"+line.substring(0,Math.min(125,line.length()));
+                    }else if(!error.isEmpty() && line.startsWith("[")) break;
+                }
+                if(!error.isEmpty()) return error+frames;
+            }catch(IOException ignored){}
+        }
+        return "";
     }
 
     private String failureDetails() {
@@ -116,11 +159,13 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         } catch (IOException ignored) {}
         StringBuilder result = new StringBuilder("Stopped during ").append(step);
         if(client()){
+            String failure=minecraftFailure(root);
+            if(!failure.isEmpty()) result=new StringBuilder("Minecraft stopped\n").append(failure);
             try(BufferedReader latest=Files.newBufferedReader(root.resolve("client-stage"))){
                 String last=latest.readLine();
                 if(last!=null) result.append("\nLast step ").append(last,0,Math.min(200,last.length()));
             }catch(IOException ignored){}
-            try(BufferedReader history=Files.newBufferedReader(root.resolve("client-history"))){
+            if(failure.isEmpty()) try(BufferedReader history=Files.newBufferedReader(root.resolve("client-history"))){
                 String line;
                 while((line=history.readLine())!=null){
                     if(line.startsWith("Minecraft texture verified ") || line.startsWith("GLES linked ") ||
