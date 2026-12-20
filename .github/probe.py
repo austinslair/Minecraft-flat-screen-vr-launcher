@@ -116,7 +116,13 @@ loop.write_text(loop.read_text()
                     poses[k+2]=1.2f;poses[k+3]=-.3f;poses[k+7]=1;
                 }
                 ClientEntry.stage("Starting Vivecraft stereo check");
-                long[] pair=render(384,384,poses,new float[5]);
+                long[] pair;
+                try{pair=render(384,384,poses,new float[5]);}
+                catch(Throwable err){
+                    ClientEntry.stage("GLES Vivecraft test failure "+err);
+                    for(var at:err.getStackTrace()) ClientEntry.stage("GLES at "+at);
+                    throw err;
+                }
                 if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
                     throw new AssertionError("Invalid Vivecraft stereo pair");
                 ClientEntry.stage("GLES Vivecraft stereo pair verified");
