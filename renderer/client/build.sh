@@ -24,14 +24,15 @@ javac --release 21 -proc:none -cp "$dst/classes:$dst/client.jar:$dst/libraries/*
 (
     vr="$dst/vivecraft"
     python3 renderer/client/vivecraft/resolve.py "$dst"
-    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestGraphics,QuestFrame,QuestProvider,PoseTest}.java "$vr/QuestRenderer.java" renderer/client/QuestLoop.java
+    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestGraphics,QuestFrame,QuestProvider,PoseTest}.java renderer/client/vivecraft/QuestRenderer.java renderer/client/QuestLoop.java
     javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$vr/loader/*" -d "$vr/check" renderer/client/{FabricCheck,VivecraftHooks}.java
     echo 'Premain-Class: dev.voxyquest.runtime.VivecraftHooks' > "$vr/check.mf"
     jar cfm "$vr/check.jar" "$vr/check.mf" -C "$vr/check" .
     echo '{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","entrypoints":{"preLaunch":["dev.voxyquest.vivecraft.QuestStartup"]},"depends":{"vivecraft":"*"}}' > "$vr/classes/fabric.mod.json"
+    java -ea -cp "$vr/classes:$dst/libraries/*" dev.voxyquest.vivecraft.PoseTest
+    rm "$vr/classes/dev/voxyquest/vivecraft/PoseTest.class"
     cp "$vr/device.jar" "$vr/voxyxr.jar"
     jar uf "$vr/voxyxr.jar" -C "$vr/classes" . -C "$dst/classes" dev
-    java -ea -cp "$vr/classes:$dst/libraries/*" dev.voxyquest.vivecraft.PoseTest
     (cd "$vr" && java -Dvoxy.checkOnly=true --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:check.jar -cp "check.jar:loader/*:../client.jar:../libraries/*" dev.voxyquest.runtime.FabricCheck "$vr/vivecraft.jar" "$vr/voxyxr.jar")
     cp "$vr/voxyxr.jar" "$dst/assets/"
 )

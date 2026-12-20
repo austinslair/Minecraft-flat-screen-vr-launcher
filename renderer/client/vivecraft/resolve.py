@@ -89,5 +89,5 @@ with props.open('a') as out:
     out.write('window='+mapped[window]+'\n')
 color=mapped['fxt','c','()Lcom/mojang/blaze3d/textures/GpuTexture;']
 print('Intermediary bindings',mapped[window],color)
-source=Path('renderer/client/vivecraft/QuestRenderer.java')
-(root/'QuestRenderer.java').write_text(source.read_text().replace('VOXY_COLOR',color))
+if color!='method_30277':
+    raise ValueError('Changed RenderTarget.getColorTexture mapping')

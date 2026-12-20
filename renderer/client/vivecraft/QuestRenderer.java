@@ -29,7 +29,7 @@ public final class QuestRenderer extends VRRenderer {
     public long[] textures(){
         long[] packed=new long[2];
         for(int i=0;i<2;i++){
-            var texture=framebufferEye[i].VOXY_COLOR();
+            var texture=framebufferEye[i].method_30277();
             long id=((dev.voxyquest.runtime.Gles.Resource)texture).voxyTexture();
             packed[i]=(id<<32)|((long)texture.getWidth(0)<<16)|texture.getHeight(0);
         }

@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as tmp:
 # Feed a known pair of poses through the real Vivecraft game tick once in
 # this emulator job only. Verify two separate client-owned color textures.
 loop=Path('renderer/client/QuestLoop.java')
-loop.write_text(loop.read_text().replace('private static boolean advance;','private static boolean advance; private static int attempts;')
+loop.write_text(loop.read_text().replace('private static boolean advance;','private static boolean advance; private static int attempts,completedPairs;')
     .replace('if(!Gles.xrFrame()){', """
             if(Gles.probe){
                 Gles.probe=false;
@@ -129,6 +129,7 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                 if(pair==null && ++attempts<8){Gles.probe=true;return;}
                 if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
                     throw new AssertionError("Invalid Vivecraft stereo pair");
+                if(++completedPairs<3){Gles.probe=true;return;}
                 ClientEntry.stage("GLES Vivecraft stereo pair verified");
                 return;
             }

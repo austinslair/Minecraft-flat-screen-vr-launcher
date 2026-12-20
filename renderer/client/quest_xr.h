@@ -84,6 +84,22 @@ struct LiveSession : Session<LiveSession> {
         ANativeActivity app{};
         app.vm=art;app.clazz=activity;
         if(!open(&app,current->config) || !controls()) return false;
+        // Vivecraft consumes room coordinates in metres above the floor.
+        // Keep the same origin for views, head, hands and layer submission.
+        XrReferenceSpaceCreateInfo room{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        room.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_STAGE;
+        room.poseInReferenceSpace.orientation.w=1;
+        XrSpace floor=XR_NULL_HANDLE;
+        auto result=xrCreateReferenceSpace(session,&room,&floor);
+        if(result==XR_ERROR_REFERENCE_SPACE_UNSUPPORTED){
+            // LOCAL normally starts at eye level. Move its origin down by
+            // Vivecraft's standard standing eye height on runtimes without STAGE.
+            room.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_LOCAL;
+            room.poseInReferenceSpace.position.y=-1.62f;
+            CHECK(xrCreateReferenceSpace(session,&room,&floor));
+        }else if(result!=XR_SUCCESS) return false;
+        xrDestroySpace(space);
+        space=floor;
         XrReferenceSpaceCreateInfo viewSpace{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
         viewSpace.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_VIEW;
         viewSpace.poseInReferenceSpace.orientation.w=1;
