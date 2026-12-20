@@ -134,6 +134,7 @@ public final class Gles implements AutoCloseable {
     public static native void bind(int location,int slot,int target,int texture,int sampler);
     public static native void vertices(int buffer,int stride);
     public static native void attribute(int index,int count,int type,boolean normalized,int stride,long offset);
+    public static native int indexedBatch(int[] commands,int size);
     public static native int draw(int mode,int index,int bytes,int first,int count,int instances);
     public static native long fence();
     public static native int waitFence(long sync,long nanos);

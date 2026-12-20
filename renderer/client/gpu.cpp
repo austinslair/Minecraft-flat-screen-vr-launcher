@@ -530,6 +530,32 @@ JNIEXPORT void JNICALL GPU(attribute)(JNIEnv*,jclass,jint index,jint count,jint 
     if(!normalized && type!=GL_FLOAT) glVertexAttribIPointer(index,count,type,stride,ptr);
     else glVertexAttribPointer(index,count,type,normalized,stride,ptr);
 }
+// Each six-word command is a UBO range or an indexed draw. No pinned
+// Java arrays across driver calls, and only one error query per packet.
+JNIEXPORT jint JNICALL GPU(indexedBatch)(JNIEnv* env,jclass,jintArray data,jint size){
+    jint words[128*6];
+    if(!data || size<=0 || size>128*6 || size%6 || size>env->GetArrayLength(data)) return GL_INVALID_VALUE;
+    env->GetIntArrayRegion(data,0,size,words);
+    if(env->ExceptionCheck()) return GL_INVALID_VALUE;
+    GLuint bound=0;
+    for(int i=0;i<size;i+=6){
+        const jint* cmd=words+i;
+        GLuint id=cmd[1];
+        if(cmd[0]==-1){
+            glBindBufferRange(GL_UNIFORM_BUFFER,cmd[2],id,cmd[3],cmd[4]);
+            continue;
+        }
+        if(bound!=id){
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,id);
+            bound=id;
+        }
+        auto offset=reinterpret_cast<const void*>(static_cast<intptr_t>(cmd[3])*cmd[2]);
+        GLenum type=cmd[2]==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT;
+        if(cmd[5]==1) glDrawElements(cmd[0],cmd[4],type,offset);
+        else glDrawElementsInstanced(cmd[0],cmd[4],type,offset,cmd[5]);
+    }
+    return glGetError();
+}
 JNIEXPORT jint JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,jint first,jint count,jint instances){
     if(index){
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index);

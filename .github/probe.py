@@ -252,6 +252,7 @@ script=script.replace('        for tick in {1..60}; do', '''        adb shell ru
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
+      grep -F 'Quest performance true view 4 simulation 5 entities 0.5' history.txt
       grep -q '^GLES Vivecraft stereo pair verified' history.txt
       adb logcat -d -s VoxyWindow:I > vr-activation.txt
       grep -F "Vivecraft settings requested immersive activity" vr-activation.txt

@@ -22,6 +22,22 @@ final class Pass implements RenderPass {
     // transfers may change native state, so never reuse across batch boundaries.
     private Programs.Program batch;
     private GpuBuffer batchVertex;
+    // One render thread. Keep ordered uniform changes and indexed draws in
+    // one reusable packet until a vertex stream change or end of batch.
+    private static final int[] commands=new int[128*6];
+    private int used;
+    private void emit(int op,int id,int a,int b,int c,int d){
+        if(used==commands.length) flushCommands();
+        commands[used++]=op;commands[used++]=id;commands[used++]=a;
+        commands[used++]=b;commands[used++]=c;commands[used++]=d;
+    }
+    private void flushCommands(){
+        if(used==0) return;
+        int size=used;
+        used=0;
+        int error=Gles.indexedBatch(commands,size);
+        if(error!=0) throw new IllegalStateException("GLES batch error "+error+" in "+pipeline.getLocation());
+    }
     private RenderPipeline pipeline;
     private GpuBuffer vertex,index;
     private VertexFormat.a indexType;
@@ -78,7 +94,12 @@ final class Pass implements RenderPass {
         if(batch!=null && (previous==null || previous.buffer()!=data.buffer() ||
                 previous.offset()!=data.offset() || previous.length()!=data.length())){
             int block=batch.location(name,true);
-            if(block>=0) Gles.uniform(block,encoder.buffer(data).id,data.offset(),data.length());
+            if(block>=0){
+                if(data.offset()>Integer.MAX_VALUE || data.length()>Integer.MAX_VALUE){
+                    flushCommands();
+                    Gles.uniform(block,encoder.buffer(data).id,data.offset(),data.length());
+                }else emit(-1,encoder.buffer(data).id,block,(int)data.offset(),(int)data.length(),0);
+            }
         }
     }
     public void setVertexBuffer(int slot,GpuBuffer b){
@@ -165,6 +186,11 @@ final class Pass implements RenderPass {
             case "DEBUG_LINE_STRIP" -> 3;
             default -> throw new UnsupportedOperationException(pipeline.getVertexFormatMode().name());
         };
+        if(batch!=null && buffer!=0){
+            emit(mode,buffer,bytes,first,count,instances);
+            return;
+        }
+        flushCommands();
         int error=Gles.draw(mode,buffer,bytes,first,count,instances);
         if(error!=0) throw new IllegalStateException("GLES draw error "+error+" in "+pipeline.getLocation());
         if(!terrain && terrainPass && count>0 && instances>0){
@@ -193,6 +219,7 @@ final class Pass implements RenderPass {
             throw new IllegalArgumentException("Index buffer range");
         if(batch==null) prepare(base);
         else if(vertex!=batchVertex){
+            flushCommands();
             vertices(base);
             batchVertex=vertex;
         }
@@ -212,6 +239,7 @@ final class Pass implements RenderPass {
                     batchVertex=vertex;
                 }
             }
-        }finally{batch=null;batchVertex=null;}
+            flushCommands();
+        }finally{used=0;batch=null;batchVertex=null;}
     }
 }
