@@ -31,7 +31,7 @@ public final class VoxyDevice implements GpuDevice {
     public int getMaxSupportedAnisotropy(){return 1;}
     public boolean isDebuggingEnabled(){return false;}
     public List<String> getLastDebugMessages(){return List.of();}
-    public void close(){programs.clear();gl.close();}
+    public void close(){transfers.close();programs.clear();gl.close();}
 
     final class Buffer extends GpuBuffer {
         int id;

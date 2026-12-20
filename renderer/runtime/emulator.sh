@@ -79,7 +79,7 @@ for i in {1..64}; do
           adb shell pidof dev.voxyquest.client:openjdk >/dev/null || break
           if adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log 2>/dev/null | grep -q "ClassNotFoundException: io.netty"; then break; fi
           if adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history | grep -q "^GLES terrain draw"; then
-            sleep 6
+            sleep 22
             break
           fi
         done
@@ -114,6 +114,7 @@ for i in {1..64}; do
       grep -q "^GLES presented 300" history.txt
       grep -qi "Close preview" screen.xml
       grep -q "^GLES terrain draw " history.txt
+      adb shell pidof dev.voxyquest.client:openjdk >/dev/null
       echo "300 live frames and a terrain draw verified."
       exit 0
     fi

@@ -197,6 +197,31 @@ JNIEXPORT jboolean JNICALL GPU(unmap)(JNIEnv*,jclass,jint id){
     glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     return ok;
 }
+JNIEXPORT jboolean JNICALL GPU(readback)(JNIEnv*,jclass,jint texture,jint level,jint buffer,jlong offset,
+                                         jint x,jint y,jint width,jint height){
+    GLint previous=0,pack=0,alignment=0,row=0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&pack);
+    glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);
+    glGetIntegerv(GL_PACK_ROW_LENGTH,&row);
+    GLuint fb=0;
+    glGenFramebuffers(1,&fb);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,fb);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,level);
+    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(ok){
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,buffer);
+        glPixelStorei(GL_PACK_ALIGNMENT,1);
+        glPixelStorei(GL_PACK_ROW_LENGTH,0);
+        glReadPixels(x,y,width,height,GL_RGBA,GL_UNSIGNED_BYTE,reinterpret_cast<void*>(offset));
+        glPixelStorei(GL_PACK_ALIGNMENT,alignment);
+        glPixelStorei(GL_PACK_ROW_LENGTH,row);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,previous);
+    glDeleteFramebuffers(1,&fb);
+    return ok && glGetError()==GL_NO_ERROR;
+}
 JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject dest){
     constexpr int w=1,h=1;
     auto ptr=env->GetDirectBufferAddress(dest);

@@ -157,7 +157,30 @@ final class Transfers implements CommandEncoder {
         copyTextureToBuffer(t,dst,offset,done,level,0,0,t.getWidth(level),t.getHeight(level));
     }
     public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level,int x,int y,int w,int h){
-        throw new UnsupportedOperationException("Asynchronous texture readback");
+        gl.check();
+        Objects.requireNonNull(done);
+        if(t.getFormat()!=TextureFormat.RGBA8 || level<0 || level>=t.getMipLevels() ||
+            w<1 || h<1 || x<0 || y<0 || x>t.getWidth(level)-w || y>t.getHeight(level)-h ||
+            offset<0 || offset>dst.size()-4L*w*h)
+            throw new IllegalArgumentException("Invalid RGBA readback");
+        var target=buffer(dst.slice(offset,4L*w*h));
+        if(!Gles.readback(attachment(t),texture(t).mip(level),target.id,offset,x,y,w,h))
+            throw new IllegalStateException("Readback failed: "+t.getLabel());
+        pending.addLast(new Readback(createFence(),done));
+    }
+    private record Readback(GpuFence fence,Runnable done){}
+    private final ArrayDeque<Readback> pending=new ArrayDeque<>();
+    private void completeReads(){
+        // Commands finish in order. Never stall a frame to wait for a screenshot.
+        while(!pending.isEmpty() && pending.getFirst().fence.awaitCompletion(0)){
+            var read=pending.removeFirst();
+            read.fence.close();
+            read.done.run();
+        }
+    }
+    void close(){
+        for(var read:pending) read.fence.close();
+        pending.clear();
     }
     public void copyTextureToTexture(GpuTexture src,GpuTexture dst,int level,int dx,int dy,int sx,int sy,int w,int h){
         gl.check();
@@ -177,6 +200,7 @@ final class Transfers implements CommandEncoder {
             throw new IllegalArgumentException("Unsupported display view");
         if(!Gles.present(attachment(view.texture()),view.getWidth(0),view.getHeight(0)))
             throw new IllegalStateException("Could not present startup frame");
+        completeReads();
         ClientPlatform.dispatchPointer();
         if(++presented==1 || presented==60 || presented==300){
             try{ClientEntry.stage("GLES presented "+presented);}
