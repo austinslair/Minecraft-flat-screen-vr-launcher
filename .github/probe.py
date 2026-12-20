@@ -106,6 +106,10 @@ with tempfile.TemporaryDirectory() as tmp:
 loop=Path('renderer/client/QuestLoop.java')
 loop.write_text(loop.read_text().replace('private static boolean advance;','private static boolean advance; private static int attempts,completedPairs;')
     .replace('if(!Gles.xrFrame()){', """
+            if(!Gles.probe && java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("probe-join"))){
+                ClientEntry.stage("GLES starting VR during world join");
+                Gles.probe=true;
+            }
             if(Gles.probe){
                 Gles.probe=false;
                 if(!FRAME.valid()){
@@ -117,7 +121,7 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                     try{settings.vrEnabled=true;change.invoke(option);}
                     finally{settings.vrEnabled=previous;}
                 }
-                float[] poses=new float[45];
+                float[] poses=new float[61];
                 poses[1]=1.62f;poses[6]=1;
                 for(int i=0;i<2;i++){
                     int o=7+i*11;
@@ -127,7 +131,7 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                     poses[k]=1;poses[k+1]=i==0?.24f:-.24f;
                     poses[k+2]=1.2f;poses[k+3]=-.3f;poses[k+7]=1;
                 }
-                ClientEntry.stage("Starting Vivecraft stereo check");
+                if(!FRAME.valid()) ClientEntry.stage("Starting Vivecraft stereo check");
                 long[] pair;
                 try{pair=render(384,384,poses,new float[5]);}
                 catch(Throwable err){
@@ -135,10 +139,25 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                     for(var at:err.getStackTrace()) ClientEntry.stage("GLES at "+at);
                     throw err;
                 }
+                if(!Gles.terrainReady){Gles.probe=true;return;}
                 if(pair==null && ++attempts<8){Gles.probe=true;return;}
                 if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
                     throw new AssertionError("Invalid Vivecraft stereo pair");
                 if(++completedPairs<3){Gles.probe=true;return;}
+                int sample=Gles.texture(0x8058,1,1,1,1,false);
+                var pixel=java.nio.ByteBuffer.allocateDirect(4);
+                try{
+                    for(long packed:pair){
+                        int nonBlack=0;
+                        for(int y=64;y<384;y+=64) for(int x=64;x<384;x+=64){
+                            if(!Gles.blit((int)(packed>>>32),sample,0,0,x,y,0,0,1,1,false) ||
+                               !Gles.readPixel(sample,pixel)) throw new AssertionError("Eye readback failed");
+                            if((pixel.get(0)|pixel.get(1)|pixel.get(2))!=0) nonBlack++;
+                        }
+                        ClientEntry.stage("GLES eye pixels "+nonBlack+"/25");
+                        if(nonBlack==0) throw new AssertionError("Black Vivecraft eye");
+                    }
+                }finally{Gles.releaseTexture(sample);}
                 ClientEntry.stage("GLES Vivecraft stereo pair verified");
                 return;
             }
@@ -147,12 +166,15 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
 # QuestLoop is compiled against the intermediary game after the device. Use
 # a flag in Gles, shared by the device and the Fabric client, for the trigger.
 gles=Path('renderer/client/Gles.java')
-gles.write_text(gles.read_text().replace('public interface Resource','public static boolean probe; public interface Resource'))
-render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;Gles.probe=true;"))
+gles.write_text(gles.read_text().replace('public interface Resource','public static boolean probe,terrainReady; public interface Resource'))
+render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;Gles.terrainReady=true;"))
 
 # Exercise a normal Save and Quit, then reopen the same emulator-only demo.
 script=emulator.read_text().replace('      for dir in app_voxyclient app_voxyclient/demo; do', '''      adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log | grep -A 35 -E 'Failed to initialize VR|Starting Vivecraft stereo check|Failed to setup VR|Vivecraft:.*[Ee]rror' | tail -110 | cut -c1-240 || true
       for dir in app_voxyclient app_voxyclient/demo; do''')
+script=script.replace('        for tick in {1..60}; do', '''        sleep 2
+        adb shell run-as dev.voxyquest.client touch app_voxyclient/probe-join
+        for tick in {1..75}; do''')
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""

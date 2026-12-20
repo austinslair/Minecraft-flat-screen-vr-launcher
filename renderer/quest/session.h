@@ -159,7 +159,7 @@ template<class Content> struct Session {
         return true;
     }
 
-    bool makeChain(XrSwapchainCreateInfo& ci,std::vector<GLuint>& names) {
+    bool makeChain(XrSwapchainCreateInfo& ci,std::vector<GLuint>& names,XrSwapchain* singleEye=nullptr) {
         constexpr auto stereo = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
         XrViewConfigurationView views[2]{{XR_TYPE_VIEW_CONFIGURATION_VIEW},{XR_TYPE_VIEW_CONFIGURATION_VIEW}};
         uint32_t count;
@@ -173,12 +173,21 @@ template<class Content> struct Session {
         ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
         ci.width = views[0].recommendedImageRectWidth;
         ci.height = views[0].recommendedImageRectHeight;
-        ci.arraySize = 2;
+        ci.arraySize = singleEye?1:2;
+        if(singleEye){
+            // Limit transient memory and fill cost while Minecraft builds chunks.
+            // Scale both dimensions together and retain the runtime FOV.
+            float scale=std::min(1.f,1440.f/std::max(ci.width,ci.height));
+            ci.width=uint32_t(ci.width*scale)&~1u;
+            ci.height=uint32_t(ci.height*scale)&~1u;
+            ci.usageFlags|=XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
+        }
         ci.mipCount = ci.faceCount = ci.sampleCount = 1;
-        CHECK(xrCreateSwapchain(session, &ci, &chain));
-        CHECK(xrEnumerateSwapchainImages(chain, 0, &count, nullptr));
+        auto& target=singleEye?*singleEye:chain;
+        CHECK(xrCreateSwapchain(session, &ci, &target));
+        CHECK(xrEnumerateSwapchainImages(target, 0, &count, nullptr));
         std::vector<XrSwapchainImageOpenGLESKHR> images(count, XrSwapchainImageOpenGLESKHR{XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
-        CHECK(xrEnumerateSwapchainImages(chain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())));
+        CHECK(xrEnumerateSwapchainImages(target, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())));
         for (auto& image : images) names.push_back(image.image);
         return true;
     }

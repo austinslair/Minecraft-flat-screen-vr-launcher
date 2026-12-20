@@ -116,6 +116,10 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         } catch (IOException ignored) {}
         StringBuilder result = new StringBuilder("Stopped during ").append(step);
         if(client()){
+            try(BufferedReader latest=Files.newBufferedReader(root.resolve("client-stage"))){
+                String last=latest.readLine();
+                if(last!=null) result.append("\nLast step ").append(last,0,Math.min(200,last.length()));
+            }catch(IOException ignored){}
             try(BufferedReader history=Files.newBufferedReader(root.resolve("client-history"))){
                 String line;
                 while((line=history.readLine())!=null){
@@ -130,7 +134,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
             try {
                 ActivityManager manager = getSystemService(ActivityManager.class);
                 for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(null,0,8)) {
-                    if (!info.getProcessName().equals(getPackageName()+":openjdk") ||
+                    if (!(info.getProcessName().equals(getPackageName()+":openjdk") || info.getProcessName().equals(getPackageName()+":voxyclient")) ||
                             info.getTimestamp() < startedAt) continue;
                     result.append("\nAndroid exit reason ").append(info.getReason())
                           .append("   status ").append(info.getStatus());

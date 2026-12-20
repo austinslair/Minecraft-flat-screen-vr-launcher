@@ -3,7 +3,7 @@ import org.joml.Matrix4f;
 public class PoseTest {
     public static void main(String[] args){
         QuestFrame frame=new QuestFrame();
-        float[] d=new float[45];
+        float[] d=new float[61];
         d[0]=2;d[1]=1.7f;d[6]=1;
         for(int i=0;i<2;i++){
             int o=7+i*11;
@@ -19,6 +19,16 @@ public class PoseTest {
         assert tracked[0] && !tracked[1] && hands[0].m30()==2.3f;
         assert Math.abs(frame.ipd()-.064f)<1e-5 && b.m30()<0 && c.m30()>0 && b.m31()==0;
         assert frame.projection(0,.01f,100).m20()<0 && frame.projection(1,.01f,100).m20()>0;
+        // Turn 90 degrees, with the runtime reporting eye offsets in world Z.
+        d[4]=d[6]=d[11]=d[13]=d[22]=d[24]=(float)Math.sqrt(.5);
+        d[7]=d[18]=2; d[9]=.032f; d[20]=-.032f;
+        d[45]=1; d[46]=2.25f; d[49]=d[52]=(float)Math.sqrt(.5);
+        frame.locate(1440,1440,d);
+        frame.copy(a,b,c,hands,tracked);
+        assert Math.abs(b.m30()+.032f)<1e-5 && Math.abs(c.m30()-.032f)<1e-5;
+        assert Math.abs(a.mul(b,new Matrix4f()).m32()-.032f)<1e-5;
+        assert hands[0].m30()==2.25f && Math.abs(hands[0].m11())<1e-5;
+        assert Math.abs(hands[0].mul(frame.tip(0),new Matrix4f()).m11()-1)<1e-5;
         d[7]=Float.NaN;
         try{frame.locate(1,1,d);throw new AssertionError();}catch(IllegalArgumentException expected){}
         assert !frame.valid();

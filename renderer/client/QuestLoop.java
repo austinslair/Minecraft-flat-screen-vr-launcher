@@ -53,7 +53,16 @@ public final class QuestLoop {
             settings.worldRotation=(settings.worldRotation+360+Math.copySign(30f,controls[2]))%360;
             turned=true;
         }
-        invoke();
+        if(!VRState.VR_INITIALIZED){
+            // Avoid building a second menu world while the integrated server starts.
+            // Restore the preference immediately after Vivecraft initializes.
+            var settings=org.vivecraft.client_vr.ClientDataHolderVR.getInstance().vrSettings;
+            var previous=settings.menuWorldSelection;
+            try{
+                settings.menuWorldSelection=org.vivecraft.client_vr.settings.VRSettings.MenuWorld.NONE;
+                invoke();
+            }finally{settings.menuWorldSelection=previous;}
+        }else invoke();
         // Vivecraft deliberately delays initialization for one connecting frame.
         if(!VRState.VR_INITIALIZED && VRState.VR_ENABLED) return null;
         if(!VRState.VR_INITIALIZED) throw new IllegalStateException("Vivecraft initialization failed. See latest.log");

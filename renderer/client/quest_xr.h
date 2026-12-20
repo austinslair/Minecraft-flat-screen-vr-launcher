@@ -5,15 +5,17 @@ namespace {
 JavaVM* art=nullptr;
 jobject requested=nullptr;
 struct LiveSession : Session<LiveSession> {
-    std::unique_ptr<voxy::Stereo> stereo;
+    XrSwapchain eyes[2]{};
+    std::vector<GLuint> images[2];
+    GLuint dest=0;
     jobject activity=nullptr;
     bool active=false,focused=false;
     int w=0,h=0;
     GLuint read=0;
     XrSpace head{};
     XrActionSet set{};
-    XrAction actions[10]{};
-    XrSpace aims[2]{};
+    XrAction actions[12]{};
+    XrSpace poses[4]{};
     jlong textures[2]{};
     float input[7]{};
     JNIEnv* game=nullptr;
@@ -25,10 +27,10 @@ struct LiveSession : Session<LiveSession> {
         strcpy(info.localizedActionSetName,"Minecraft");
         CHECK(xrCreateActionSet(instance,&info,&set));
         const char* paths[]={"left/input/thumbstick","right/input/thumbstick","right/input/trigger/value",
-            "left/input/trigger/value","right/input/a/click","right/input/b/click","left/input/x/click","left/input/y/click","right/input/aim/pose","left/input/aim/pose"};
-        const char* names[]={"move","turn","attack","use","jump","menu","inventory","return_to_launcher","right_aim","left_aim"};
-        XrActionSuggestedBinding bindings[10]{};
-        for(int i=0;i<10;++i){
+            "left/input/trigger/value","right/input/a/click","right/input/b/click","left/input/x/click","left/input/y/click","right/input/aim/pose","left/input/aim/pose","right/input/grip/pose","left/input/grip/pose"};
+        const char* names[]={"move","turn","attack","use","jump","menu","inventory","return_to_launcher","right_aim","left_aim","right_grip","left_grip"};
+        XrActionSuggestedBinding bindings[12]{};
+        for(int i=0;i<12;++i){
             XrActionCreateInfo action{XR_TYPE_ACTION_CREATE_INFO};
             action.actionType=i<2?XR_ACTION_TYPE_VECTOR2F_INPUT:i<4?XR_ACTION_TYPE_FLOAT_INPUT:i<8?XR_ACTION_TYPE_BOOLEAN_INPUT:XR_ACTION_TYPE_POSE_INPUT;
             strcpy(action.actionName,names[i]);
@@ -40,17 +42,17 @@ struct LiveSession : Session<LiveSession> {
         }
         XrInteractionProfileSuggestedBinding hints{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         CHECK(xrStringToPath(instance,"/interaction_profiles/oculus/touch_controller",&hints.interactionProfile));
-        hints.countSuggestedBindings=10;
+        hints.countSuggestedBindings=12;
         hints.suggestedBindings=bindings;
         CHECK(xrSuggestInteractionProfileBindings(instance,&hints));
         XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
         attach.countActionSets=1;attach.actionSets=&set;
         CHECK(xrAttachSessionActionSets(session,&attach));
-        for(int i=0;i<2;i++){
+        for(int i=0;i<4;i++){
             XrActionSpaceCreateInfo where{XR_TYPE_ACTION_SPACE_CREATE_INFO};
             where.action=actions[i+8];
             where.poseInActionSpace.orientation.w=1;
-            CHECK(xrCreateActionSpace(session,&where,&aims[i]));
+            CHECK(xrCreateActionSpace(session,&where,&poses[i]));
         }
         return true;
     }
@@ -105,52 +107,51 @@ struct LiveSession : Session<LiveSession> {
         viewSpace.poseInReferenceSpace.orientation.w=1;
         CHECK(xrCreateReferenceSpace(session,&viewSpace,&head));
         XrSwapchainCreateInfo ci{};
-        std::vector<GLuint> images;
-        if(!makeChain(ci,images)) return false;
+        for(unsigned i=0;i<2;i++){
+            if(!makeChain(ci,images[i],&eyes[i])) return false;
+        }
         w=ci.width;h=ci.height;
-        stereo=std::make_unique<voxy::Stereo>();
-        if(!stereo->attach(session,space,chain,w,h,images.data(),images.size())) return false;
         glGenFramebuffers(1,&read);
+        glGenFramebuffers(1,&dest);
+        if(!read || !dest) return false;
         auto cls=env->FindClass("dev/voxyquest/runtime/QuestLoop");
         if(!cls) return false;
         bridge=static_cast<jclass>(env->NewGlobalRef(cls));
         render=env->GetStaticMethodID(bridge,"render","(II[F[F)[J");
         return render!=nullptr;
     }
-    static bool draw(void* user,unsigned eye,const XrView& view,XrTime time) noexcept{
-        auto& s=*static_cast<LiveSession*>(user);
-        auto env=s.game;
-        GLint dest=0;
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&dest);
-        glBindFramebuffer(GL_FRAMEBUFFER,0);
-        if(eye==0){
+    bool renderPair(const XrView (&views)[2],XrTime time){
+            auto& s=*this;
+            auto env=game;
             constexpr auto valid=XR_SPACE_LOCATION_POSITION_VALID_BIT|XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
             XrSpaceLocation center{XR_TYPE_SPACE_LOCATION};
             if(xrLocateSpace(s.head,s.space,time,&center)!=XR_SUCCESS ||
                (center.locationFlags&valid)!=valid) return false;
-            float data[45]{};
+            float data[61]{};
             auto pose=[](float* out,const XrPosef& p){
                 out[0]=p.position.x;out[1]=p.position.y;out[2]=p.position.z;
                 out[3]=p.orientation.x;out[4]=p.orientation.y;out[5]=p.orientation.z;out[6]=p.orientation.w;
             };
             pose(data,center.pose);
             for(int i=0;i<2;i++){
-                const auto& v=s.stereo->locatedView(i);
+                const auto& v=views[i];
                 float* out=data+7+i*11;
                 pose(out,v.pose);
                 out[7]=v.fov.angleLeft;out[8]=v.fov.angleRight;out[9]=v.fov.angleDown;out[10]=v.fov.angleUp;
+            }
+            for(int i=0;i<4;i++){
                 XrSpaceLocation aim{XR_TYPE_SPACE_LOCATION};
-                if(s.focused && xrLocateSpace(s.aims[i],s.space,time,&aim)==XR_SUCCESS &&
+                if(s.focused && xrLocateSpace(s.poses[i],s.space,time,&aim)==XR_SUCCESS &&
                    (aim.locationFlags&valid)==valid){
                     data[29+i*8]=1;
                     pose(data+30+i*8,aim.pose);
                 }
             }
-            auto values=env->NewFloatArray(45);
+            auto values=env->NewFloatArray(61);
             if(!values) return false;
             auto controls=env->NewFloatArray(5);
             if(!controls){env->DeleteLocalRef(values);return false;}
-            env->SetFloatArrayRegion(values,0,45,data);
+            env->SetFloatArrayRegion(values,0,61,data);
             env->SetFloatArrayRegion(controls,0,5,s.input);
             auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(s.bridge,s.render,s.w,s.h,values,controls));
             env->DeleteLocalRef(values);env->DeleteLocalRef(controls);
@@ -158,16 +159,79 @@ struct LiveSession : Session<LiveSession> {
             env->GetLongArrayRegion(ids,0,2,s.textures);
             env->DeleteLocalRef(ids);
             if(env->ExceptionCheck()) return false;
+            return textures[0] && textures[1] && (textures[0]>>32)!=(textures[1]>>32);
+    }
+
+    // Each eye has its own ordinary 2D image and independent acquisition index.
+    // Acquire after rendering so a loading tick never holds a compositor image.
+    bool copyEye(unsigned eye){
+        auto swap=eyes[eye];
+        uint32_t index=0;
+        XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+        CHECK(xrAcquireSwapchainImage(swap,&acquire,&index));
+        XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+        wait.timeout=XR_INFINITE_DURATION;
+        CHECK(xrWaitSwapchainImage(swap,&wait));
+        bool ok=index<images[eye].size();
+        if(ok){
+            jlong frame=textures[eye];
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,GLuint(frame>>32),0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dest);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,images[eye][index],0);
+            ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
+               glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+            glDisable(GL_SCISSOR_TEST);
+            glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+            if(ok) glBlitFramebuffer(0,0,(frame>>16)&65535,frame&65535,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
+            glBindFramebuffer(GL_FRAMEBUFFER,0);
+            glFlush();
+            ok=ok && glGetError()==GL_NO_ERROR;
         }
-        jlong frame=s.textures[eye];
-        if(!frame) return false;
-        glBindFramebuffer(GL_READ_FRAMEBUFFER,s.read);
-        glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,GLuint(frame>>32),0);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dest);
-        glDisable(GL_SCISSOR_TEST);
-        glBlitFramebuffer(0,0,(frame>>16)&65535,frame&65535,0,0,s.w,s.h,GL_COLOR_BUFFER_BIT,GL_LINEAR);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
-        return glGetError()==GL_NO_ERROR;
+        CHECK(xrReleaseSwapchainImage(swap,nullptr));
+        if(!ok) INFO("Eye %u copy failed",eye);
+        return ok;
+    }
+
+    bool frame(){
+        XrFrameWaitInfo wait{XR_TYPE_FRAME_WAIT_INFO};
+        XrFrameState state{XR_TYPE_FRAME_STATE};
+        CHECK(xrWaitFrame(session,&wait,&state));
+        XrFrameBeginInfo begin{XR_TYPE_FRAME_BEGIN_INFO};
+        if(XR_FAILED(xrBeginFrame(session,&begin))) return false;
+        pollControls();
+        XrCompositionLayerProjectionView projection[2]{};
+        XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+        layer.space=space;layer.viewCount=2;layer.views=projection;
+        auto base=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer);
+        XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO};
+        end.displayTime=state.predictedDisplayTime;
+        end.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        bool ok=(int(input[4])&32)==0;
+        if(ok && state.shouldRender){
+            XrViewLocateInfo query{XR_TYPE_VIEW_LOCATE_INFO};
+            query.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+            query.displayTime=end.displayTime;query.space=space;
+            XrView views[2]{{XR_TYPE_VIEW},{XR_TYPE_VIEW}};
+            XrViewState tracking{XR_TYPE_VIEW_STATE};
+            uint32_t count=0;
+            constexpr auto valid=XR_VIEW_STATE_POSITION_VALID_BIT|XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+            ok=xrLocateViews(session,&query,&tracking,2,&count,views)==XR_SUCCESS && count==2;
+            if(ok && (tracking.viewStateFlags&valid)==valid && renderPair(views,end.displayTime)){
+                for(unsigned i=0;i<2 && ok;i++){
+                    projection[i].type=XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
+                    projection[i].pose=views[i].pose;
+                    projection[i].fov=views[i].fov;
+                    projection[i].subImage={eyes[i],{{0,0},{w,h}},0};
+                    ok=copyEye(i);
+                }
+                if(ok){end.layerCount=1;end.layers=&base;}
+            }
+        }
+        CHECK(xrEndFrame(session,&end));
+        return ok && !game->ExceptionCheck();
     }
     bool tick(JNIEnv* env){
         game=env;
@@ -189,17 +253,14 @@ struct LiveSession : Session<LiveSession> {
             }else if(state==XR_SESSION_STATE_EXITING || state==XR_SESSION_STATE_LOSS_PENDING) return false;
         }
         if(!active){std::this_thread::sleep_for(std::chrono::milliseconds(8));return true;}
-        pollControls();
-        if((int(input[4])&32)!=0) return false;
-        bool sent=false;
-        CHECK(stereo->frame(draw,this,sent));
-        return !env->ExceptionCheck();
+        return frame();
     }
     void shutdown(JNIEnv* env,JNIEnv* androidEnv){
         if(bridge) env->DeleteGlobalRef(bridge);
         if(read) glDeleteFramebuffers(1,&read);
-        stereo.reset();
-        for(auto aim:aims) if(aim) xrDestroySpace(aim);
+        if(dest) glDeleteFramebuffers(1,&dest);
+        for(auto eye:eyes) if(eye) xrDestroySwapchain(eye);
+        for(auto aim:poses) if(aim) xrDestroySpace(aim);
         if(head) xrDestroySpace(head);
         if(set) xrDestroyActionSet(set);
         display=EGL_NO_DISPLAY; // borrowed EGL context belongs to Minecraft

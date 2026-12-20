@@ -8,6 +8,8 @@ import org.joml.Vector3f;
 public final class QuestFrame {
     private final Matrix4f[] eyes={new Matrix4f(),new Matrix4f()};
     private final Matrix4f[] hands={new Matrix4f(),new Matrix4f()};
+    private final Matrix4f[] tips={new Matrix4f(),new Matrix4f()};
+    private final Matrix4f aimPose=new Matrix4f();
     private final boolean[] tracked=new boolean[2];
     private final float[][] planes=new float[2][4];
     private final Matrix4f head=new Matrix4f();
@@ -26,10 +28,10 @@ public final class QuestFrame {
         out.translationRotate(position,orientation.normalize());
     }
 
-    // head (7), two views (pose and left/right/down/up angles), right and left aims (valid + pose)
+    // head (7), two views (pose and left/right/down/up angles), right/left aims and grips (valid + pose)
     public void locate(int w,int h,float[] data) {
         valid=false;
-        if(w<=0 || h<=0 || data.length!=45) throw new IllegalArgumentException("Invalid OpenXR view data");
+        if(w<=0 || h<=0 || data.length!=61) throw new IllegalArgumentException("Invalid OpenXR view data");
         pose(head,data,0);
         head.invertAffine(inverse);
         for(int i=0;i<2;i++) {
@@ -44,8 +46,20 @@ public final class QuestFrame {
             }
             if(!(f[0]<f[1] && f[2]<f[3])) throw new IllegalArgumentException("Reversed OpenXR frustum");
             int aim=29+i*8;
-            tracked[i]=data[aim]==1;
-            if(tracked[i]) pose(hands[i],data,aim+1);
+            int grip=aim+16;
+            boolean pointing=data[aim]==1,holding=data[grip]==1;
+            tracked[i]=holding || pointing;
+            tips[i].identity();
+            if(holding){
+                pose(hands[i],data,grip+1);
+                if(pointing){
+                    // Vivecraft uses one origin for both hand and pointer.
+                    // Anchor at the grip and rotate only the pointing direction.
+                    pose(aimPose,data,aim+1);
+                    hands[i].invertAffine(tips[i]).mul(aimPose);
+                    tips[i].setTranslation(0,0,0);
+                }
+            }else if(pointing) pose(hands[i],data,aim+1);
             else hands[i].identity();
         }
         ipd=eyes[0].getTranslation(position).distance(eyes[1].m30(),eyes[1].m31(),eyes[1].m32());
@@ -57,6 +71,7 @@ public final class QuestFrame {
     int width(){requireFrame();return width;}
     int height(){requireFrame();return height;}
     float ipd(){requireFrame();return ipd;}
+    org.joml.Matrix4fc tip(int i){return tips[i];}
     void copy(Matrix4f center,Matrix4f left,Matrix4f right,Matrix4f[] controllers,boolean[] tracking){
         requireFrame();
         center.set(head);left.set(eyes[0]);right.set(eyes[1]);

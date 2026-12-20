@@ -30,8 +30,13 @@ adb install build/runtime/VoxyQuest-Runtime-Check.apk
 adb shell am start -W -n dev.voxyquest.runtime/.RuntimeActivity
 fi
 snapshot() {
-  adb shell uiautomator dump /sdcard/screen.xml >/dev/null
-  adb exec-out cat /sdcard/screen.xml > screen.xml
+  for attempt in 1 2 3 4; do
+    if adb shell uiautomator dump /sdcard/screen.xml >/dev/null &&
+       adb exec-out cat /sdcard/screen.xml > screen.xml && grep -q '</hierarchy>' screen.xml; then return 0; fi
+    sleep 2
+  done
+  adb logcat -d -s AndroidRuntime:E ActivityManager:W | tail -30
+  return 1
 }
 snapshot
 cat screen.xml
@@ -46,8 +51,8 @@ PY
 adb shell input tap "$x" "$y"
 for i in {1..64}; do
   sleep 2
-  snapshot
   if [[ "${1:-}" == client ]]; then
+    if (( i%4==0 )); then snapshot; fi
     stage=$(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-stage 2>/dev/null || true)
     echo "Android client stage: $stage"
     if grep -Eiq 'text="(close"|Stopped during|Runtime stopped)' screen.xml || [[ $stage == "GLES presented 60" || $stage == "GLES presented 300" || $stage == *Error* || $stage == *Exception* ]]; then
@@ -136,6 +141,7 @@ for i in {1..64}; do
     fi
     continue
   fi
+  snapshot
   if [[ "${1:-}" == explorer ]] && grep -qi 'enter vr' screen.xml; then
     adb exec-out screencap -p > setup.png
     adb shell am force-stop dev.voxyquest.explorer

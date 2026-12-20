@@ -45,7 +45,9 @@ public final class QuestProvider extends MCVR {
     @Override protected ControllerType findActiveBindingControllerType(class_304 key){return null;}
     @Override public Vector2fc getPlayAreaSize(){return new Vector2f();}
     @Override public void refreshControllerTransforms(){}
-    @Override public Matrix4fc getControllerComponentTransform(int i,String name){return new Matrix4f();}
+    @Override public Matrix4fc getControllerComponentTransform(int i,String name){
+        return i>=0 && i<2 && "tip".equals(name)?FRAME.tip(i):new Matrix4f();
+    }
     @Override public List<Long> getOrigins(VRInputAction action){return List.of();}
     @Override public String getOriginName(long origin){return "";}
 }
