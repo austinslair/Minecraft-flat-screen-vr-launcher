@@ -36,6 +36,13 @@ final class Programs {
         Objects.requireNonNull(source,"Shader source missing");
         source=source.replaceAll("(?<=\\d)f\\b","")
                      .replaceAll("(textureLod\\([^;\\n]+?,\\s*)MipMapLevel\\s*\\)","$1float(MipMapLevel))");
+        // The 1.21.11 transparency compositor initializes a float array with
+        // integer zeros. Strict GLES compilers require the exact element type.
+        // Leave integer indices, counters and nonzero initializers untouched.
+        if(source.contains("depth_layers"))
+            source=source.replaceAll(
+                "(\\bdepth_layers\\s*\\[\\s*6\\s*\\]\\s*=\\s*float\\s*\\[\\s*\\]\\s*\\()\\s*0(?:\\s*,\\s*0){5}\\s*\\)",
+                "$1 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)");
         // The pinned desktop shaders rely on implicit int-to-float promotion.
         // Change only the mixed expressions, preserving integer texel addressing.
         source=source.replaceAll("/\\s*TextureSize\\b","/ vec2(TextureSize)");
