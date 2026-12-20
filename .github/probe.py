@@ -59,11 +59,39 @@ gpu.write_text(native.replace(marker, marker + """
         return 0;
     }"""))
 
-# Report the numeric expressions used by the pinned transparency compositor.
-import zipfile
-with zipfile.ZipFile("build/client/client.jar") as jar:
-    for name in jar.namelist():
-        if name.endswith("/transparency.fsh"):
-            for i,line in enumerate(jar.read(name).decode().splitlines(), 1):
-                if any(t in line for t in ("float", "vec", "int ", " = ", "return ")):
-                    print("Compositor", i, line.strip())
+# The emulator accepts integer elements in float arrays that Quest rejects.
+# Exercise the real converter on the stock post-process shader even when the
+# emulator's graphics settings do not activate the transparency pass.
+import subprocess
+import tempfile
+
+programs = Path("renderer/client/Programs.java").read_text()
+start = programs.index("    private static String es(")
+end = programs.index("\n    }", start) + len("\n    }")
+test = """
+import java.util.Objects;
+import java.util.zip.ZipFile;
+import java.nio.charset.StandardCharsets;
+class TransparencyCheck {
+""" + programs[start:end] + """
+    public static void main(String[] args) throws Exception {
+        try (var jar = new ZipFile(args[0])) {
+            var entry = jar.getEntry("assets/minecraft/shaders/post/transparency.fsh");
+            if (entry == null) throw new AssertionError("Missing transparency shader");
+            String source = new String(jar.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8);
+            String converted = es(source,"").replace(" ", "");
+            if (!converted.contains("depth_layers[6]=float[](0.0,0.0,0.0,0.0,0.0,0.0)"))
+                throw new AssertionError("Expected six float depths");
+            if (!converted.contains("intactive_layers=0;"))
+                throw new AssertionError("Layer counter must remain an integer");
+            String custom = "float depth_layers[6] = float[](1.,2.,3.,4.,5.,6.);";
+            if (!es(custom,"").contains(custom)) throw new AssertionError("Custom depths changed");
+            System.out.println("GLES transparency depth types verified");
+        }
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    check_file = Path(tmp, "TransparencyCheck.java")
+    check_file.write_text(test)
+    subprocess.run(["java", str(check_file), "build/client/client.jar"], check=True)
