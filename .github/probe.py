@@ -95,3 +95,47 @@ with tempfile.TemporaryDirectory() as tmp:
     check_file = Path(tmp, "TransparencyCheck.java")
     check_file.write_text(test)
     subprocess.run(["java", str(check_file), "build/client/client.jar"], check=True)
+
+# Emulator-only comparison of cached startup scheduling. Reuse the same
+# verified files and queue implementation, alternating order on each pass.
+service = Path("renderer/runtime/RuntimeService.java")
+runtime = service.read_text()
+hook = "            long ready=SystemClock.elapsedRealtime()-begin;"
+assert runtime.count(hook) == 1
+runtime = runtime.replace(hook, hook + """
+            StringBuilder times=new StringBuilder("cold_ms="+ready);
+            for(int pass=0;pass<6;pass++){
+                boolean overlap=pass%4==1 || pass%4==2;
+                long t=SystemClock.elapsedRealtime();
+                if(overlap) prepare(root,true,ui);
+                else serialSetup(root);
+                times.append(overlap?" overlap_ms=":" phased_ms=").append(SystemClock.elapsedRealtime()-t);
+            }
+            Files.write(root.resolve("benchmark.txt"),times.toString().getBytes("UTF-8"));
+""")
+service.write_text(runtime.rstrip()[:-1] + """
+    private void serialSetup(Path root) throws Exception {
+        install(root);
+        client(root);
+        serialBatch(root.resolve("libraries"),"libraries.txt");
+        try(BufferedReader index=new BufferedReader(new InputStreamReader(asset("index.txt")))){
+            download(root.resolve("assets/indexes").resolve(index.readLine()+".json"),new URL(index.readLine()),index.readLine());
+        }
+        serialBatch(root.resolve("assets/objects"),"objects.txt");
+    }
+    private void serialBatch(Path dir,String manifest) throws Exception {
+        ExecutorService pool=Executors.newFixedThreadPool(4);
+        CompletionService<Void> jobs=new ExecutorCompletionService<>(pool);
+        try {
+            for(int remaining=queue(jobs,dir,manifest); remaining>0; remaining--) jobs.take().get();
+        } finally {pool.shutdownNow();}
+    }
+}
+""")
+script = emulator.read_text()
+hook = "      adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history > history.txt"
+assert script.count(hook) == 1
+emulator.write_text(script.replace(hook,hook + """
+      adb shell run-as dev.voxyquest.client cat app_voxyclient/benchmark.txt
+      echo
+"""))
