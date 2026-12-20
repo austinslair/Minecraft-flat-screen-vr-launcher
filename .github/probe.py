@@ -13,6 +13,16 @@ check = """
             int scratch=Gles.texture(0x8058,1,1,1,1,false);
             if(scratch==0) throw new IllegalStateException("No atlas readback target");
             int opaque=0;
+            for(int lod=0;lod<5;lod++){
+                var q=java.nio.ByteBuffer.allocateDirect(4);
+                String line="GLES atlas mip "+lod+" ";
+                for(int[] xy:new int[][]{{260,956},{1612,252},{1164,1132},{256,960},{1620,260},{1172,1140}}){
+                    Gles.blit(atlas.id,scratch,lod,0,xy[0]>>lod,xy[1]>>lod,0,0,1,1,false);
+                    Gles.readPixel(scratch,q);
+                    line+=Integer.toHexString(q.getInt(0))+" ";
+                }
+                stage(line);
+            }
             try{
                 var pixel=java.nio.ByteBuffer.allocateDirect(4);
                 // Three pairs of samples inside stock demo sprites. Recalibrate
@@ -43,3 +53,28 @@ emulator.write_text(script.replace(marker, marker + """
         echo 'Expected at least four opaque, colored samples from the demo block atlas' >&2
         exit 1
       }"""))
+
+p=Path('renderer/client/Programs.java')
+s=p.read_text().replace('                int id=Gles.link(es(variant.vertex,defines),es(variant.fragment,defines),','''                String vs=es(variant.vertex,defines),fs=es(variant.fragment,defines);
+                if(pipeline.getLocation().toString().endsWith("_terrain")){
+                    fs="""
+                        #version 300 es
+                        precision highp float;
+                        precision highp int;
+                        uniform highp sampler2D Sampler0;
+                        in vec2 texCoord0;
+                        in vec4 vertexColor;
+                        out vec4 frag;
+                        void main(){
+                            float x=gl_FragCoord.x;
+                            vec3 c=x<140.0?texelFetch(Sampler0,ivec2(260,956),0).rgb:
+                              x<280.0?texelFetch(Sampler0,ivec2(texCoord0*2048.0),0).rgb:
+                              x<420.0?textureLod(Sampler0,texCoord0,0.0).rgb:
+                              x<560.0?texture(Sampler0,texCoord0).rgb:
+                              x<700.0?vertexColor.rgb:vec3(texCoord0,0.0);
+                            frag=vec4(c,1.0);
+                        }
+                        """;
+                }
+                int id=Gles.link(vs,fs,''')
+p.write_text(s)
