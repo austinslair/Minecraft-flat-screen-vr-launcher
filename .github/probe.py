@@ -2,7 +2,8 @@
 from pathlib import Path
 p=Path('renderer/client/Programs.java')
 s=p.read_text().replace('                int id=Gles.link(es(variant.vertex,defines),es(variant.fragment,defines),','''                String vs=es(variant.vertex,defines),fs=es(variant.fragment,defines);
-                if(pipeline.getVertexShader().toString().endsWith("terrain")){
+                if(pipeline.getLocation().toString().endsWith("_terrain")){
+                    ClientEntry.stage("GLES variant "+pipeline.getLocation()+" "+pipeline.getVertexShader());
                     vs=vs.replaceFirst("void +main *[(] *[)]", "out vec4 dbgColor; out vec2 dbgTex; out vec2 dbgLight; void originalMain()")
                         +"\\nvoid main(){originalMain();dbgTex=UV0;dbgColor=Color;dbgLight=vec2(UV2)/256.0;}";
                     fs="""
@@ -16,7 +17,7 @@ s=p.read_text().replace('                int id=Gles.link(es(variant.vertex,defi
                         out vec4 frag;
                         void main(){
                             vec4 a=textureLod(Sampler0,dbgTex,0.0);
-                            if(a.a<0.1) discard;
+                            
                             vec3 light=texture(Sampler2,clamp(dbgLight+0.03125,0.03125,0.96875)).rgb;
                             frag=vec4(gl_FragCoord.x<285.0?a.rgb:gl_FragCoord.x<570.0?a.rgb*dbgColor.rgb*light:vec3(dbgLight,1.0),1.0);
                         }
@@ -27,6 +28,9 @@ p.write_text(s)
 p=Path('renderer/client/Pass.java')
 s=p.read_text().replace('    private void prepare(int base){','''    private static int samples;
     private void prepare(int base){''').replace('        int slot=0;', '''        if(terrainPass && terrainFrames==24 && samples++<8) {
+            var v=Gles.map(encoder.buffer(vertex.slice()).id,0,32,true,false).order(java.nio.ByteOrder.nativeOrder());
+            stage("GLES vertex "+samples+" "+v.getFloat(0)+" "+v.getFloat(4)+" "+v.getFloat(8)+" color "+v.getInt(12)+" uv "+v.getFloat(16)+" "+v.getFloat(20)+" light "+v.getShort(24)+" "+v.getShort(26));
+            Gles.unmap(encoder.buffer(vertex.slice()).id);
             for(var u:uniforms.entrySet()){
                 var slice=u.getValue();
                 if(!u.getKey().matches("Globals|ChunkSection")) continue;
@@ -44,3 +48,10 @@ s=p.read_text().replace('    private void prepare(int base){','''    private sta
         }
         int slot=0;''')
 p.write_text(s)
+
+import zipfile
+with zipfile.ZipFile('build/client/client.jar') as z:
+    for name in z.namelist():
+        if name.endswith(('/terrain.vsh','/chunksection.glsl','/globals.glsl')):
+            for line in z.read(name).decode().splitlines():
+                if any(x in line for x in ['Pos','Offset','Matrix','layout','uniform']): print('Contract',line)
