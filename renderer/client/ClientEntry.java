@@ -64,6 +64,7 @@ public final class ClientEntry {
             var main=Class.forName("net.minecraft.client.main.Main").getMethod("main",String[].class);
             String[] args={"--demo","--version","1.21.11","--username","VoxyTest","--accessToken","0",
                 "--gameDir",game.toString(),"--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex")};
+            Class.forName("io.netty.channel.unix.UnixChannel",false,ClientEntry.class.getClassLoader());
             stage("Starting Minecraft 1.21.11 demo");
             main.invoke(null,(Object)args);
             stage("Minecraft client returned");

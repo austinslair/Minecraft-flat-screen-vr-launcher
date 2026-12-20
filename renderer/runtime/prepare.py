@@ -59,7 +59,10 @@ libraries = root/'libraries'
 libraries.mkdir(exist_ok=True)
 def resolve(lib):
     item = lib.get('downloads',{}).get('artifact')
-    if not item or 'natives-' in lib['name'] or 'transport-native-' in lib['name']:
+    # Unix-common contains the Java interfaces used even by the local server.
+    # Exclude classified transports carrying desktop JNI implementations.
+    unix_api = lib['name'].split(':')[:2] == ['io.netty','netty-transport-native-unix-common'] and len(lib['name'].split(':'))==3
+    if not item or 'natives-' in lib['name'] or ('transport-native-' in lib['name'] and not unix_api):
         return None
     name = Path(item['path']).name
     data = verified(item)
@@ -70,6 +73,10 @@ with ThreadPoolExecutor(6) as pool:
     lines = list(filter(None,pool.map(resolve,version['libraries'])))
 (assets/'libraries.txt').write_text('\n'.join(lines)+'\n')
 print('Java dependencies',len(lines))
+if 'client' in sys.argv[3:]:
+    with ZipFile(next(libraries.glob('netty-transport-native-unix-common-*.jar'))) as unix:
+        assert 'io/netty/channel/unix/UnixChannel.class' in unix.namelist()
+        assert not any(n.endswith(('.so','.dll','.dylib')) for n in unix.namelist())
 
 mapping = verified(version['downloads']['client_mappings']).decode()
 symbols = {}

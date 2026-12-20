@@ -55,6 +55,7 @@ for i in {1..64}; do
         for frame_wait in {1..30}; do
           grep -q "^GLES presented 300" <(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history) && break
           adb shell pidof dev.voxyquest.client:openjdk >/dev/null || break
+          if adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log 2>/dev/null | grep -q "ClassNotFoundException: io.netty"; then break; fi
           sleep 1
         done
         sleep 4
@@ -76,6 +77,7 @@ for i in {1..64}; do
         for tick in {1..60}; do
           sleep 3
           adb shell pidof dev.voxyquest.client:openjdk >/dev/null || break
+          if adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log 2>/dev/null | grep -q "ClassNotFoundException: io.netty"; then break; fi
           if adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history | grep -q "^GLES terrain draw"; then
             sleep 6
             break
