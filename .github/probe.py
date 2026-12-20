@@ -106,7 +106,34 @@ with tempfile.TemporaryDirectory() as tmp:
 provider=Path('renderer/client/vivecraft/QuestProvider.java')
 provider.write_text(provider.read_text().rstrip()[:-1]+"""
     public void verifyTouch(){
-        float[] pad=new float[15];
+        String[] keys={"vivecraft.key.ingameMenuButton","key.jump","key.inventory","vivecraft.key.radialMenu",
+            "key.attack","key.use","key.sneak","key.sprint","vivecraft.key.teleport","vivecraft.key.hotbarPrev","vivecraft.key.hotbarNext"};
+        int[] expected={15,5,8,6,1,2,9,10,7,4,3};
+        for(int i=0;i<keys.length;i++){
+            float[] press=new float[16];
+            press[0]=press[expected[i]]=1;
+            touch.poll(press,false,dh,true);
+            if(!getInputAction(keys[i]).isButtonPressed()) throw new AssertionError("Missing button "+keys[i]);
+            touch.release();
+        }
+        var path=java.nio.file.Path.of(System.getProperty("user.dir"),"touch.properties");
+        try{
+            var edits=new java.util.Properties();
+            edits.setProperty("key.jump","8");
+            edits.setProperty("key.inventory","5");
+            edits.setProperty("swapSticks","true");
+            try(var out=java.nio.file.Files.newOutputStream(path)){edits.store(out,"emulator");}
+            var custom=new TouchInput(getInputActions());
+            var remap=new float[16];
+            remap[0]=remap[8]=1;remap[12]=.65f;
+            custom.poll(remap,false,dh,true);
+            if(!getInputAction("key.jump").isButtonPressed() || getInputAction("key.inventory").isButtonPressed()
+                    || getInputAction("vivecraft.key.freeMoveStrafe").getAxis2D(false).y()!=.65f)
+                throw new AssertionError("Saved Quest controls were not applied");
+            custom.release();
+        }catch(java.io.IOException e){throw new AssertionError(e);}
+        finally{path.toFile().delete();}
+        float[] pad=new float[16];
         pad[0]=1;pad[13]=.38f;pad[14]=.72f;pad[11]=-.36f;
         touch.poll(pad,false,dh,false);
         var move=getInputAction("vivecraft.key.freeMoveStrafe").getAxis2DUseTracked();
@@ -117,7 +144,7 @@ provider.write_text(provider.read_text().rstrip()[:-1]+"""
         touch.poll(pad,false,dh,false);
         if(getInputAction("vivecraft.key.freeMoveStrafe").getAxis2DUseTracked().lengthSquared()!=0)
             throw new AssertionError("Touch lost focus with held movement");
-        pad=new float[15];pad[0]=1;pad[1]=1;
+        pad=new float[16];pad[0]=1;pad[1]=1;
         touch.poll(pad,true,dh,true);
         if(!getInputAction("vivecraft.key.guiLeftClick").isButtonPressed() || getInputAction("key.attack").isButtonPressed())
             throw new AssertionError("GUI trigger was not isolated");
@@ -158,7 +185,7 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                 }
                 if(!FRAME.valid()) ClientEntry.stage("Starting Vivecraft stereo check");
                 long[] pair;
-                float[] controls=new float[15];
+                float[] controls=new float[16];
                 controls[0]=1;
                 try{pair=render(384,384,poses,controls);}
                 catch(Throwable err){
@@ -187,6 +214,7 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                     }
                 }finally{Gles.releaseTexture(sample);}
                 QuestProvider.current().verifyTouch();
+                ClientEntry.stage("GLES Quest defaults and remapped controls verified");
                 ClientEntry.stage("GLES Vivecraft Touch actions verified");
                 ClientEntry.stage("GLES Vivecraft stereo pair verified");
                 return;

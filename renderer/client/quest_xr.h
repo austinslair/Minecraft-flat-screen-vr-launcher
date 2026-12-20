@@ -54,10 +54,10 @@ void main(){
     }
     XrSpace head{};
     XrActionSet set{};
-    XrAction actions[16]{};
+    XrAction actions[17]{};
     XrSpace poses[4]{};
     jlong textures[2]{};
-    float input[15]{};
+    float input[16]{};
     JNIEnv* game=nullptr;
     jclass bridge=nullptr;
     jmethodID render=nullptr;
@@ -71,15 +71,15 @@ void main(){
             "right/input/squeeze/value","left/input/squeeze/value",
             "right/input/a/click","right/input/b/click","left/input/x/click","left/input/y/click",
             "right/input/thumbstick/click","left/input/thumbstick/click",
-            "right/input/thumbstick","left/input/thumbstick",
+            "right/input/thumbstick","left/input/thumbstick","left/input/menu/click",
             "right/input/aim/pose","left/input/aim/pose","right/input/grip/pose","left/input/grip/pose"};
         const char* names[]={"right_trigger","left_trigger","right_squeeze","left_squeeze",
-            "a","b","x","y","right_click","left_click","right_stick","left_stick",
+            "a","b","x","y","right_click","left_click","right_stick","left_stick","left_menu",
             "right_aim","left_aim","right_grip","left_grip"};
-        XrActionSuggestedBinding bindings[16]{};
-        for(int i=0;i<16;++i){
+        XrActionSuggestedBinding bindings[17]{};
+        for(int i=0;i<17;++i){
             XrActionCreateInfo action{XR_TYPE_ACTION_CREATE_INFO};
-            action.actionType=i<4?XR_ACTION_TYPE_FLOAT_INPUT:i<10?XR_ACTION_TYPE_BOOLEAN_INPUT:
+            action.actionType=i<4?XR_ACTION_TYPE_FLOAT_INPUT:(i<10 || i==12)?XR_ACTION_TYPE_BOOLEAN_INPUT:
                 i<12?XR_ACTION_TYPE_VECTOR2F_INPUT:XR_ACTION_TYPE_POSE_INPUT;
             strcpy(action.actionName,names[i]);
             strcpy(action.localizedActionName,names[i]);
@@ -90,7 +90,7 @@ void main(){
         }
         XrInteractionProfileSuggestedBinding hints{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         CHECK(xrStringToPath(instance,"/interaction_profiles/oculus/touch_controller",&hints.interactionProfile));
-        hints.countSuggestedBindings=16;
+        hints.countSuggestedBindings=17;
         hints.suggestedBindings=bindings;
         CHECK(xrSuggestInteractionProfileBindings(instance,&hints));
         XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
@@ -98,7 +98,7 @@ void main(){
         CHECK(xrAttachSessionActionSets(session,&attach));
         for(int i=0;i<4;i++){
             XrActionSpaceCreateInfo where{XR_TYPE_ACTION_SPACE_CREATE_INFO};
-            where.action=actions[i+12];
+            where.action=actions[i+13];
             where.poseInActionSpace.orientation.w=1;
             CHECK(xrCreateActionSpace(session,&where,&poses[i]));
         }
@@ -112,17 +112,17 @@ void main(){
         sync.countActiveActionSets=1;sync.activeActionSets=&live;
         if(xrSyncActions(session,&sync)!=XR_SUCCESS) return;
         input[0]=1;
-        for(int i=0;i<12;i++){
+        for(int i=0;i<13;i++){
             XrActionStateGetInfo get{XR_TYPE_ACTION_STATE_GET_INFO};
             get.action=actions[i];
             if(i<4){
                 XrActionStateFloat v{XR_TYPE_ACTION_STATE_FLOAT};
                 if(xrGetActionStateFloat(session,&get,&v)==XR_SUCCESS && v.isActive)
                     input[i+1]=v.currentState;
-            }else if(i<10){
+            }else if(i<10 || i==12){
                 XrActionStateBoolean v{XR_TYPE_ACTION_STATE_BOOLEAN};
                 if(xrGetActionStateBoolean(session,&get,&v)==XR_SUCCESS && v.isActive)
-                    input[i+1]=v.currentState?1.f:0.f;
+                    input[i==12?15:i+1]=v.currentState?1.f:0.f;
             }else{
                 XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F};
                 if(xrGetActionStateVector2f(session,&get,&v)==XR_SUCCESS && v.isActive){
@@ -198,10 +198,10 @@ void main(){
             }
             auto values=env->NewFloatArray(61);
             if(!values) return false;
-            auto controls=env->NewFloatArray(15);
+            auto controls=env->NewFloatArray(16);
             if(!controls){env->DeleteLocalRef(values);return false;}
             env->SetFloatArrayRegion(values,0,61,data);
-            env->SetFloatArrayRegion(controls,0,15,s.input);
+            env->SetFloatArrayRegion(controls,0,16,s.input);
             auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(s.bridge,s.render,s.w,s.h,values,controls));
             env->DeleteLocalRef(values);env->DeleteLocalRef(controls);
             if(env->ExceptionCheck() || !ids) return false;

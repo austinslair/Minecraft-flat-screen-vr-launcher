@@ -16,7 +16,7 @@ final class TouchInput {
     // Same wire order as LiveSession.pollControls. Slot zero signals input focus.
     private static final String[] names={"","right/trigger","left/trigger","right/grip","left/grip",
         "right/a","right/b","left/x","left/y","right/stickClick","left/stickClick",
-        "right/joystick","","left/joystick",""};
+        "right/joystick","","left/joystick","","left/menu"};
     static String label(int i){return i>0 && i<names.length?names[i]:"";}
     static ControllerType hand(int i,boolean reverse){
         if(label(i).isEmpty()) return null;
@@ -123,6 +123,7 @@ final class TouchInput {
     private boolean reverse,swap,focused;
     TouchInput(Collection<VRInputAction> all){
         for(var a:all) actions.put(a.name.toLowerCase(Locale.ROOT),a);
+        readControls();
         load();
     }
     List<Long> origins(VRInputAction a){return origins.getOrDefault(a,List.of());}
@@ -139,12 +140,56 @@ final class TouchInput {
         slot.sources.add((long)id);
         slots.add(slot);
     }
+    private static final String[] keys={
+        "vivecraft.key.ingameMenuButton",
+        "key.jump",
+        "key.inventory",
+        "vivecraft.key.radialMenu",
+        "key.attack",
+        "key.use",
+        "key.sneak",
+        "key.sprint",
+        "vivecraft.key.teleport",
+        "vivecraft.key.hotbarPrev",
+        "vivecraft.key.hotbarNext"};
+    private static final int[] defaults={15,5,8,6,1,2,9,10,7,4,3};
+    private boolean original;
+    private final Properties config=new Properties();
+    private void readControls(){
+        try(var input=java.nio.file.Files.newInputStream(java.nio.file.Path.of(System.getProperty("user.dir"),"touch.properties"))){
+            config.load(input);
+        }catch(IOException | IllegalArgumentException ignored){config.clear();}
+        original=Boolean.parseBoolean(config.getProperty("original"));
+    }
+    private void questBindings(){
+        int[] buttons=defaults.clone();
+        boolean[] used=new boolean[names.length];
+        try{
+            for(int i=0;i<keys.length;i++){
+                int id=Integer.parseInt(config.getProperty(keys[i],String.valueOf(defaults[i])));
+                if(label(id).isEmpty() || id==11 || id==13 || used[id]) throw new IllegalArgumentException();
+                buttons[i]=id;
+                used[id]=true;
+            }
+        }catch(IllegalArgumentException invalid){buttons=defaults;}
+        for(int i=0;i<keys.length;i++){
+            String key=keys[i];
+            String group=key.equals("key.inventory") || key.equals("vivecraft.key.ingameMenuButton")?"global":"ingame";
+            bind("/actions/"+group+"/in/"+key,key.equals("key.sneak")?"toggle":"click",buttons[i]);
+        }
+        boolean sticks=Boolean.parseBoolean(config.getProperty("swapSticks"));
+        bind("/actions/ingame/in/vivecraft.key.freeMoveStrafe","position",sticks?11:13);
+        bind("/actions/ingame/in/vivecraft.key.rotateAxis","position",sticks?13:11);
+    }
     private void load(){
         slots.clear();origins.clear();
+        if(!original) questBindings();
         String file="/assets/vivecraft/input/oculus_defaults"+(swap?"_reversed":"")+".json";
         try(var reader=new InputStreamReader(Objects.requireNonNull(TouchInput.class.getResourceAsStream(file),file),StandardCharsets.UTF_8)){
             var bindings=JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("bindings");
             for(var entry:bindings.entrySet()){
+                // Keep upstream UI, keyboard, climbing and contextual interaction sets.
+                if(!original && (entry.getKey().equals("/actions/ingame") || entry.getKey().equals("/actions/global"))) continue;
                 var set=entry.getValue().getAsJsonObject();
                 if(set.has("sources")) for(var item:set.getAsJsonArray("sources")){
                     var src=item.getAsJsonObject();
@@ -175,7 +220,7 @@ final class TouchInput {
         if(reverse!=settings.reverseHands || swap!=swapped){
             release();reverse=settings.reverseHands;swap=swapped;load();
         }
-        if(raw.length!=15 || raw[0]==0 || settings.seated || dh.viewOnly){
+        if(raw.length!=16 || raw[0]==0 || settings.seated || dh.viewOnly){
             if(focused) release();
             return;
         }
@@ -185,7 +230,7 @@ final class TouchInput {
         for(int i=0;i<slots.size();i++){
             var slot=slots.get(i);
             boolean active=switch(slot.action.actionSet){
-                case INGAME -> !gui || (settings.ingameBindingsInGui && !slot.action.name.endsWith("/key.attack"));
+                case INGAME -> !gui || (original && settings.ingameBindingsInGui && !slot.action.name.endsWith("/key.attack"));
                 case CONTEXTUAL -> !gui;
                 case GUI -> gui;
                 case KEYBOARD -> overlay;

@@ -113,6 +113,125 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         vr.setVisibility(android.view.View.GONE);
         vr.setOnClickListener(view->launchVr());
         actions.addView(vr,new LinearLayout.LayoutParams(0,-2,1));
+        android.widget.Button controls=new android.widget.Button(this);
+        controls.setText("VR Controls");
+        controls.setOnClickListener(view->showControls());
+        actions.addView(controls,new LinearLayout.LayoutParams(0,-2,1));
+    }
+    // Wire IDs match TouchInput and LiveSession. Save one complete permutation
+    // so moving a binding never loses the action on its previous button.
+    private static final int[] DEFAULTS={15,5,8,6,1,2,9,10,7,4,3};
+    private static final String[] KEYS={
+        "vivecraft.key.ingameMenuButton",
+        "key.jump",
+        "key.inventory",
+        "vivecraft.key.radialMenu",
+        "key.attack",
+        "key.use",
+        "key.sneak",
+        "key.sprint",
+        "vivecraft.key.teleport",
+        "vivecraft.key.hotbarPrev",
+        "vivecraft.key.hotbarNext"};
+    private static final String[] LABELS={
+        "Pause / back",
+        "Jump",
+        "Inventory",
+        "Radial menu",
+        "Attack / mine",
+        "Use / place",
+        "Toggle sneak",
+        "Sprint",
+        "Teleport",
+        "Previous slot",
+        "Next slot"};
+    private static final String[] BUTTONS={"","Right trigger","Left trigger","Right grip","Left grip",
+        "A","B","X","Y","Right stick click","Left stick click","","","","","☰  Menu"};
+    private void showControls(){
+        android.util.AtomicFile file=new android.util.AtomicFile(
+            new java.io.File(getDir("voxyclient",MODE_PRIVATE),"touch.properties"));
+        java.util.Properties saved=new java.util.Properties();
+        int[] assigned=DEFAULTS.clone();
+        try(java.io.InputStream input=file.openRead()){
+            saved.load(input);
+            boolean[] taken=new boolean[BUTTONS.length];
+            for(int i=0;i<assigned.length;i++){
+                int id=Integer.parseInt(saved.getProperty(KEYS[i],String.valueOf(DEFAULTS[i])));
+                if(id<1 || id>=taken.length || BUTTONS[id].isEmpty() || taken[id])
+                    throw new IllegalArgumentException();
+                taken[id]=true;
+                assigned[i]=id;
+            }
+        }catch(java.io.IOException | IllegalArgumentException invalid){
+            System.arraycopy(DEFAULTS,0,assigned,0,DEFAULTS.length);
+            saved.clear();
+        }
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        LinearLayout list=new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        int pad=(int)(18*getResources().getDisplayMetrics().density);
+        list.setPadding(pad,0,pad,pad);
+        scroll.addView(list);
+        android.widget.TextView tip=new android.widget.TextView(this);
+        tip.setText("Tap an action to swap buttons. Changes apply the next time you enter VR. Menu clicks and climbing use Vivecraft’s bindings.");
+        list.addView(tip);
+        android.widget.CheckBox original=new android.widget.CheckBox(this);
+        original.setText("Use original PC Vivecraft bindings");
+        original.setChecked(Boolean.parseBoolean(saved.getProperty("original")));
+        list.addView(original);
+        LinearLayout editor=new LinearLayout(this);
+        editor.setOrientation(LinearLayout.VERTICAL);
+        list.addView(editor);
+        android.widget.CheckBox sticks=new android.widget.CheckBox(this);
+        sticks.setChecked(Boolean.parseBoolean(saved.getProperty("swapSticks")));
+        editor.addView(sticks);
+        android.widget.Button[] rows=new android.widget.Button[assigned.length];
+        Runnable refresh=()->{
+            editor.setVisibility(original.isChecked()?android.view.View.GONE:android.view.View.VISIBLE);
+            sticks.setText(sticks.isChecked()?"Swap sticks · Move right, turn left":"Swap sticks · Move left, turn right");
+            for(int i=0;i<rows.length;i++) rows[i].setText(LABELS[i]+"   ·   "+BUTTONS[assigned[i]]);
+        };
+        for(int i=0;i<rows.length;i++){
+            final int row=i;
+            rows[i]=new android.widget.Button(this);
+            rows[i].setAllCaps(false);
+            editor.addView(rows[i]);
+            rows[i].setOnClickListener(view->{
+                String[] options=new String[assigned.length];
+                for(int j=0;j<options.length;j++) options[j]=BUTTONS[assigned[j]]+"   ·   "+LABELS[j];
+                new android.app.AlertDialog.Builder(this).setTitle("Swap "+LABELS[row])
+                    .setItems(options,(dialog,other)->{
+                        int old=assigned[row];assigned[row]=assigned[other];assigned[other]=old;
+                        refresh.run();
+                    }).setNegativeButton("Cancel",null).show();
+            });
+        }
+        original.setOnCheckedChangeListener((view,on)->refresh.run());
+        sticks.setOnCheckedChangeListener((view,on)->refresh.run());
+        refresh.run();
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("VR Controls").setView(scroll).setNegativeButton("Cancel",null)
+            .setNeutralButton("Reset",null).setPositiveButton("Save",null).show();
+        dialog.getButton(-3).setOnClickListener(view->{
+            System.arraycopy(DEFAULTS,0,assigned,0,DEFAULTS.length);
+            sticks.setChecked(false);original.setChecked(false);refresh.run();
+        });
+        dialog.getButton(-1).setOnClickListener(view->{
+            java.util.Properties config=new java.util.Properties();
+            for(int i=0;i<assigned.length;i++) config.setProperty(KEYS[i],String.valueOf(assigned[i]));
+            config.setProperty("original",String.valueOf(original.isChecked()));
+            config.setProperty("swapSticks",String.valueOf(sticks.isChecked()));
+            java.io.FileOutputStream stream=null;
+            try{
+                stream=file.startWrite();
+                config.store(stream,"VoxyQuest Touch controls");
+                file.finishWrite(stream);
+                dialog.dismiss();
+            }catch(java.io.IOException error){
+                if(stream!=null) file.failWrite(stream);
+                android.widget.Toast.makeText(this,"Could not save VR controls",android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
     }
     @Override protected void configure(Message request){
         running=true;

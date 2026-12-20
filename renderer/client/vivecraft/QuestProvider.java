@@ -13,7 +13,7 @@ import org.vivecraft.client_vr.provider.openvr_lwjgl.VRInputAction;
 /** Fabric intermediary names, targeting official Vivecraft 1.21.11-1.3.19. */
 public final class QuestProvider extends MCVR {
     public static final QuestFrame FRAME=new QuestFrame();
-    private static final float[] idle=new float[15];
+    private static final float[] idle=new float[16];
     private static float[] sample=idle;
     private TouchInput touch;
     public static QuestProvider current(){return MCVR.get() instanceof QuestProvider p?p:null;}
