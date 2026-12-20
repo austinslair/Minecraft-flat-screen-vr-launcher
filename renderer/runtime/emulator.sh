@@ -79,7 +79,12 @@ for i in {1..64}; do
           adb shell pidof dev.voxyquest.client:openjdk >/dev/null || break
           if adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log 2>/dev/null | grep -q "ClassNotFoundException: io.netty"; then break; fi
           if adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history | grep -q "^GLES terrain draw"; then
-            sleep 22
+            sleep 12
+            snapshot
+            adb exec-out screencap -p > demo.png
+            read -r px py < <(python3 renderer/client/tap.py continue)
+            adb shell input tap "$px" "$py"
+            sleep 16
             break
           fi
         done
@@ -115,6 +120,8 @@ for i in {1..64}; do
       grep -qi "Close preview" screen.xml
       grep -q "^GLES terrain draw " history.txt
       adb shell pidof dev.voxyquest.client:openjdk >/dev/null
+      adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > world.log
+      if grep -E 'UnsatisfiedLinkError.*STBImageResize|Unreported exception thrown' world.log; then exit 1; fi
       echo "300 live frames and a terrain draw verified."
       exit 0
     fi
