@@ -75,7 +75,13 @@ public final class QuestFrame {
     void copy(Matrix4f center,Matrix4f left,Matrix4f right,Matrix4f[] controllers,boolean[] tracking){
         requireFrame();
         center.set(head);left.set(eyes[0]);right.set(eyes[1]);
-        for(int i=0;i<2;i++){tracking[i]=tracked[i];controllers[i].set(hands[i]);}
+        copyHands(controllers,tracking,false);
+    }
+    void copyHands(Matrix4f[] controllers,boolean[] tracking,boolean reverse){
+        for(int i=0;i<2;i++){
+            int physical=reverse?1-i:i;
+            tracking[i]=tracked[physical];controllers[i].set(hands[physical]);
+        }
     }
     Matrix4f projection(int eye,float near,float far){
         requireFrame();

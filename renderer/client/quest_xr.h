@@ -54,10 +54,10 @@ void main(){
     }
     XrSpace head{};
     XrActionSet set{};
-    XrAction actions[12]{};
+    XrAction actions[16]{};
     XrSpace poses[4]{};
     jlong textures[2]{};
-    float input[7]{};
+    float input[15]{};
     JNIEnv* game=nullptr;
     jclass bridge=nullptr;
     jmethodID render=nullptr;
@@ -66,13 +66,21 @@ void main(){
         strcpy(info.actionSetName,"game");
         strcpy(info.localizedActionSetName,"Minecraft");
         CHECK(xrCreateActionSet(instance,&info,&set));
-        const char* paths[]={"left/input/thumbstick","right/input/thumbstick","right/input/trigger/value",
-            "left/input/trigger/value","right/input/a/click","right/input/b/click","left/input/x/click","left/input/y/click","right/input/aim/pose","left/input/aim/pose","right/input/grip/pose","left/input/grip/pose"};
-        const char* names[]={"move","turn","attack","use","jump","menu","inventory","return_to_launcher","right_aim","left_aim","right_grip","left_grip"};
-        XrActionSuggestedBinding bindings[12]{};
-        for(int i=0;i<12;++i){
+        // Physical Touch sources only. Vivecraft selects the action for each source.
+        const char* paths[]={"right/input/trigger/value","left/input/trigger/value",
+            "right/input/squeeze/value","left/input/squeeze/value",
+            "right/input/a/click","right/input/b/click","left/input/x/click","left/input/y/click",
+            "right/input/thumbstick/click","left/input/thumbstick/click",
+            "right/input/thumbstick","left/input/thumbstick",
+            "right/input/aim/pose","left/input/aim/pose","right/input/grip/pose","left/input/grip/pose"};
+        const char* names[]={"right_trigger","left_trigger","right_squeeze","left_squeeze",
+            "a","b","x","y","right_click","left_click","right_stick","left_stick",
+            "right_aim","left_aim","right_grip","left_grip"};
+        XrActionSuggestedBinding bindings[16]{};
+        for(int i=0;i<16;++i){
             XrActionCreateInfo action{XR_TYPE_ACTION_CREATE_INFO};
-            action.actionType=i<2?XR_ACTION_TYPE_VECTOR2F_INPUT:i<4?XR_ACTION_TYPE_FLOAT_INPUT:i<8?XR_ACTION_TYPE_BOOLEAN_INPUT:XR_ACTION_TYPE_POSE_INPUT;
+            action.actionType=i<4?XR_ACTION_TYPE_FLOAT_INPUT:i<10?XR_ACTION_TYPE_BOOLEAN_INPUT:
+                i<12?XR_ACTION_TYPE_VECTOR2F_INPUT:XR_ACTION_TYPE_POSE_INPUT;
             strcpy(action.actionName,names[i]);
             strcpy(action.localizedActionName,names[i]);
             CHECK(xrCreateAction(set,&action,&actions[i]));
@@ -82,7 +90,7 @@ void main(){
         }
         XrInteractionProfileSuggestedBinding hints{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         CHECK(xrStringToPath(instance,"/interaction_profiles/oculus/touch_controller",&hints.interactionProfile));
-        hints.countSuggestedBindings=12;
+        hints.countSuggestedBindings=16;
         hints.suggestedBindings=bindings;
         CHECK(xrSuggestInteractionProfileBindings(instance,&hints));
         XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
@@ -90,7 +98,7 @@ void main(){
         CHECK(xrAttachSessionActionSets(session,&attach));
         for(int i=0;i<4;i++){
             XrActionSpaceCreateInfo where{XR_TYPE_ACTION_SPACE_CREATE_INFO};
-            where.action=actions[i+8];
+            where.action=actions[i+12];
             where.poseInActionSpace.orientation.w=1;
             CHECK(xrCreateActionSpace(session,&where,&poses[i]));
         }
@@ -103,24 +111,26 @@ void main(){
         XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
         sync.countActiveActionSets=1;sync.activeActionSets=&live;
         if(xrSyncActions(session,&sync)!=XR_SUCCESS) return;
-        int bits=0;
-        for(int i=0;i<8;i++){
+        input[0]=1;
+        for(int i=0;i<12;i++){
             XrActionStateGetInfo get{XR_TYPE_ACTION_STATE_GET_INFO};
             get.action=actions[i];
-            if(i<2){
+            if(i<4){
+                XrActionStateFloat v{XR_TYPE_ACTION_STATE_FLOAT};
+                if(xrGetActionStateFloat(session,&get,&v)==XR_SUCCESS && v.isActive)
+                    input[i+1]=v.currentState;
+            }else if(i<10){
+                XrActionStateBoolean v{XR_TYPE_ACTION_STATE_BOOLEAN};
+                if(xrGetActionStateBoolean(session,&get,&v)==XR_SUCCESS && v.isActive)
+                    input[i+1]=v.currentState?1.f:0.f;
+            }else{
                 XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F};
                 if(xrGetActionStateVector2f(session,&get,&v)==XR_SUCCESS && v.isActive){
-                    input[2*i]=v.currentState.x;input[2*i+1]=v.currentState.y;
+                    int o=i==10?11:13;
+                    input[o]=v.currentState.x;input[o+1]=v.currentState.y;
                 }
-            }else if(i<4){
-                XrActionStateFloat v{XR_TYPE_ACTION_STATE_FLOAT};
-                if(xrGetActionStateFloat(session,&get,&v)==XR_SUCCESS && v.isActive && v.currentState>.55f) bits|=1<<(i-2);
-            }else{
-                XrActionStateBoolean v{XR_TYPE_ACTION_STATE_BOOLEAN};
-                if(xrGetActionStateBoolean(session,&get,&v)==XR_SUCCESS && v.isActive && v.currentState) bits|=1<<(i-2);
             }
         }
-        input[4]=float(bits);
     }
     bool start(JNIEnv* env){
         ANativeActivity app{};
@@ -188,10 +198,10 @@ void main(){
             }
             auto values=env->NewFloatArray(61);
             if(!values) return false;
-            auto controls=env->NewFloatArray(5);
+            auto controls=env->NewFloatArray(15);
             if(!controls){env->DeleteLocalRef(values);return false;}
             env->SetFloatArrayRegion(values,0,61,data);
-            env->SetFloatArrayRegion(controls,0,5,s.input);
+            env->SetFloatArrayRegion(controls,0,15,s.input);
             auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(s.bridge,s.render,s.w,s.h,values,controls));
             env->DeleteLocalRef(values);env->DeleteLocalRef(controls);
             if(env->ExceptionCheck() || !ids) return false;
@@ -260,7 +270,7 @@ void main(){
         XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO};
         end.displayTime=state.predictedDisplayTime;
         end.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-        bool ok=(int(input[4])&32)==0;
+        bool ok=true;
         if(ok && state.shouldRender){
             XrViewLocateInfo query{XR_TYPE_VIEW_LOCATE_INFO};
             query.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
@@ -378,7 +388,7 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     }
     if(!ok || !live->tick(env) || exitRequested){
         INFO("%s","Ending immersive client session");
-        if(!exitRequested && (int(live->input[4])&32)==0){
+        if(!exitRequested){
             auto failClass=androidEnv->GetObjectClass(next);
             auto failure=androidEnv->GetMethodID(failClass,"setResult","(I)V");
             if(failure) androidEnv->CallVoidMethod(next,failure,jint(1));

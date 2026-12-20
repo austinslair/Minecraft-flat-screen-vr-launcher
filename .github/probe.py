@@ -103,6 +103,30 @@ with tempfile.TemporaryDirectory() as tmp:
 
 # Feed a known pair of poses through the real Vivecraft game tick once in
 # this emulator job only. Verify two separate client-owned color textures.
+provider=Path('renderer/client/vivecraft/QuestProvider.java')
+provider.write_text(provider.read_text().rstrip()[:-1]+"""
+    public void verifyTouch(){
+        float[] pad=new float[15];
+        pad[0]=1;pad[13]=.38f;pad[14]=.72f;pad[11]=-.36f;
+        touch.poll(pad,false,dh,false);
+        var move=getInputAction("vivecraft.key.freeMoveStrafe").getAxis2DUseTracked();
+        var rotate=getInputAction("vivecraft.key.rotateAxis").getAxis2DUseTracked();
+        if(move.x()!=.38f || move.y()!=.72f || rotate.x()!=-.36f)
+            throw new AssertionError("Touch movement or rotation failed "+move+" "+rotate);
+        pad[0]=0;
+        touch.poll(pad,false,dh,false);
+        if(getInputAction("vivecraft.key.freeMoveStrafe").getAxis2DUseTracked().lengthSquared()!=0)
+            throw new AssertionError("Touch lost focus with held movement");
+        pad=new float[15];pad[0]=1;pad[1]=1;
+        touch.poll(pad,true,dh,true);
+        if(!getInputAction("vivecraft.key.guiLeftClick").isButtonPressed() || getInputAction("key.attack").isButtonPressed())
+            throw new AssertionError("GUI trigger was not isolated");
+        touch.poll(pad,false,dh,true);
+        if(getInputAction("key.attack").isButtonPressed()) throw new AssertionError("Trigger leaked into game");
+        touch.release();
+    }
+}
+""")
 loop=Path('renderer/client/QuestLoop.java')
 loop.write_text(loop.read_text().replace('private static boolean advance;','private static boolean advance; private static int attempts,completedPairs;')
     .replace('if(!Gles.xrFrame()){', """
@@ -134,7 +158,9 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                 }
                 if(!FRAME.valid()) ClientEntry.stage("Starting Vivecraft stereo check");
                 long[] pair;
-                try{pair=render(384,384,poses,new float[5]);}
+                float[] controls=new float[15];
+                controls[0]=1;
+                try{pair=render(384,384,poses,controls);}
                 catch(Throwable err){
                     ClientEntry.stage("GLES Vivecraft test failure "+err);
                     for(var at:err.getStackTrace()) ClientEntry.stage("GLES at "+at);
@@ -160,6 +186,8 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                         if(nonBlack==0) throw new AssertionError("Black Vivecraft eye");
                     }
                 }finally{Gles.releaseTexture(sample);}
+                QuestProvider.current().verifyTouch();
+                ClientEntry.stage("GLES Vivecraft Touch actions verified");
                 ClientEntry.stage("GLES Vivecraft stereo pair verified");
                 return;
             }

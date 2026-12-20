@@ -20,7 +20,8 @@ public final class VivecraftHooks implements ClassFileTransformer {
         boolean state=name.equals(VR+"VRState");
         boolean graphics=name.equals(VR+"render/helpers/graphics/GraphicsHelper");
         boolean renderer=name.equals(VR+"provider/VRRenderer");
-        if(!toggle && !game && !state && !graphics && !renderer)return null;
+        boolean input=name.equals(VR+"provider/openvr_lwjgl/VRInputAction");
+        if(!input && !toggle && !game && !state && !graphics && !renderer)return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
@@ -50,6 +51,15 @@ public final class VivecraftHooks implements ClassFileTransformer {
                         super.visitTypeInsn(op,state && op==Opcodes.NEW && provider(owner)?PROVIDER:owner);
                     }
                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        // Keep Vivecraft's own priority and handed-binding checks. Supply
+                        // the active Quest provider where SteamVR normally supplies origins.
+                        if(input && method.equals("isEnabled") && owner.equals(VR+"provider/openvr_lwjgl/MCOpenVR")){
+                            owner=PROVIDER;
+                            if(call.equals("get")){
+                                call="current";
+                                args="()L"+PROVIDER+";";
+                            }
+                        }
                         if(game && owner.equals(name) && call.equals("method_1523") && args.equals("(Z)V")){
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop","step","(Ljava/lang/Object;Z)V",false);
                             return;
