@@ -13,7 +13,8 @@ import java.util.concurrent.*;
 public final class RuntimeService extends Service {
     private static native String startVM(String directory,String nativePath);
     private boolean started;
-    private volatile boolean displayReady;
+    private volatile boolean displayReady,hasOpenXR;
+    private static native boolean takeVrRequest();
     private static native void enqueuePointer(int action,int x,int y);
     private static native int detachPreview(int command);
     private static native boolean bindDisplay(android.view.Surface surface);
@@ -52,15 +53,21 @@ public final class RuntimeService extends Service {
             String current="Starting Java 21",last="";
             long worldStart=0,logSize=0;
             Path log=root.resolve("logs/latest.log");
-            boolean menu=false;
+            boolean menu=false,terrain=false;
             while(monitoring){
+                if(takeVrRequest()) report(ui,0,"Vivecraft requested OpenXR");
+                if(terrain){
+                    try{Thread.sleep(200);}catch(InterruptedException stop){return;}
+                    continue;
+                }
                 long now=SystemClock.elapsedRealtime();
                 try(BufferedReader in=Files.newBufferedReader(root.resolve("client-stage"))){
                     String stage=in.readLine();
                     if(stage!=null){
                         if(stage.startsWith("GLES terrain draw") || stage.startsWith("GLES terrain passes")){
                             if(monitoring) report(ui,0,"Minecraft 1.21.11  ·  Terrain rendering started");
-                            return;
+                            terrain=true;
+                            continue;
                         }
                         if(stage.startsWith("GLES presented 300")) menu=true;
                         else if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
@@ -111,7 +118,11 @@ public final class RuntimeService extends Service {
             if(displayReady) enqueuePointer(message.what-10,message.arg1,message.arg2);
             return true;
         }
-        if(message.what==17 && displayReady){
+        if(message.what==17){
+            if(!displayReady || !hasOpenXR){
+                report(message.replyTo,0,displayReady?"OpenXR unavailable in this build":"Could not detach preview for VR");
+                return true;
+            }
             Messenger reply=message.replyTo;
             detachPreview(1);
             Handler handler=new Handler(Looper.getMainLooper());
@@ -181,7 +192,8 @@ public final class RuntimeService extends Service {
             String natives=null;
             if(demo){
                 natives=installNative(root).toString();
-                if(Files.isRegularFile(Paths.get(natives,"libopenxr_loader.so")))
+                hasOpenXR=Files.isRegularFile(Paths.get(natives,"libopenxr_loader.so"));
+                if(hasOpenXR)
                     System.load(natives+"/libopenxr_loader.so");
                 System.load(natives+"/libvoxygpu.so");
                 if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");

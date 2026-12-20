@@ -126,6 +126,7 @@ for i in {1..64}; do
       grep -q "^GLES presented 60" history.txt
       grep -q "^GLES presented 300" history.txt
       grep -qi "Close preview" screen.xml
+      grep -qi "Enter Vivecraft" screen.xml
       grep -q "^GLES terrain draw " history.txt
       adb shell pidof dev.voxyquest.client:openjdk >/dev/null
       adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > world.log

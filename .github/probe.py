@@ -108,6 +108,15 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
     .replace('if(!Gles.xrFrame()){', """
             if(Gles.probe){
                 Gles.probe=false;
+                if(!FRAME.valid()){
+                    var option=org.vivecraft.client_vr.settings.VRSettings.VrOptions.VR_ENABLED;
+                    var settings=org.vivecraft.client_vr.ClientDataHolderVR.getInstance().vrSettings;
+                    boolean previous=settings.vrEnabled;
+                    var change=option.getClass().getDeclaredMethod("onOptionChange");
+                    change.setAccessible(true);
+                    try{settings.vrEnabled=true;change.invoke(option);}
+                    finally{settings.vrEnabled=previous;}
+                }
                 float[] poses=new float[45];
                 poses[1]=1.62f;poses[6]=1;
                 for(int i=0;i<2;i++){
@@ -148,6 +157,8 @@ marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
       grep -q '^GLES Vivecraft stereo pair verified' history.txt
+      adb logcat -d -s VoxyWindow:I > vr-activation.txt
+      grep -F "Vivecraft settings requested immersive activity" vr-activation.txt
       adb shell input keyevent 111
       sleep 4
       adb exec-out screencap -p > demo.png

@@ -10,23 +10,42 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     private SurfaceView output;
     private boolean running,immersive;
     private android.widget.Button vr;
+    private void launchVr(){
+        if(!running || immersive) return;
+        immersive=true;
+        vr.setEnabled(false);
+        status.setText("Preparing Vivecraft 1.3.19…");
+        requestImmersive();
+    }
     @Override protected void progressChanged(String step){
+        if("Vivecraft requested OpenXR".equals(step)){
+            android.util.Log.i("VoxyWindow","Vivecraft settings requested immersive activity");
+            launchVr();
+            return;
+        }
+        if("OpenXR unavailable in this build".equals(step)){
+            immersive=false;
+            vr.setEnabled(true);
+            return;
+        }
         if("Ready for OpenXR".equals(step) && immersive){
             try{
                 startActivityForResult(new android.content.Intent(this,Immersive.class)
+                    .setAction(android.content.Intent.ACTION_MAIN)
                     .addCategory("com.oculus.intent.category.VR"),83);
             }catch(RuntimeException e){
                 immersive=false;
+                vr.setEnabled(true);
                 restoreDisplay(output.getHolder().getSurface());
                 status.setText("Could not open VR: "+e.getMessage());
             }
         }
         if("Could not detach preview for VR".equals(step)){
             immersive=false;
+            vr.setEnabled(true);
             restoreDisplay(output.getHolder().getSurface());
         }
-        if(vr!=null && step!=null && step.contains("Terrain rendering started"))
-            vr.setVisibility(android.view.View.VISIBLE);
+
     }
     // This activity lives with ART's runtime service so its VM and Activity
     // reference can be given directly to the Android OpenXR loader.
@@ -37,7 +56,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         @Override public void onCreate(android.os.Bundle state){
             super.onCreate(state);
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            try{enter();entered=true;}catch(UnsatisfiedLinkError missing){finish();}
+            try{enter();entered=true;}catch(UnsatisfiedLinkError missing){setResult(2);finish();}
         }
         @Override protected void onDestroy(){if(entered) leave();super.onDestroy();}
     }
@@ -45,7 +64,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         super.onActivityResult(request,result,data);
         if(request==83){
             immersive=false;
-            status.setText(result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft 1.21.11");
+            vr.setEnabled(true);
+            status.setText(result==2?"Vivecraft could not load the native OpenXR bridge.":result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft 1.21.11");
             restoreDisplay(output.getHolder().getSurface());
         }
     }
@@ -76,24 +96,22 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,-2);
         size.gravity=android.view.Gravity.CENTER_HORIZONTAL;
         panel.addView(output,1,size);
-        android.content.Intent intent=new android.content.Intent(this,Immersive.class);
-        intent.addCategory("com.oculus.intent.category.VR");
-        if(getPackageManager().resolveActivity(intent,0)!=null &&
-           getPackageManager().hasSystemFeature("android.hardware.vr.headtracking")){
-            vr=new android.widget.Button(this);
-            vr.setText("Enter Vivecraft  ·  Experimental");
-            vr.setVisibility(android.view.View.GONE);
-            vr.setOnClickListener(v->{
-                if(!running || immersive) return;
-                immersive=true;
-                status.setText("Preparing Vivecraft 1.3.19…");
-                requestImmersive();
-            });
-            panel.addView(vr,panel.indexOfChild(start));
-        }
+        // This is an explicit, private activity. A package-manager query or
+        // optional headtracking feature is not a reliable OpenXR capability test.
+        LinearLayout actions=new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        panel.removeView(start);
+        panel.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+        actions.addView(start,new LinearLayout.LayoutParams(0,-2,1));
+        vr=new android.widget.Button(this);
+        vr.setText("Enter Vivecraft");
+        vr.setVisibility(android.view.View.GONE);
+        vr.setOnClickListener(view->launchVr());
+        actions.addView(vr,new LinearLayout.LayoutParams(0,-2,1));
     }
     @Override protected void configure(Message request){
         running=true;
+        vr.setVisibility(android.view.View.VISIBLE);
         request.getData().putParcelable("output",output.getHolder().getSurface());
         start.setText("Close preview");
         start.setEnabled(true);

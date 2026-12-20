@@ -48,6 +48,8 @@ public final class Gles implements AutoCloseable {
     }
     public static native int link(String vertex,String fragment,String[] attributes);
     public static native void releaseProgram(int program);
+    static native void requestVr(boolean enabled);
+    static native void exitVr();
     static native boolean xrFrame();
     private static native long open();
     private static native void destroy(long handle);

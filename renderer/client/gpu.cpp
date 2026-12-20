@@ -17,6 +17,7 @@ struct Context;
 thread_local Context* current=nullptr;
 std::mutex displayLock;
 std::atomic_int detachState{0};
+std::atomic_bool vrRequest{false};
 ANativeWindow* replacement=nullptr;
 ANativeWindow* output=nullptr;
 std::mutex inputLock;
@@ -66,6 +67,13 @@ struct Context {
 }
 #define GPU(name) Java_dev_voxyquest_runtime_Gles_##name
 extern "C" {
+// Only the request bit crosses from the game JVM to ART.
+JNIEXPORT void JNICALL GPU(requestVr)(JNIEnv*,jclass,jboolean enabled){
+    vrRequest.store(enabled);
+}
+JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_takeVrRequest(JNIEnv*,jclass){
+    return vrRequest.exchange(false);
+}
 JNIEXPORT jint JNICALL Java_dev_voxyquest_runtime_RuntimeService_detachPreview(JNIEnv*,jclass,jint command){
     if(command) detachState.store(command>0?1:0);
     return detachState.load();
@@ -478,6 +486,7 @@ JNIEXPORT jint JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,
 #ifdef VOXY_XR
 #include "quest_xr.h"
 #else
+extern "C" JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){}
 extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv*,jclass){return false;}
 #endif
 

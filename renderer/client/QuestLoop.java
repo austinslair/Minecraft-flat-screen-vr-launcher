@@ -14,6 +14,12 @@ public final class QuestLoop {
     private static boolean turned;
     private static final int[] buttons={GLFW_KEY_W,GLFW_KEY_S,GLFW_KEY_A,GLFW_KEY_D,GLFW_KEY_SPACE,
                                         GLFW_KEY_ESCAPE,GLFW_KEY_E,-1,-2};
+    // Only a user change requests the Android activity. A remembered setting
+    // must never force an immersive launch while Minecraft is still starting.
+    public static void requestFromSettings(boolean enabled){
+        if(!FRAME.valid()) Gles.requestVr(enabled);
+        else if(!enabled) Gles.exitVr();
+    }
     public static void step(Object mc,boolean delta) throws Throwable {
         if(tick==null){
             tick=mc.getClass().getDeclaredMethod("method_1523",boolean.class);

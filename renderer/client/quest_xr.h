@@ -209,6 +209,7 @@ struct LiveSession : Session<LiveSession> {
 };
 thread_local std::unique_ptr<LiveSession> live;
 std::atomic_bool xrWanted{false};
+thread_local bool exitRequested=false;
 }
 extern "C" JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_ClientActivity_00024Immersive_enter(JNIEnv* env,jobject self){
     std::lock_guard<std::mutex> lock(displayLock);
@@ -223,6 +224,7 @@ extern "C" JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_ClientActivity_0002
         env->DeleteGlobalRef(requested);requested=nullptr;xrWanted=false;
     }
 }
+extern "C" JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){exitRequested=true;}
 extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     if(!current || (!xrWanted && !live && !current->detached)) return false;
     if(!xrWanted && !live){
@@ -260,14 +262,15 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
         live->activity=androidEnv->NewGlobalRef(next);
         ok=(current->detached || current->changeSurface(nullptr)) && live->start(env);
     }
-    if(!ok || !live->tick(env)){
+    if(!ok || !live->tick(env) || exitRequested){
         INFO("%s","Ending immersive client session");
-        if((int(live->input[4])&32)==0){
+        if(!exitRequested && (int(live->input[4])&32)==0){
             auto failClass=androidEnv->GetObjectClass(next);
             auto failure=androidEnv->GetMethodID(failClass,"setResult","(I)V");
             if(failure) androidEnv->CallVoidMethod(next,failure,jint(1));
             androidEnv->DeleteLocalRef(failClass);
         }
+        exitRequested=false;
         live->shutdown(env,androidEnv);live.reset();
         auto cls=androidEnv->GetObjectClass(next);
         androidEnv->CallVoidMethod(next,androidEnv->GetMethodID(cls,"finish","()V"));

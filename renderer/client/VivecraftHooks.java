@@ -15,11 +15,12 @@ public final class VivecraftHooks implements ClassFileTransformer {
     }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null) return null;
+        boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
         boolean game=name.equals("net/minecraft/class_310");
         boolean state=name.equals(VR+"VRState");
         boolean graphics=name.equals(VR+"render/helpers/graphics/GraphicsHelper");
         boolean renderer=name.equals(VR+"provider/VRRenderer");
-        if(!game && !state && !graphics && !renderer)return null;
+        if(!toggle && !game && !state && !graphics && !renderer)return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
@@ -36,6 +37,15 @@ public final class VivecraftHooks implements ClassFileTransformer {
                     return null;
                 }
                 return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitFieldInsn(int op,String owner,String field,String descriptor){
+                        if(toggle && method.equals("onOptionChange") && op==Opcodes.PUTSTATIC &&
+                           owner.equals(VR+"VRState") && field.equals("VR_ENABLED") && descriptor.equals("Z")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
+                                "requestFromSettings","(Z)V",false);
+                            return;
+                        }
+                        super.visitFieldInsn(op,owner,field,descriptor);
+                    }
                     @Override public void visitTypeInsn(int op,String owner){
                         super.visitTypeInsn(op,state && op==Opcodes.NEW && provider(owner)?PROVIDER:owner);
                     }
