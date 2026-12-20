@@ -1,7 +1,7 @@
 """Verify real block-atlas pixels in the pinned 1.21.11 Android demo only."""
 from pathlib import Path
 import os,subprocess
-for mc in ("1.21.8","1.21.10"):
+for mc in ("1.21.10","1.21.8"):
     subprocess.run(["python3","renderer/client/profiles.py",mc,os.environ["ABI"]],check=True)
 
 
