@@ -5,6 +5,13 @@ from pathlib import Path
 # binding, so this must precede the regular sampler loop. No shader overrides.
 render_pass = Path("renderer/client/Pass.java")
 source = render_pass.read_text()
+# Verify the optimized path actually runs in a world, not just that it builds.
+source = source.replace('    private int used;', '    private int used;\n    private static boolean packetSeen;')
+source = source.replace('int error=Gles.indexedBatch(commands,size);', '''int error=Gles.indexedBatch(commands,size);
+        if(!packetSeen && error==0 && size>=12){
+            packetSeen=true;
+            stage("GLES batched commands "+size/6);
+        }''')
 hook = "        int slot=0;"
 assert source.count(hook) == 1
 check = """
@@ -252,7 +259,7 @@ script=script.replace('        for tick in {1..60}; do', '''        adb shell ru
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
-      grep -F 'Quest performance true view 4 simulation 5 entities 0.5' history.txt
+      grep -F 'GLES batched commands ' history.txt
       grep -q '^GLES Vivecraft stereo pair verified' history.txt
       adb logcat -d -s VoxyWindow:I > vr-activation.txt
       grep -F "Vivecraft settings requested immersive activity" vr-activation.txt

@@ -151,10 +151,10 @@ string launch(const string& root,const string& home,const string& natives={}) {
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});
     if(client) for(auto& option:platform) flags.push_back({option.data(),nullptr});
-    // Leave more CPU time to the integrated server and stereo render thread
-    // during class loading. Standard mode retains full tiered compilation.
-    string quick="-XX:TieredStopAtLevel=1";
-    if(client && access("standard-mode",F_OK)!=0) flags.push_back({quick.data(),nullptr});
+    // Keep C1 and C2, but limit background compilation on the four-core
+    // client while chunk builders and the integrated server are busy.
+    string compilers="-XX:CICompilerCount=2";
+    if(client) flags.push_back({compilers.data(),nullptr});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;

@@ -38,7 +38,11 @@ final class Pass implements RenderPass {
         int error=Gles.indexedBatch(commands,size);
         if(error!=0) throw new IllegalStateException("GLES batch error "+error+" in "+pipeline.getLocation());
     }
-    private RenderPipeline pipeline;
+    private RenderPipeline pipeline,applied;
+    private VertexFormat boundFormat;
+    private GpuBuffer boundVertex;
+    private int boundBase,mode;
+    private boolean rebind=true,uniformsDirty=true;
     private GpuBuffer vertex,index;
     private VertexFormat.a indexType;
     private static boolean reported,terrain;
@@ -84,6 +88,9 @@ final class Pass implements RenderPass {
     }
     public void bindTexture(String name,GpuTextureView v,fzf sampler){
         check();
+        Binding previous=textures.get(name);
+        if(previous!=null && previous.view==v && previous.sampler==sampler) return;
+        rebind=true;
         if(v==null) textures.remove(name);
         else textures.put(name,new Binding(v,(VoxyDevice.Sampler)sampler));
     }
@@ -91,8 +98,10 @@ final class Pass implements RenderPass {
     public void setUniform(String name,GpuBufferSlice data){
         check();
         var previous=uniforms.put(name,data);
-        if(batch!=null && (previous==null || previous.buffer()!=data.buffer() ||
-                previous.offset()!=data.offset() || previous.length()!=data.length())){
+        if(previous!=null && previous.buffer()==data.buffer() && previous.offset()==data.offset()
+                && previous.length()==data.length()) return;
+        if(batch==null) uniformsDirty=true;
+        else{
             int block=batch.location(name,true);
             if(block>=0){
                 if(data.offset()>Integer.MAX_VALUE || data.length()>Integer.MAX_VALUE){
@@ -128,6 +137,16 @@ final class Pass implements RenderPass {
         check();
         var program=programs.compile(pipeline,null);
         int id=program.id;
+        if(pipeline!=applied){
+            configure(id);
+            applied=pipeline;
+            uniformsDirty=rebind=true;
+        }
+        bindResources(program);
+        vertices(base);
+    }
+    private void configure(int id){
+        mode=primitive();
         var blend=pipeline.getBlendFunction().orElse(null);
         int depth=switch(pipeline.getDepthTestFunction()){
             case NO_DEPTH_TEST -> 0;
@@ -139,11 +158,16 @@ final class Pass implements RenderPass {
         Gles.pipeline(id,pipeline.isCull(),pipeline.isWriteColor(),pipeline.isWriteAlpha(),pipeline.isWriteDepth(),
             depth,blend==null?-1:factor(blend.sourceColor()),blend==null?0:factor(blend.destColor()),
             blend==null?0:factor(blend.sourceAlpha()),blend==null?0:factor(blend.destAlpha()));
-        for(var u:uniforms.entrySet()){
+    }
+    private void bindResources(Programs.Program program){
+        if(uniformsDirty) for(var u:uniforms.entrySet()){
             var s=u.getValue();
             int block=program.location(u.getKey(),true);
             if(block>=0) Gles.uniform(block,encoder.buffer(s).id,s.offset(),s.length());
         }
+        uniformsDirty=false;
+        if(!rebind) return;
+        rebind=false;
         int slot=0;
         for(String name:pipeline.getSamplers()){
             int location=program.location(name,false);
@@ -155,10 +179,13 @@ final class Pass implements RenderPass {
                 ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;
             Gles.bind(location,slot++,kind,texture.id,binding.sampler.id);
         }
-        vertices(base);
     }
     private void vertices(int base){
         var format=pipeline.getVertexFormat();
+        if(format==boundFormat && vertex==boundVertex && base==boundBase) return;
+        boundFormat=format;
+        boundVertex=vertex;
+        boundBase=base;
         int stride=format.getVertexSize();
         Gles.vertices(stride==0?0:encoder.buffer(vertex.slice()).id,format.getElements().size());
         int i=0;
@@ -177,8 +204,8 @@ final class Pass implements RenderPass {
             Gles.attribute(i++,element.count(),type,norm,stride,(long)base*stride+format.getOffset(element));
         }
     }
-    private void submit(int buffer,int bytes,int first,int count,int instances){
-        int mode=switch(pipeline.getVertexFormatMode().name()){
+    private int primitive(){
+        return switch(pipeline.getVertexFormatMode().name()){
             case "TRIANGLES","QUADS","LINES" -> 4;
             case "TRIANGLE_STRIP","LINE_STRIP" -> 5;
             case "TRIANGLE_FAN" -> 6;
@@ -186,6 +213,8 @@ final class Pass implements RenderPass {
             case "DEBUG_LINE_STRIP" -> 3;
             default -> throw new UnsupportedOperationException(pipeline.getVertexFormatMode().name());
         };
+    }
+    private void submit(int buffer,int bytes,int first,int count,int instances){
         if(batch!=null && buffer!=0){
             emit(mode,buffer,bytes,first,count,instances);
             return;
@@ -228,6 +257,9 @@ final class Pass implements RenderPass {
     public <T> void drawMultipleIndexed(Collection<RenderPass.a<T>> list,GpuBuffer shared,VertexFormat.a type,
                                        Collection<String> dynamic,T context){
         check();
+        // External setup before a multi-draw may have changed GL state.
+        applied=null;
+        boundFormat=null;
         try{
             for(var d:list){
                 setVertexBuffer(d.a(),d.b());

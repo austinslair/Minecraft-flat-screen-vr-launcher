@@ -8,12 +8,10 @@ import android.widget.LinearLayout;
 /** A live loading preview. The private service exits when this view is closed. */
 public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.Callback {
     private SurfaceView output;
-    private android.widget.CheckBox fast;
     private boolean running,immersive;
     private android.widget.Button vr;
     @Override protected void runtimeStopped(){
         running=false;
-        if(fast!=null) fast.setEnabled(true);
         immersive=false;
         vr.setVisibility(android.view.View.GONE);
     }
@@ -119,21 +117,6 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         controls.setText("VR Controls");
         controls.setOnClickListener(view->showControls());
         actions.addView(controls,new LinearLayout.LayoutParams(0,-2,1));
-        java.io.File standard=new java.io.File(getDir("voxyclient",MODE_PRIVATE),"standard-mode");
-        fast=new android.widget.CheckBox(this);
-        fast.setText("Performance (4 chunks)");
-        fast.setTextColor(android.graphics.Color.WHITE);
-        fast.setChecked(!standard.exists());
-        fast.setOnClickListener(view->{
-            try{
-                if(fast.isChecked()) java.nio.file.Files.deleteIfExists(standard.toPath());
-                else if(!standard.exists()) java.nio.file.Files.createFile(standard.toPath());
-            }catch(java.io.IOException ex){
-                fast.setChecked(!standard.exists());
-                status.setText("Could not save performance setting");
-            }
-        });
-        actions.addView(fast,new LinearLayout.LayoutParams(0,-2,1));
     }
     // Wire IDs match TouchInput and LiveSession. Save one complete permutation
     // so moving a binding never loses the action on its previous button.
@@ -252,7 +235,6 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     }
     @Override protected void configure(Message request){
         running=true;
-        fast.setEnabled(false);
         vr.setVisibility(android.view.View.VISIBLE);
         request.getData().putParcelable("output",output.getHolder().getSurface());
         start.setText("Close preview");
