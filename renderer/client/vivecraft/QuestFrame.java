@@ -1,0 +1,70 @@
+package dev.voxyquest.vivecraft;
+
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/** One predicted OpenXR display time. All poses are in metres in the same space. */
+public final class QuestFrame {
+    private final Matrix4f[] eyes={new Matrix4f(),new Matrix4f()};
+    private final Matrix4f[] hands={new Matrix4f(),new Matrix4f()};
+    private final boolean[] tracked=new boolean[2];
+    private final float[][] planes=new float[2][4];
+    private final Matrix4f head=new Matrix4f();
+    private final Vector3f position=new Vector3f();
+    private final Quaternionf orientation=new Quaternionf();
+    private final Matrix4f inverse=new Matrix4f();
+    private int width,height;
+    private float ipd;
+    private boolean valid;
+
+    private void pose(Matrix4f out,float[] data,int i) {
+        position.set(data[i],data[i+1],data[i+2]);
+        orientation.set(data[i+3],data[i+4],data[i+5],data[i+6]);
+        if(!position.isFinite() || !orientation.isFinite() || orientation.lengthSquared()<0.01f)
+            throw new IllegalArgumentException("Invalid OpenXR pose");
+        out.translationRotate(position,orientation.normalize());
+    }
+
+    // head (7), two views (pose and left/right/down/up angles), right and left aims (valid + pose)
+    public void locate(int w,int h,float[] data) {
+        valid=false;
+        if(w<=0 || h<=0 || data.length!=45) throw new IllegalArgumentException("Invalid OpenXR view data");
+        pose(head,data,0);
+        head.invertAffine(inverse);
+        for(int i=0;i<2;i++) {
+            int offset=7+i*11;
+            pose(eyes[i],data,offset);
+            inverse.mul(eyes[i],eyes[i]);
+            float[] f=planes[i];
+            for(int j=0;j<4;j++) {
+                float angle=data[offset+7+j];
+                if(!(Math.abs(angle)<Math.PI/2)) throw new IllegalArgumentException("Invalid OpenXR FOV");
+                f[j]=(float)Math.tan(angle);
+            }
+            if(!(f[0]<f[1] && f[2]<f[3])) throw new IllegalArgumentException("Reversed OpenXR frustum");
+            int aim=29+i*8;
+            tracked[i]=data[aim]==1;
+            if(tracked[i]) pose(hands[i],data,aim+1);
+            else hands[i].identity();
+        }
+        ipd=eyes[0].getTranslation(position).distance(eyes[1].m30(),eyes[1].m31(),eyes[1].m32());
+        width=w;height=h;valid=true;
+    }
+    public void invalidate(){valid=false;}
+    public boolean valid(){return valid;}
+    void requireFrame(){if(!valid) throw new IllegalStateException("No current OpenXR views");}
+    int width(){requireFrame();return width;}
+    int height(){requireFrame();return height;}
+    float ipd(){requireFrame();return ipd;}
+    void copy(Matrix4f center,Matrix4f left,Matrix4f right,Matrix4f[] controllers,boolean[] tracking){
+        requireFrame();
+        center.set(head);left.set(eyes[0]);right.set(eyes[1]);
+        for(int i=0;i<2;i++){tracking[i]=tracked[i];controllers[i].set(hands[i]);}
+    }
+    Matrix4f projection(int eye,float near,float far){
+        requireFrame();
+        float[] f=planes[eye];
+        return new Matrix4f().setFrustum(f[0]*near,f[1]*near,f[2]*near,f[3]*near,near,far);
+    }
+}

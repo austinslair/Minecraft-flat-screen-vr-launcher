@@ -3,7 +3,6 @@ set -euo pipefail
 dst="$PWD/build/client"
 lib="$dst/lib/$ABI"
 mkdir -p "$lib" "$dst/assets/licenses"
-if [[ "${1:-}" != embed ]]; then python3 renderer/client/vivecraft/resolve.py "$dst"; fi
 cp "$RUNNER_TEMP/bindings-$ABI"/* "$lib/"
 cp "$RUNNER_TEMP/audio-$ABI"/{libopenal.so,OpenAL-Soft.txt} "$lib/"
 mv "$lib/"*.txt "$dst/assets/licenses"
@@ -22,6 +21,12 @@ cp /usr/share/common-licenses/Apache-2.0 "$dst/assets/licenses/Apache-2.0.txt"
 sed -i '1iPremain-Class: dev.voxyquest.runtime.ClientPlatform' "$dst/client.mf"
 javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,LiveVr,Gles}.java
 javac --release 21 -proc:none -cp "$dst/classes:$dst/client.jar:$dst/libraries/*" -d "$dst/classes/device" renderer/client/{VoxyDevice,Transfers,Programs,Pass}.java
+if [[ "${1:-}" != embed ]]; then
+    vr="$dst/vivecraft"
+    python3 renderer/client/vivecraft/resolve.py "$dst"
+    javac --release 21 -proc:none -cp "$vr/mc.jar:$vr/vivecraft.jar:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/*.java
+    java -ea -cp "$vr/classes:$dst/libraries/*" dev.voxyquest.vivecraft.PoseTest
+fi
 xr=()
 if [[ "$TARGET" == aarch64 ]]; then
     loader="$PWD/renderer/quest/openxr.sh"

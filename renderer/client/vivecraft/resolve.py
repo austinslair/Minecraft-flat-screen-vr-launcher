@@ -15,13 +15,10 @@ def fetch(url):
             if i==3: raise
             time.sleep(2**i)
 
-release=json.loads(fetch('https://api.github.com/repos/Vivecraft/VivecraftMod/releases/tags/1.21.11-1.3.19'))
-print('Vivecraft releases',[(a['name'],a.get('digest')) for a in release['assets']])
-asset,=[a for a in release['assets'] if 'fabric' in a['name'].lower() and a['name'].endswith('.jar') and 'sources' not in a['name']]
-data=fetch(asset['browser_download_url'])
-digest=hashlib.sha256(data).hexdigest()
-print('Fabric Vivecraft',asset['browser_download_url'],digest)
-if asset.get('digest')!='sha256:'+digest: raise ValueError('release digest mismatch')
+url='https://github.com/Vivecraft/VivecraftMod/releases/download/1.21.11-1.3.19/vivecraft-1.21.11-1.3.19-fabric.jar'
+data=fetch(url)
+if hashlib.sha256(data).hexdigest()!='b2e941b0f3c43a882e7f21d723242fec2ad0835886b70f3aef47c54a6ab6d1c6':
+    raise ValueError('Unexpected Vivecraft release')
 mod=root/'vivecraft.jar'
 mod.write_bytes(data)
 with zipfile.ZipFile(mod) as z:
@@ -32,9 +29,19 @@ with zipfile.ZipFile(mod) as z:
         z.getinfo('org/vivecraft/client_vr/'+cls+'.class')
 url='https://maven.fabricmc.net/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11-v2.jar'
 data=fetch(url)
-print('Mappings sha256',hashlib.sha256(data).hexdigest())
+if hashlib.sha256(data).hexdigest()!='f45b9530d0becae596fd48743e3ee1733cc2cdc69128cdb7d8d3571de163ab87':
+    raise ValueError('Unexpected intermediary mappings')
 (root/'mapping.jar').write_bytes(data)
 with zipfile.ZipFile(root/'mapping.jar') as z:
-    m=z.read('mappings/mappings.tiny').decode().splitlines()
-    for l in m:
-        if l.startswith(('c\tgfj\t','c\tfxe\t','c\tfyy\t','c\tcom/mojang/blaze3d/systems/','c\tcom/mojang/blaze3d/textures/GpuTexture\t')):print('Mapping',l)
+    (root/'map.tiny').write_bytes(z.read('mappings/mappings.tiny'))
+url='https://maven.fabricmc.net/net/fabricmc/tiny-remapper/0.11.2/tiny-remapper-0.11.2-fat.jar'
+data=fetch(url)
+if hashlib.sha1(data).hexdigest()!=fetch(url+'.sha1').decode().strip(): raise ValueError('Tiny remapper digest')
+print('Remapper sha256',hashlib.sha256(data).hexdigest())
+(root/'remap.jar').write_bytes(data)
+import subprocess
+def remap(src,dst,*cp):
+    dst.unlink(missing_ok=True)
+    subprocess.run(['java','-jar',root/'remap.jar',src,dst,root/'map.tiny','official','intermediary',*cp],check=True)
+remap(root.parent/'client.jar',root/'mc.jar')
+remap(root.parent/'classes/device',root/'device.jar',root.parent/'client.jar')
