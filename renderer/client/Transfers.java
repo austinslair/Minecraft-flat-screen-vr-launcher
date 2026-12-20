@@ -28,16 +28,50 @@ final class Transfers implements CommandEncoder {
     private static ByteBuffer direct(ByteBuffer src){
         return src.isDirect()?src.slice():ByteBuffer.allocateDirect(src.remaining()).put(src.duplicate()).flip();
     }
+    // Merge neighboring writes including alignment padding. Upload before a
+    // draw, copy or fence, without waiting for a GPU mapping on every slice.
+    private VoxyDevice.Buffer pendingUpload;
+    private int start,end;
+    void discard(VoxyDevice.Buffer b){
+        if(b==pendingUpload) pendingUpload=null;
+    }
+    private void dirty(VoxyDevice.Buffer b,int lo,int hi){
+        if(pendingUpload==b && lo<=end+256 && hi+256>=start){
+            start=Math.min(start,lo);
+            end=Math.max(end,hi);
+        }else{
+            flushUploads();
+            pendingUpload=b;
+            start=lo;
+            end=hi;
+        }
+    }
+    void flushUploads(){
+        var b=pendingUpload;
+        if(b==null) return;
+        pendingUpload=null;
+        if(!Gles.write(b.id,start,b.stream(start,end-start)))
+            throw new IllegalStateException("Stream upload failed");
+    }
     public void writeToBuffer(GpuBufferSlice dst,ByteBuffer src){
         var b=buffer(dst);
         if(src.remaining()>dst.length()) throw new IllegalArgumentException("Buffer write exceeds slice");
-        if(src.hasRemaining() && !Gles.write(b.id,dst.offset(),direct(src)))
+        if(!src.hasRemaining()) return;
+        var stream=b.stream(dst.offset(),src.remaining());
+        if(stream!=null){
+            stream.put(src.duplicate());
+            dirty(b,(int)dst.offset(),(int)dst.offset()+src.remaining());
+            return;
+        }
+        if(!Gles.write(b.id,dst.offset(),direct(src)))
             throw new IllegalStateException("Buffer write failed");
     }
     public void copyToBuffer(GpuBufferSlice src,GpuBufferSlice dst){
         var a=buffer(src);
         var b=buffer(dst);
         if(src.length()>dst.length()) throw new IllegalArgumentException("Buffer copy exceeds slice");
+        flushUploads();
+        b.gpuWritten();
         if(!Gles.copy(a.id,src.offset(),b.id,dst.offset(),src.length()))
             throw new IllegalStateException("Buffer copy failed");
     }
@@ -50,7 +84,8 @@ final class Transfers implements CommandEncoder {
            (read && (b.usage()&GpuBuffer.USAGE_MAP_READ)==0) ||
            (write && (b.usage()&GpuBuffer.USAGE_MAP_WRITE)==0))
             throw new IllegalArgumentException("Unsupported buffer map");
-        var bytes=Gles.map(b.id,slice.offset(),slice.length(),read,write);
+        var stream=read?null:b.stream(slice.offset(),slice.length());
+        var bytes=stream!=null?stream:Gles.map(b.id,slice.offset(),slice.length(),read,write);
         if(bytes==null) throw new IllegalStateException("Buffer map failed");
         bytes.order(ByteOrder.nativeOrder());
         b.mapped=true;
@@ -66,6 +101,10 @@ final class Transfers implements CommandEncoder {
                 gl.check();
                 closed=true;
                 b.mapped=false;
+                if(stream!=null){
+                    dirty(b,(int)slice.offset(),(int)(slice.offset()+slice.length()));
+                    return;
+                }
                 if(!Gles.unmap(b.id)) throw new IllegalStateException("Buffer mapping invalidated");
             }
         };
@@ -164,6 +203,8 @@ final class Transfers implements CommandEncoder {
             offset<0 || offset>dst.size()-4L*w*h)
             throw new IllegalArgumentException("Invalid RGBA readback");
         var target=buffer(dst.slice(offset,4L*w*h));
+        flushUploads();
+        target.gpuWritten();
         if(!Gles.readback(attachment(t),texture(t).mip(level),target.id,offset,x,y,w,h))
             throw new IllegalStateException("Readback failed: "+t.getLabel());
         pending.addLast(new Readback(createFence(),done));
@@ -212,6 +253,7 @@ final class Transfers implements CommandEncoder {
     }
     public GpuFence createFence(){
         gl.check();
+        flushUploads();
         long handle=Gles.fence();
         if(handle==0) throw new IllegalStateException("Fence creation failed");
         return new GpuFence(){

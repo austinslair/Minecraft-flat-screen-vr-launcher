@@ -215,6 +215,7 @@ final class Pass implements RenderPass {
         };
     }
     private void submit(int buffer,int bytes,int first,int count,int instances){
+        encoder.flushUploads();
         if(batch!=null && buffer!=0){
             emit(mode,buffer,bytes,first,count,instances);
             return;

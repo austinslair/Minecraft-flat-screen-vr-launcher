@@ -32,8 +32,35 @@ struct Context {
     // Immutable texture storage lets us reuse complete framebuffer combinations.
     // Keep a bounded cache per context, invalidated before texture names recycle.
     struct Target { GLuint fb=0,color=0,depth=0; GLint cm=0,dm=0; };
-    Target targets[32]{};
+    Target targets[64]{};
     unsigned nextTarget=0;
+    // Protect the previous bindings and both halves of a blit from eviction.
+    GLuint bindTarget(GLenum point,GLuint color,GLuint depth,GLint cm,GLint dm,
+                      GLuint keepA=0,GLuint keepB=0,GLuint keepC=0){
+        for(const auto& t:targets){
+            if(t.fb && t.color==color && t.depth==depth && t.cm==cm && t.dm==dm){
+                glBindFramebuffer(point,t.fb);
+                return t.fb;
+            }
+        }
+        GLuint fb=0;
+        glGenFramebuffers(1,&fb);
+        if(!fb) return 0;
+        glBindFramebuffer(point,fb);
+        if(color) glFramebufferTexture2D(point,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,cm);
+        if(depth) glFramebufferTexture2D(point,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,dm);
+        if(glCheckFramebufferStatus(point)!=GL_FRAMEBUFFER_COMPLETE || glGetError()){
+            glDeleteFramebuffers(1,&fb);
+            return 0;
+        }
+        for(;;){
+            auto& t=targets[nextTarget++%64];
+            if(t.fb && (t.fb==keepA || t.fb==keepB || t.fb==keepC)) continue;
+            if(t.fb) glDeleteFramebuffers(1,&t.fb);
+            t={fb,color,depth,cm,dm};
+            return fb;
+        }
+    }
     void forgetTexture(GLuint id){
         for(auto& t:targets) if(t.fb && (t.color==id || t.depth==id)){
             glDeleteFramebuffers(1,&t.fb);
@@ -304,14 +331,11 @@ JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject des
 }
 JNIEXPORT jboolean JNICALL GPU(clear)(JNIEnv*,jclass,jint color,jint rgba,jint depth,jfloat value,
                                        jint x,jint y,jint width,jint height){
-    GLint old=0;
+    if(!current) return false;
+    GLint old=0,read=0;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&old);
-    GLuint fbo=0;
-    glGenFramebuffers(1,&fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbo);
-    if(color) glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,0);
-    if(depth) glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,0);
-    bool ok=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+    bool ok=current->bindTarget(GL_DRAW_FRAMEBUFFER,color,depth,0,0,old,read)!=0;
     if(ok){
         glEnable(GL_SCISSOR_TEST);
         glScissor(x,y,width,height);
@@ -323,7 +347,6 @@ JNIEXPORT jboolean JNICALL GPU(clear)(JNIEnv*,jclass,jint color,jint rgba,jint d
         glDisable(GL_SCISSOR_TEST);
     }
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,old);
-    glDeleteFramebuffers(1,&fbo);
     return ok && glGetError()==GL_NO_ERROR;
 }
 }
@@ -425,15 +448,11 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLe
     GLint read=0,draw=0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
-    GLuint fb[2]={};
-    glGenFramebuffers(2,fb);
-    GLenum attachment=depth?GL_DEPTH_ATTACHMENT:GL_COLOR_ATTACHMENT0;
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,attachment,GL_TEXTURE_2D,src,srcLevel);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[1]);
-    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,attachment,GL_TEXTURE_2D,dst,dstLevel);
-    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
-            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(!current) return false;
+    auto source=current->bindTarget(GL_READ_FRAMEBUFFER,depth?0:src,depth?src:0,
+                                    depth?0:srcLevel,depth?srcLevel:0,read,draw);
+    bool ok=source && current->bindTarget(GL_DRAW_FRAMEBUFFER,depth?0:dst,depth?dst:0,
+                                         depth?0:dstLevel,depth?dstLevel:0,read,draw,source);
     if(ok){
         GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
         if(scissor) glDisable(GL_SCISSOR_TEST);
@@ -443,7 +462,6 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLe
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
-    glDeleteFramebuffers(2,fb);
     return ok && glGetError()==GL_NO_ERROR;
 }
 }
@@ -451,27 +469,8 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLe
 extern "C" {
 JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint cm,jint dm,jint w,jint h,jboolean clear,jint rgba,jboolean clearDepth,jfloat z){
     if(!current) return 0;
-    GLuint fb=0;
-    for(const auto& t:current->targets){
-        if(t.fb && t.color==GLuint(color) && t.depth==GLuint(depth) && t.cm==cm && t.dm==dm){
-            fb=t.fb;
-            break;
-        }
-    }
-    if(fb) glBindFramebuffer(GL_FRAMEBUFFER,fb);
-    else{
-        glGenFramebuffers(1,&fb);
-        glBindFramebuffer(GL_FRAMEBUFFER,fb);
-        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,cm);
-        if(depth) glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,dm);
-        if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE || glGetError()){
-            glDeleteFramebuffers(1,&fb);
-            return 0;
-        }
-        auto& t=current->targets[current->nextTarget++%32];
-        if(t.fb) glDeleteFramebuffers(1,&t.fb);
-        t={fb,GLuint(color),GLuint(depth),cm,dm};
-    }
+    GLuint fb=current->bindTarget(GL_FRAMEBUFFER,color,depth,cm,dm);
+    if(!fb) return 0;
     glViewport(0,0,w,h);
     if(clear){
         GLfloat c[]={((rgba>>16)&255)/255.f,((rgba>>8)&255)/255.f,(rgba&255)/255.f,((rgba>>24)&255)/255.f};

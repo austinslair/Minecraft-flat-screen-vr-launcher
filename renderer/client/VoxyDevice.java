@@ -33,19 +33,51 @@ public final class VoxyDevice implements GpuDevice {
     public List<String> getLastDebugMessages(){return List.of();}
     public void close(){transfers.close();programs.clear();gl.close();}
 
+    private int streamBytes;
     final class Buffer extends GpuBuffer {
+        // Only CPU-produced streaming data. Fall back permanently after
+        // a GPU copy into this buffer, so stale bytes can never be uploaded.
+        private ByteBuffer shadow;
+        private boolean eligible;
+        ByteBuffer stream(long offset,long length){
+            if(!eligible) return null;
+            if(shadow==null){
+                if(streamBytes+size()>8*1024*1024){
+                    eligible=false;
+                    return null;
+                }
+                shadow=ByteBuffer.allocateDirect((int)size());
+                streamBytes+=shadow.capacity();
+            }
+            return shadow.slice((int)offset,(int)length);
+        }
+        void gpuWritten(){
+            eligible=false;
+            if(shadow!=null){
+                streamBytes-=shadow.capacity();
+                shadow=null;
+            }
+        }
         int id;
         boolean mapped;
         Buffer(int usage,long size,ByteBuffer data){
             super(usage,size);
             gl.check();
+            eligible=data==null && size<=1024*1024 && (usage&USAGE_MAP_WRITE)!=0
+                && (usage&USAGE_MAP_READ)==0;
             id=Gles.buffer(size,data);
             if(id==0) throw new IllegalStateException("Buffer allocation failed: "+size);
         }
         public boolean isClosed(){return id==0;}
         public void close(){
             if(mapped) throw new IllegalStateException("Close mapping first");
-            if(id!=0){gl.check();Gles.releaseBuffer(id);id=0;}
+            if(id!=0){
+                gl.check();
+                transfers.discard(this);
+                gpuWritten();
+                Gles.releaseBuffer(id);
+                id=0;
+            }
         }
     }
     public GpuBuffer createBuffer(Supplier<String> label,int usage,long bytes){

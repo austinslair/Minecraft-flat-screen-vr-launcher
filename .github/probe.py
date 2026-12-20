@@ -33,13 +33,18 @@ check = """
                     if((rgba & 255)==255 && (rgba >>> 8)!=0) opaque++;
                 }
             }finally{Gles.releaseTexture(scratch);}
+            int reused=Gles.reuseCount()-initialReuse;
+            stage("GLES stream maps "+Transfers.maps+" writes "+Transfers.staged+
+                " uploads "+Transfers.uploads+" framebuffer reuses "+reused);
+            if(Transfers.maps==0 || Transfers.uploads==0 || reused<=0)
+                throw new AssertionError("Streaming or transfer cache inactive");
             stage("GLES block atlas samples "+opaque+"/6");
             atlasChecked=true;
         }
 """
 source = source.replace("    private void prepare(int base){",
                         "    private static boolean atlasChecked;\n    private void prepare(int base){")
-render_pass.write_text(source.replace(hook, check + hook))
+
 
 emulator = Path("renderer/runtime/emulator.sh")
 script = emulator.read_text()
@@ -65,6 +70,25 @@ gpu.write_text(native.replace(marker, marker + """
         glDeleteTextures(1, &name);
         return 0;
     }"""))
+
+# CI-only counters. Record work after terrain starts, excluding startup uploads.
+transfers=Path('renderer/client/Transfers.java')
+transfers.write_text(transfers.read_text()
+    .replace('    private int start,end;', '    private int start,end; static int staged,uploads,maps;')
+    .replace('        if(pendingUpload==b &&', '        staged++; if(pendingUpload==b &&')
+    .replace('        if(!Gles.write(b.id,start,', '        uploads++; if(!Gles.write(b.id,start,')
+    .replace('        var bytes=stream!=null?', '        if(stream!=null) maps++; var bytes=stream!=null?'))
+gpu.write_text(gpu.read_text().replace('    Target targets[64]', '    int reused=0; Target targets[64]')
+    .replace('                return t.fb;', '                if(point!=GL_FRAMEBUFFER) reused++; return t.fb;')+"""
+extern "C" JNIEXPORT jint JNICALL GPU(reuseCount)(JNIEnv*,jclass){
+    return current?current->reused:0;
+}
+""")
+source=source.replace('            terrain=true;', '''            Transfers.staged=Transfers.uploads=Transfers.maps=0;
+            initialReuse=Gles.reuseCount();
+            terrain=true;''')
+source=source.replace('    private static int terrainFrames;', '    private static int terrainFrames,initialReuse;')
+render_pass.write_text(source.replace(hook, check + hook))
 
 # The emulator accepts integer elements in float arrays that Quest rejects.
 # Exercise the real converter on the stock post-process shader even when the
@@ -248,7 +272,7 @@ gles.write_text(gles.read_text().replace('            ClientEntry.stage("GLES re
                 }
             }
             ClientEntry.stage("GLES program test "+cacheStats());
-            ClientEntry.stage("GLES ready''').replace('public interface Resource','public static boolean probe,terrainReady; public interface Resource'))
+            ClientEntry.stage("GLES ready''').replace('public interface Resource','public static native int reuseCount(); public static boolean probe,terrainReady; public interface Resource'))
 render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;Gles.terrainReady=true;"))
 
 # Exercise a normal Save and Quit, then reopen the same emulator-only demo.
@@ -259,6 +283,7 @@ script=script.replace('        for tick in {1..60}; do', '''        adb shell ru
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
+      grep -F 'GLES stream maps ' history.txt
       grep -F 'GLES batched commands ' history.txt
       grep -q '^GLES Vivecraft stereo pair verified' history.txt
       adb logcat -d -s VoxyWindow:I > vr-activation.txt
