@@ -125,3 +125,40 @@ marker = '      grep -q "^GLES terrain draw " history.txt'
 emulator.write_text(script.replace(marker,marker+"""
       grep -E '^GLES stereo pair views=([2-9]|[1-9][0-9]+) projections=([2-9]|[1-9][0-9]+) shift=0.03' history.txt
 """))
+
+# Exercise a normal Save and Quit, then reopen the same emulator-only demo.
+script=emulator.read_text()
+marker='      echo "300 live frames and a terrain draw verified."'
+assert script.count(marker)==1
+emulator.write_text(script.replace(marker,marker+r"""
+      adb shell input keyevent 111
+      sleep 4
+      adb exec-out screencap -p > demo.png
+      read -r sx sy < <(python3 renderer/client/tap.py save)
+      adb shell input tap "$sx" "$sy"
+      for tries in {1..20}; do
+        sleep 2
+        adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > save.log
+        if grep -q 'All dimensions are saved' save.log; then break; fi
+      done
+      grep -E 'Saving chunks|All dimensions are saved|Stopping server' save.log | tail -6
+      grep -q 'All dimensions are saved' save.log
+      sleep 6
+      adb exec-out screencap -p > client-screen.png
+      read -r px py < <(python3 renderer/client/tap.py world)
+      adb shell input tap "$px" "$py"
+      for tries in {1..40}; do
+        sleep 2
+        adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > reopen.log
+        if [[ $(grep -c 'joined the game' reopen.log) -ge 2 ]]; then break; fi
+      done
+      test "$(grep -c 'joined the game' reopen.log)" -ge 2
+      sleep 8
+      adb shell pidof dev.voxyquest.client:openjdk >/dev/null
+      adb exec-out screencap -p > world.png
+      echo 'Demo save and reopen verified'
+"""))
+tap=Path("renderer/client/tap.py")
+tap.write_text(tap.read_text().replace('if "continue" in sys.argv:', '''if "save" in sys.argv:
+    print((x+r)//2,y+int((b-y)*.72))
+elif "continue" in sys.argv:'''))
