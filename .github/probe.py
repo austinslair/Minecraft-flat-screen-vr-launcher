@@ -140,6 +140,9 @@ class TransparencyCheck {
                 throw new AssertionError("Expected six float depths");
             if (!converted.contains("intactive_layers=0;"))
                 throw new AssertionError("Layer counter must remain an integer");
+            String vr = "float depth_layers[9] = float[](0,0,0,0,0,0,0,0,0);";
+            if(!es(vr,"").replace(" ","").contains("float[](0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0)"))
+                throw new AssertionError("Expected nine Vivecraft float depths");
             String custom = "float depth_layers[6] = float[](1.,2.,3.,4.,5.,6.);";
             if (!es(custom,"").contains(custom)) throw new AssertionError("Custom depths changed");
             System.out.println("GLES transparency depth types verified");
@@ -251,8 +254,8 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                 if(pair==null && ++attempts<8){Gles.probe=true;return;}
                 if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
                     throw new AssertionError("Invalid Vivecraft stereo pair");
-                if(completedPairs==1 && preset<2){
-                    String target=preset++==0?"FANCY":"FABULOUS";
+                if(completedPairs==4 && preset<3){
+                    String target=preset++==1?"FABULOUS":"FANCY";
                     ClientEntry.stage("GLES switching to "+target);
                     var options=((net.minecraft.class_310)client).field_1690;
                     var graphics=options.method_75329();
@@ -262,7 +265,7 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                     Gles.probe=true;
                     return;
                 }
-                if(++completedPairs<3){Gles.probe=true;return;}
+                if(++completedPairs<6){Gles.probe=true;return;}
                 int sample=Gles.texture(0x8058,1,1,1,1,false);
                 var pixel=java.nio.ByteBuffer.allocateDirect(4);
                 try{
@@ -359,3 +362,14 @@ tap=Path("renderer/client/tap.py")
 tap.write_text(tap.read_text().replace('if "continue" in sys.argv:', '''if "save" in sys.argv:
     print((x+r)//2,y+int((b-y)*.72))
 elif "continue" in sys.argv:'''))
+
+# Inspect only the pinned client's queue and GC call sites in the test build.
+build=Path("renderer/client/build.sh")
+anchor='    python3 renderer/client/vivecraft/resolve.py "$dst"'
+assert build.read_text().count(anchor)==1
+build.write_text(build.read_text().replace(anchor,anchor+"""
+    for type in 846 761 310 5365; do
+        javap -classpath "$vr/mc.jar" -c -p net.minecraft.class_$type > "$vr/$type.txt"
+        grep -E -B2 -A2 'System.gc:|method_22761:|method_3627:|Queue.poll:|method_75306:|class_5365 (FAST|FANCY|FABULOUS)' "$vr/$type.txt" || true
+    done
+"""))

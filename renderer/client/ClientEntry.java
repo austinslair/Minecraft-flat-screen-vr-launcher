@@ -17,6 +17,7 @@ public final class ClientEntry {
     private static void verifyEvents() throws Exception {
         glfwInitHint(GLFW_PLATFORM,GLFW_PLATFORM_NULL);
         if(!glfwInit()) throw new IllegalStateException("GLFW event initialization failed");
+        if(Boolean.getBoolean("voxy.quest")) return; // Keep the null platform initialized for the real window.
         long window=0;
         try{
             if(glfwGetPlatform()!=GLFW_PLATFORM_NULL) throw new IllegalStateException("Unexpected window system");
@@ -66,12 +67,12 @@ public final class ClientEntry {
             Files.deleteIfExists(root.resolve("client-history"));
             // The system loader already owns bootstrap.jar. Giving Knot its manifest
             // also imports a second copy of Fabric's entrypoint API.
-            String cp=root.resolve("client.jar").toString();
+            StringBuilder cp=new StringBuilder(root.resolve("client.jar").toString());
             try(var stream=ClientEntry.class.getResourceAsStream("/META-INF/MANIFEST.MF")){
                 for(String path:new java.util.jar.Manifest(stream).getMainAttributes().getValue("Class-Path").split(" "))
-                    if(!path.isEmpty()) cp+=java.io.File.pathSeparator+root.resolve(path);
+                    if(!path.isEmpty()) cp.append(java.io.File.pathSeparator).append(root.resolve(path));
             }
-            System.setProperty("java.class.path",cp);
+            System.setProperty("java.class.path",cp.toString());
             System.setProperty("fabric.addMods",root.resolve("vivecraft.jar")+java.io.File.pathSeparator+root.resolve("voxyxr.jar"));
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
             stage("Starting Fabric Loader with Vivecraft 1.3.19");

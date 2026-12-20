@@ -147,7 +147,14 @@ string launch(const string& root,const string& home,const string& natives={}) {
     }
     string platform[]={"--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
         "-javaagent:"+root+"/bootstrap.jar","-Djava.library.path="+natives,"-Dorg.lwjgl.librarypath="+natives,
-        "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true"};
+        "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true",
+        // World transitions can request a full GC while an XR frame is open.
+        // Let G1 perform that work concurrently. The pause target is advisory.
+        "-XX:+UseG1GC","-XX:+ExplicitGCInvokesConcurrent","-XX:MaxGCPauseMillis=35"
+#ifdef __aarch64__
+        ,"-Dvoxy.quest=true"
+#endif
+    };
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});
     if(client) for(auto& option:platform) flags.push_back({option.data(),nullptr});

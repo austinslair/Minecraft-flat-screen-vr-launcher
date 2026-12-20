@@ -238,10 +238,12 @@ public final class RuntimeService extends Service {
         Files.createFile(marker);
     }
 
+    // One scratch array per short-lived setup worker, not one per file.
+    private static final ThreadLocal<byte[]> verifyBuffer=ThreadLocal.withInitial(() -> new byte[65536]);
     private static String digest(Path path) throws Exception {
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
         try (InputStream input = Files.newInputStream(path)) {
-            byte[] buffer = new byte[65536];
+            byte[] buffer = verifyBuffer.get();
             int count;
             while ((count=input.read(buffer))!=-1) hash.update(buffer,0,count);
         }

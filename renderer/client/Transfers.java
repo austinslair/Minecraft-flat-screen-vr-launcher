@@ -14,7 +14,9 @@ import org.lwjgl.system.MemoryUtil;
 final class Transfers implements CommandEncoder {
     private final Gles gl;
     final IdentityHashMap<com.mojang.blaze3d.vertex.VertexFormat,int[]> layouts=new IdentityHashMap<>();
-    private boolean verified;
+    // The x86 emulator exercises the GPU round trip. Never stall the headset
+    // for a diagnostic texture allocation, GPU fence and pixel readback.
+    private boolean verified=Boolean.getBoolean("voxy.quest");
 
     private final Programs programs;
     Transfers(Gles gl,Programs programs){this.gl=gl;this.programs=programs;}
