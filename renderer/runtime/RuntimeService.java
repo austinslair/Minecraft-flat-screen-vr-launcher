@@ -9,7 +9,7 @@ import java.nio.file.*;
 import java.security.*;
 import java.util.zip.*;
 import java.util.concurrent.*;
-import java.util.ArrayList;
+
 
 public final class RuntimeService extends Service {
     private static native String startVM(String directory,String nativePath);
@@ -42,25 +42,26 @@ public final class RuntimeService extends Service {
         return dir;
     }
 
+    private volatile boolean monitoring;
     private void monitor(Path root,Messenger ui){
+        monitoring=true;
         final long begin=SystemClock.elapsedRealtime();
-        Handler handler=new Handler(Looper.getMainLooper());
-        handler.post(new Runnable(){
-            String current="Starting Java 21";
-            @Override public void run(){
-                long elapsed=(SystemClock.elapsedRealtime()-begin)/1000;
+        new Thread(() -> {
+            String current="Starting Java 21",last="";
+            long worldStart=0,logSize=0;
+            Path log=root.resolve("logs/latest.log");
+            boolean menu=false;
+            while(monitoring){
+                long now=SystemClock.elapsedRealtime();
                 try(BufferedReader in=Files.newBufferedReader(root.resolve("client-stage"))){
                     String stage=in.readLine();
                     if(stage!=null){
-                        if(stage.startsWith("GLES terrain draw")){
-                            report(ui,0,"Terrain rendering started");
+                        if(stage.startsWith("GLES terrain draw") || stage.startsWith("GLES terrain passes")){
+                            if(monitoring) report(ui,0,"Minecraft 1.21.11  ·  Terrain rendering started");
                             return;
                         }
-                        if(stage.startsWith("GLES presented 300")){
-                            report(ui,0,"Minecraft 1.21.11  ·  Demo client");
-                            return;
-                        }
-                        if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
+                        if(stage.startsWith("GLES presented 300")) menu=true;
+                        else if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
                         else if(stage.startsWith("GLES linked")) current="Preparing shaders";
                         else if(stage.startsWith("GLES ready")) current="Preparing graphics";
                         else if(stage.startsWith("Starting Minecraft")) current="Starting Minecraft";
@@ -68,10 +69,37 @@ public final class RuntimeService extends Service {
                         else if(stage.startsWith("Minecraft texture")) current="Loading textures";
                     }
                 }catch(IOException ignored){}
-                report(ui,0,current+"  ·  "+elapsed+" s");
-                handler.postDelayed(this,1000);
+                // Only inspect a bounded tail of the running client's log. No
+                // world name, player name or other log contents leave this thread.
+                if(menu && Files.isRegularFile(log)){
+                    try(RandomAccessFile input=new RandomAccessFile(log.toFile(),"r")){
+                        long length=input.length();
+                        if(length<logSize) logSize=0;
+                        if(length>logSize){
+                            input.seek(Math.max(logSize, length-16384));
+                            String line;
+                            while(input.getFilePointer()<length && (line=input.readLine())!=null){
+                                if(line.contains("Starting integrated minecraft server") ||
+                                   line.contains("Preparing level") || line.contains("Preparing spawn") ||
+                                   line.contains("Preparing start region")){
+                                    if(worldStart==0) worldStart=now;
+                                    current="Preparing world";
+                                }else if(line.contains("joined the game")){
+                                    if(worldStart==0) worldStart=now;
+                                    current="Drawing terrain";
+                                }else if(line.contains("Stopping server")) worldStart=0;
+                            }
+                            logSize=input.getFilePointer();
+                        }
+                    }catch(IOException ignored){}
+                }
+                String label=menu && worldStart==0?"Minecraft 1.21.11  ·  Demo client":
+                    current+"  ·  "+((now-(worldStart==0?begin:worldStart))/1000)+" s";
+                if(monitoring && !label.equals(last)) report(ui,0,label);
+                last=label;
+                try{Thread.sleep(1000);}catch(InterruptedException stop){return;}
             }
-        });
+        },"client-progress").start();
     }
 
     private final Messenger requests = new Messenger(new Handler(Looper.getMainLooper(), message -> {
@@ -115,23 +143,11 @@ public final class RuntimeService extends Service {
                 Files.deleteIfExists(root.resolve("client-history"));
             }
             Files.deleteIfExists(root.resolve("hotspot.log"));
-            report(ui,0,"1   Preparing Android OpenJDK");
-            install(root);
-            report(ui,0,"2   Verifying Minecraft 1.21.11");
-            client(root);
-            report(ui,0,"3   Installing verified Java libraries");
-            libraries(root);
-            if(demo){
-                report(ui,0,"4   Preparing client assets");
-                Path assets=root.resolve("assets");
-                Path indices=Files.createDirectories(assets.resolve("indexes"));
-                try(BufferedReader index=new BufferedReader(new InputStreamReader(asset("index.txt")))){
-                    download(indices.resolve(index.readLine()+".json"),new URL(index.readLine()),index.readLine());
-                }
-                Path objects=Files.createDirectories(assets.resolve("objects"));
-                batch(objects,"objects.txt");
-                report(ui,0,"Starting Java 21");
-            }else report(ui,0,"4   Generating 48 × 48 Overworld columns");
+            long begin=SystemClock.elapsedRealtime();
+            prepare(root,demo,ui);
+            long ready=SystemClock.elapsedRealtime()-begin;
+            android.util.Log.i("VoxySetup","Verified files and Java ready in "+ready+" ms");
+            report(ui,0,demo?"Starting Java 21":"Generating 48 × 48 Overworld columns");
             String natives=null;
             if(demo){
                 natives=installNative(root).toString();
@@ -142,8 +158,11 @@ public final class RuntimeService extends Service {
                 System.load(natives+"/libvoxyhost.so");
                 monitor(root,ui);
             }else System.loadLibrary("voxyhost");
-            report(ui,1,startVM(root.toString(),natives));
+            String outcome=startVM(root.toString(),natives);
+            monitoring=false;
+            report(ui,1,outcome);
         } catch (Exception | LinkageError failure) {
+            monitoring=false;
             report(ui,1,failure.toString());
         }
     }
@@ -197,29 +216,62 @@ public final class RuntimeService extends Service {
         download(root.resolve("client.jar"),url,expected);
     }
 
-    private void libraries(Path root) throws Exception {
-        batch(Files.createDirectories(root.resolve("libraries")),"libraries.txt");
+    // Share four workers across both manifests. Extraction uses the existing
+    // setup thread and never writes into any of the downloaded file paths.
+    private void prepare(Path root,boolean demo,Messenger ui) throws Exception {
+        report(ui,0,"Preparing Java and verifying Minecraft 1.21.11");
+        ExecutorService workers=Executors.newFixedThreadPool(4);
+        CompletionService<Void> completed=new ExecutorCompletionService<>(workers);
+        try {
+            completed.submit(() -> { client(root); return null; });
+            int total=1;
+            if(demo){
+                completed.submit(() -> {
+                    Path indices=Files.createDirectories(root.resolve("assets/indexes"));
+                    try(BufferedReader index=new BufferedReader(new InputStreamReader(asset("index.txt")))){
+                        download(indices.resolve(index.readLine()+".json"),new URL(index.readLine()),index.readLine());
+                    }
+                    return null;
+                });
+                total++;
+            }
+            total+=queue(completed,root.resolve("libraries"),"libraries.txt");
+            if(demo) total+=queue(completed,root.resolve("assets/objects"),"objects.txt");
+            install(root);
+            long lastUpdate=0;
+            for(int count=0;count<total;){
+                Future<Void> done=completed.poll(500,TimeUnit.MILLISECONDS);
+                if(done!=null){
+                    done.get();
+                    count++;
+                }
+                long now=SystemClock.elapsedRealtime();
+                if(count<total && now-lastUpdate>=500){
+                    report(ui,0,"Verified "+count+" of "+total+" Minecraft files");
+                    lastUpdate=now;
+                }
+            }
+        } finally { workers.shutdownNow(); }
     }
 
-    // Use a single bounded pool per manifest. Client and library hashes are still
-    // checked on every launch, including files already in private storage.
-    private void batch(Path dir,String manifest) throws Exception {
-        ExecutorService pool=Executors.newFixedThreadPool(4);
-        ArrayList<Future<Void>> jobs=new ArrayList<>();
+    private int queue(CompletionService<Void> jobs,Path dir,String manifest) throws Exception {
+        Files.createDirectories(dir);
+        java.util.HashSet<Path> seen=new java.util.HashSet<>();
         try(BufferedReader input=new BufferedReader(new InputStreamReader(asset(manifest)))){
             String line;
             while((line=input.readLine())!=null){
                 String[] fields=line.split(" ");
                 Path path=dir.resolve(fields[0]).normalize();
-                if(!path.startsWith(dir) || path.equals(dir)) throw new IOException("Invalid resource path");
-                jobs.add(pool.submit(() -> {
-                    Files.createDirectories(path.getParent());
+                if(!path.startsWith(dir) || path.equals(dir) || !seen.add(path))
+                    throw new IOException("Invalid or duplicate resource path");
+                jobs.submit(() -> {
+                    if(!path.getParent().equals(dir)) Files.createDirectories(path.getParent());
                     download(path,new URL(fields[1]),fields[2]);
                     return null;
-                }));
+                });
             }
-            for(Future<Void> job:jobs) job.get();
-        }finally{pool.shutdownNow();}
+        }
+        return seen.size();
     }
 
     private static void download(Path jar,URL url,String expected) throws Exception {
