@@ -118,6 +118,10 @@ JNIEXPORT jint JNICALL GPU(texture)(JNIEnv*,jclass,jint format,jint width,jint h
     GLenum target=cube?GL_TEXTURE_CUBE_MAP:layers>1?GL_TEXTURE_2D_ARRAY:GL_TEXTURE_2D;
     glGenTextures(1,&name);
     glBindTexture(target,name);
+    // Minecraft supplies a partial mip chain (e.g. 2048 through 128).
+    // Explicitly bound sampling to allocated levels on GLES translators
+    // that otherwise treat the block atlas as incomplete.
+    glTexParameteri(target,GL_TEXTURE_MAX_LEVEL,levels-1);
     if(target==GL_TEXTURE_2D_ARRAY) glTexStorage3D(target,levels,format,width,height,layers);
     else glTexStorage2D(target,levels,format,width,height);
     glBindTexture(target,0);
