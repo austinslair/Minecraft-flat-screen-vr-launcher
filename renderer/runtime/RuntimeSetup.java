@@ -13,9 +13,16 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     protected TextView status;
     protected Button start;
     private boolean bound;
+    private Messenger service;
+    protected void pointer(int action,int x,int y){
+        if(service==null || !bound) return;
+        try{service.send(Message.obtain(null,10+action,x,y));}
+        catch(RemoteException ignored){onServiceDisconnected(null);}
+    }
     private long startedAt;
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
-        status.append("\n"+message.getData().getString("step"));
+        if(client()) status.setText(message.getData().getString("step"));
+        else status.append("\n"+message.getData().getString("step"));
         if (message.what == 1) {
             release();
             if (message.getData().getString("step").startsWith("PASS ")) {
@@ -73,7 +80,8 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         request.what=client()?2:0;
         request.replyTo = progress;
         configure(request);
-        try { new Messenger(binder).send(request); }
+        service=new Messenger(binder);
+        try { service.send(request); }
         catch (RemoteException failure) { onServiceDisconnected(name); }
     }
 
@@ -132,6 +140,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     private void release() {
         if (bound) unbindService(this);
         bound = false;
+        service=null;
         start.setText("Close");
         start.setEnabled(true);
         start.setOnClickListener(view -> finish());

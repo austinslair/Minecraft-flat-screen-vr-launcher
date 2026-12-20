@@ -3,12 +3,16 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <memory>
+#include <mutex>
+#include <deque>
 #include <limits>
 
 #include <android/native_window_jni.h>
 namespace {
 // The service owns one VM and a single, immutable output surface.
 ANativeWindow* output=nullptr;
+std::mutex inputLock;
+std::deque<jint> events;
 struct Context {
     EGLDisplay display=EGL_NO_DISPLAY;
     EGLContext context=EGL_NO_CONTEXT;
@@ -42,6 +46,20 @@ JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay
     if(output || !surface) return false;
     output=ANativeWindow_fromSurface(env,surface);
     return output!=nullptr;
+}
+// ART and OpenJDK share native state only. Never use a JNI object across VMs.
+JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_RuntimeService_enqueuePointer(JNIEnv*,jclass,jint action,jint x,jint y){
+    std::lock_guard<std::mutex> guard(inputLock);
+    if(action==2 && !events.empty() && (events.back()>>24)==2) events.pop_back();
+    if(events.size()>=128) events.clear();
+    events.push_back((action<<24)|(x<<12)|y);
+}
+JNIEXPORT jint JNICALL GPU(nextPointer)(JNIEnv*,jclass){
+    std::lock_guard<std::mutex> guard(inputLock);
+    if(events.empty()) return -1;
+    int event=events.front();
+    events.pop_front();
+    return event;
 }
 JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint h){
     EGLDisplay display=eglGetCurrentDisplay();

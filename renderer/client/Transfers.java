@@ -1,4 +1,5 @@
 import dev.voxyquest.runtime.ClientEntry;
+import dev.voxyquest.runtime.ClientPlatform;
 import com.mojang.blaze3d.buffers.*;
 import com.mojang.blaze3d.systems.*;
 import com.mojang.blaze3d.textures.*;
@@ -176,6 +177,7 @@ final class Transfers implements CommandEncoder {
             throw new IllegalArgumentException("Unsupported display view");
         if(!Gles.present(attachment(view.texture()),view.getWidth(0),view.getHeight(0)))
             throw new IllegalStateException("Could not present startup frame");
+        ClientPlatform.dispatchPointer();
         if(++presented==1 || presented==60 || presented==300){
             try{ClientEntry.stage("GLES presented "+presented);}
             catch(Exception e){throw new IllegalStateException(e);}

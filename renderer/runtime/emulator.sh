@@ -62,6 +62,13 @@ for i in {1..64}; do
         adb shell run-as dev.voxyquest.client cat app_voxyclient/demo/logs/latest.log > client.log || true
         if grep -F "Cannot swap buffers" client.log; then exit 1; fi
       fi
+      if grep -iq "Close preview" screen.xml; then
+        adb exec-out screencap -p > welcome.png
+        read -r px py < <(python3 renderer/client/tap.py)
+        adb shell input tap "$px" "$py"
+        sleep 6
+        snapshot
+      fi
       adb exec-out screencap -p > client-screen.png
       # Main may call System.exit before the JVM host can return an exception.
       # Keep only the startup cause and stack, never the environment dump.

@@ -69,6 +69,7 @@ public final class Gles implements AutoCloseable {
     public static native boolean copy(int src,long from,int dst,long to,long size);
     public static native ByteBuffer map(int id,long offset,long bytes,boolean read,boolean write);
     public static native boolean unmap(int id);
+    static native int nextPointer();
     public static native boolean present(int id,int width,int height);
     public static native boolean readPixel(int id,ByteBuffer dest);
     public static native int beginPass(int color,int depth,int cm,int dm,int width,int height,boolean clear,int rgba,boolean clearDepth,float z);

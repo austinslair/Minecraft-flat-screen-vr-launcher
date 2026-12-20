@@ -14,6 +14,8 @@ import java.util.ArrayList;
 public final class RuntimeService extends Service {
     private static native String startVM(String directory,String nativePath);
     private boolean started;
+    private volatile boolean displayReady;
+    private static native void enqueuePointer(int action,int x,int y);
     private static native boolean bindDisplay(android.view.Surface surface);
     private String prefix="";
     private InputStream asset(String name) throws IOException {return getAssets().open(prefix+name);}
@@ -28,6 +30,10 @@ public final class RuntimeService extends Service {
         return dir;
     }
     private final Messenger requests = new Messenger(new Handler(Looper.getMainLooper(), message -> {
+        if(message.what>=10 && message.what<=12){
+            if(displayReady) enqueuePointer(message.what-10,message.arg1,message.arg2);
+            return true;
+        }
         Messenger ui = message.replyTo;
         if (!started) {
             started = true;
@@ -88,7 +94,7 @@ public final class RuntimeService extends Service {
                         download(object,new URL(fields[1]),fields[2]);
                     }
                 }
-                report(ui,0,"5   Starting Minecraft Java 1.21.11 demo");
+                report(ui,0,"Minecraft 1.21.11   ·   Menu preview only");
             }else report(ui,0,"4   Generating 48 × 48 Overworld columns");
             String natives=null;
             if(demo){
@@ -96,6 +102,7 @@ public final class RuntimeService extends Service {
                 System.load(natives+"/libvoxygpu.so");
                 if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");
                 surface.release();
+                displayReady=true;
                 System.load(natives+"/libvoxyhost.so");
             }else System.loadLibrary("voxyhost");
             report(ui,1,startVM(root.toString(),natives));

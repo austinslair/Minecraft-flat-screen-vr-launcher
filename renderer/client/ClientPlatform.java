@@ -94,6 +94,26 @@ public final class ClientPlatform implements ClassFileTransformer {
         return writer.toByteArray();
     }
 
+    private static long window;
+    public static void dispatchPointer(){
+        for(int event;(event=Gles.nextPointer())>=0;){
+            int action=event>>>24;
+            int x=(event>>>12)&4095,y=event&4095;
+            // The event-only GLFW window has no OS cursor. Deliver input on the game thread.
+            var cursor=glfwSetCursorPosCallback(window,null);
+            if(cursor!=null){
+                glfwSetCursorPosCallback(window,cursor);
+                cursor.invoke(window,x,y);
+            }
+            if(action==2) continue;
+            var mouse=glfwSetMouseButtonCallback(window,null);
+            if(mouse!=null){
+                glfwSetMouseButtonCallback(window,mouse);
+                mouse.invoke(window,GLFW_MOUSE_BUTTON_LEFT,action==0?GLFW_PRESS:GLFW_RELEASE,0);
+            }
+        }
+    }
+
     public static long create(int width,int height,CharSequence title,long monitor,long shared) throws Exception {
         if(shared!=0 || monitor!=0 || glfwGetPlatform()!=GLFW_PLATFORM_NULL)
             throw new IllegalArgumentException("Expected a single logical game window");
@@ -107,6 +127,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             throw new IllegalStateException("Incorrect game window configuration");
         }
         ClientEntry.stage("Minecraft event window "+width+"x"+height);
+        window=handle;
         return handle;
     }
 }
