@@ -28,7 +28,7 @@ public final class VoxyDevice implements GpuDevice {
     public int getMaxTextureSize(){return gl.maxTexture;}
     public int getUniformOffsetAlignment(){return gl.alignment;}
     public List<String> getEnabledExtensions(){return gl.extensions;}
-    public int getMaxSupportedAnisotropy(){return 1;}
+    public int getMaxSupportedAnisotropy(){return gl.maxAnisotropy;}
     public boolean isDebuggingEnabled(){return false;}
     public List<String> getLastDebugMessages(){return List.of();}
     public void close(){transfers.close();programs.clear();gl.close();}
@@ -140,26 +140,27 @@ public final class VoxyDevice implements GpuDevice {
     final class Sampler extends fzf {
         private final AddressMode u,v;
         private final FilterMode min,mag;
+        private final int anisotropy;
         private final OptionalDouble max;
         int id;
-        Sampler(AddressMode u,AddressMode v,FilterMode min,FilterMode mag,OptionalDouble max){
+        Sampler(AddressMode u,AddressMode v,FilterMode min,FilterMode mag,int requested,OptionalDouble max){
             gl.check();
             this.u=u;this.v=v;this.min=min;this.mag=mag;this.max=max;
+            anisotropy=Math.max(1,Math.min(gl.maxAnisotropy,requested));
             id=Gles.sampler(u==AddressMode.REPEAT,v==AddressMode.REPEAT,
-                min==FilterMode.LINEAR,mag==FilterMode.LINEAR,(float)max.orElse(1000));
+                min==FilterMode.LINEAR,mag==FilterMode.LINEAR,(float)max.orElse(1000),anisotropy);
             if(id==0) throw new IllegalStateException("Sampler allocation failed");
         }
         public AddressMode b(){return u;}
         public AddressMode c(){return v;}
         public FilterMode d(){return min;}
         public FilterMode e(){return mag;}
-        public int f(){return 1;}
+        public int f(){return anisotropy;}
         public OptionalDouble g(){return max;}
         public void close(){if(id!=0){gl.check();Gles.releaseSampler(id);id=0;}}
     }
     public fzf createSampler(AddressMode u,AddressMode v,FilterMode min,FilterMode mag,int anisotropy,OptionalDouble max){
-        if(anisotropy>1) throw new UnsupportedOperationException("Anisotropic sampler");
-        return new Sampler(u,v,min,mag,max);
+        return new Sampler(u,v,min,mag,anisotropy,max);
     }
     private final Programs programs;
     public CompiledRenderPipeline precompilePipeline(RenderPipeline pipeline,fyy source){

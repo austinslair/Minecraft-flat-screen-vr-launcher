@@ -208,7 +208,7 @@ provider.write_text(provider.read_text().rstrip()[:-1]+"""
 }
 """)
 loop=Path('renderer/client/QuestLoop.java')
-loop.write_text(loop.read_text().replace('private static boolean advance;','private static boolean advance; private static int attempts,completedPairs;')
+loop.write_text(loop.read_text().replace('private static boolean advance;','private static boolean advance; private static int attempts,completedPairs,preset;')
     .replace('if(!Gles.xrFrame()){', """
             if(!Gles.probe && java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("probe-join"))){
                 ClientEntry.stage("GLES starting VR during world join");
@@ -251,6 +251,17 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
                 if(pair==null && ++attempts<8){Gles.probe=true;return;}
                 if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
                     throw new AssertionError("Invalid Vivecraft stereo pair");
+                if(completedPairs==1 && preset<2){
+                    String target=preset++==0?"FANCY":"FABULOUS";
+                    ClientEntry.stage("GLES switching to "+target);
+                    var options=((net.minecraft.class_310)client).field_1690;
+                    var graphics=options.method_75329();
+                    graphics.method_41748(net.minecraft.class_5365.valueOf(target));
+                    ClientEntry.stage("GLES preset "+graphics.method_41753().name()+" transparency "+options.method_75337().method_41753());
+                    completedPairs=0;
+                    Gles.probe=true;
+                    return;
+                }
                 if(++completedPairs<3){Gles.probe=true;return;}
                 int sample=Gles.texture(0x8058,1,1,1,1,false);
                 var pixel=java.nio.ByteBuffer.allocateDirect(4);
@@ -305,6 +316,8 @@ script=script.replace('        for tick in {1..60}; do', '''        adb shell ru
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
+      grep -F 'GLES preset FANCY' history.txt
+      grep -F 'GLES preset FABULOUS' history.txt
       grep -F 'GLES chunk packets ' history.txt
       grep -F 'GLES skipped bindings ' history.txt
       grep -F 'GLES stream maps ' history.txt

@@ -14,7 +14,7 @@ public final class Gles implements AutoCloseable {
     private long handle;
     public final String vendor,renderer,version;
     public final List<String> extensions;
-    public final int maxTexture, alignment;
+    public final int maxTexture, alignment, maxAnisotropy;
 
     public Gles() throws Exception {
         handle=open();
@@ -26,6 +26,7 @@ public final class Gles implements AutoCloseable {
             extensions=List.of(string(0x1f03).split(" +"));
             maxTexture=integer(0x0d33);
             alignment=integer(0x8a34);
+            maxAnisotropy=extensions.contains("GL_EXT_texture_filter_anisotropic")?Math.max(1,integer(0x84ff)):1;
             if(integer(0x821b)<3 || maxTexture<1 || alignment<1) throw new IllegalStateException("Invalid GLES device");
             if(integer(0x87fe)>0) try{
                 binaries=Files.createDirectories(Path.of(System.getProperty("user.dir"),"gles-programs-v1"));
@@ -113,7 +114,7 @@ public final class Gles implements AutoCloseable {
     public static native void releaseBuffer(int id);
     public static native int texture(int format,int width,int height,int layers,int levels,boolean cube);
     public static native void releaseTexture(int id);
-    public static native int sampler(boolean u,boolean v,boolean min,boolean mag,float maxLod);
+    public static native int sampler(boolean u,boolean v,boolean min,boolean mag,float maxLod,int anisotropy);
     public static native void releaseSampler(int id);
     public static native boolean upload(int id,int layer,int layers,boolean cube,int level,int x,int y,
                                          int width,int height,int channels,int stride,ByteBuffer data);

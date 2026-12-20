@@ -338,7 +338,7 @@ JNIEXPORT void JNICALL GPU(releaseTexture)(JNIEnv*,jclass,jint id){
     }
     glDeleteTextures(1,&name);
 }
-JNIEXPORT jint JNICALL GPU(sampler)(JNIEnv*,jclass,jboolean u,jboolean v,jboolean min,jboolean mag,jfloat maxLod){
+JNIEXPORT jint JNICALL GPU(sampler)(JNIEnv*,jclass,jboolean u,jboolean v,jboolean min,jboolean mag,jfloat maxLod,jint anisotropy){
     GLuint name=0;
     glGenSamplers(1,&name);
     glSamplerParameteri(name,GL_TEXTURE_WRAP_S,u?GL_REPEAT:GL_CLAMP_TO_EDGE);
@@ -347,6 +347,7 @@ JNIEXPORT jint JNICALL GPU(sampler)(JNIEnv*,jclass,jboolean u,jboolean v,jboolea
     glSamplerParameteri(name,GL_TEXTURE_MIN_FILTER,maxLod<=0?(min?GL_LINEAR:GL_NEAREST):
                         (min?GL_LINEAR_MIPMAP_LINEAR:GL_NEAREST_MIPMAP_NEAREST));
     glSamplerParameterf(name,GL_TEXTURE_MAX_LOD,maxLod);
+    if(anisotropy>1) glSamplerParameterf(name,0x84fe,static_cast<float>(anisotropy)); // GL_TEXTURE_MAX_ANISOTROPY_EXT
     if(glGetError()==GL_NO_ERROR) return name;
     glDeleteSamplers(1,&name);
     return 0;
