@@ -19,18 +19,63 @@ public final class RuntimeService extends Service {
     private static native boolean bindDisplay(android.view.Surface surface);
     private String prefix="";
     private InputStream asset(String name) throws IOException {return getAssets().open(prefix+name);}
-    private Path installNative(Path root) throws IOException {
+    // Invalidate the extracted JNI bundle whenever this launcher is updated.
+    private Path installNative(Path root) throws Exception {
         Path dir=Files.createDirectories(root.resolve("native"));
-        for(String name:getAssets().list(prefix+"native")){
+        long revision=getPackageManager().getPackageInfo(getPackageName(),0).lastUpdateTime;
+        Path marker=dir.resolve(".revision");
+        String[] names=getAssets().list(prefix+"native");
+        if(names==null || names.length==0) throw new IOException("Missing native bundle");
+        boolean ready=Files.exists(marker) && Long.toString(revision).equals(new String(Files.readAllBytes(marker),"UTF-8"));
+        for(String name:names){
             if(!name.matches("lib[a-zA-Z0-9_]+[.]so")) throw new IOException("Invalid client library");
+            if(!Files.isRegularFile(dir.resolve(name))) ready=false;
+        }
+        if(ready) return dir;
+        Files.deleteIfExists(marker);
+        for(String name:names){
             try(InputStream input=asset("native/"+name)){
                 Files.copy(input,dir.resolve(name),StandardCopyOption.REPLACE_EXISTING);
             }
         }
+        Files.write(marker,Long.toString(revision).getBytes("UTF-8"));
         return dir;
     }
+
+    private void monitor(Path root,Messenger ui){
+        final long begin=SystemClock.elapsedRealtime();
+        Handler handler=new Handler(Looper.getMainLooper());
+        handler.post(new Runnable(){
+            String current="Starting Java 21";
+            @Override public void run(){
+                long elapsed=(SystemClock.elapsedRealtime()-begin)/1000;
+                try(BufferedReader in=Files.newBufferedReader(root.resolve("client-stage"))){
+                    String stage=in.readLine();
+                    if(stage!=null){
+                        if(stage.startsWith("GLES terrain draw")){
+                            report(ui,0,"Terrain rendering started");
+                            return;
+                        }
+                        if(stage.startsWith("GLES presented 300")){
+                            report(ui,0,"Minecraft 1.21.11  ·  Demo client");
+                            return;
+                        }
+                        if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
+                        else if(stage.startsWith("GLES linked")) current="Preparing shaders";
+                        else if(stage.startsWith("GLES ready")) current="Preparing graphics";
+                        else if(stage.startsWith("Starting Minecraft")) current="Starting Minecraft";
+                        else if(stage.startsWith("Minecraft event")) current="Preparing display";
+                        else if(stage.startsWith("Minecraft texture")) current="Loading textures";
+                    }
+                }catch(IOException ignored){}
+                report(ui,0,current+"  ·  "+elapsed+" s");
+                handler.postDelayed(this,1000);
+            }
+        });
+    }
+
     private final Messenger requests = new Messenger(new Handler(Looper.getMainLooper(), message -> {
-        if(message.what>=10 && message.what<=12){
+        if(message.what>=10 && message.what<=15){
             if(displayReady) enqueuePointer(message.what-10,message.arg1,message.arg2);
             return true;
         }
@@ -84,17 +129,8 @@ public final class RuntimeService extends Service {
                     download(indices.resolve(index.readLine()+".json"),new URL(index.readLine()),index.readLine());
                 }
                 Path objects=Files.createDirectories(assets.resolve("objects"));
-                try(BufferedReader input=new BufferedReader(new InputStreamReader(asset("objects.txt")))){
-                    String line;
-                    while((line=input.readLine())!=null){
-                        String[] fields=line.split(" ");
-                        Path object=objects.resolve(fields[0]).normalize();
-                        if(!object.startsWith(objects)) throw new IOException("Invalid client asset");
-                        Files.createDirectories(object.getParent());
-                        download(object,new URL(fields[1]),fields[2]);
-                    }
-                }
-                report(ui,0,"Minecraft 1.21.11   ·   Menu preview only");
+                batch(objects,"objects.txt");
+                report(ui,0,"Starting Java 21");
             }else report(ui,0,"4   Generating 48 × 48 Overworld columns");
             String natives=null;
             if(demo){
@@ -104,6 +140,7 @@ public final class RuntimeService extends Service {
                 surface.release();
                 displayReady=true;
                 System.load(natives+"/libvoxyhost.so");
+                monitor(root,ui);
             }else System.loadLibrary("voxyhost");
             report(ui,1,startVM(root.toString(),natives));
         } catch (Exception | LinkageError failure) {
@@ -139,8 +176,14 @@ public final class RuntimeService extends Service {
             int count;
             while ((count=input.read(buffer))!=-1) hash.update(buffer,0,count);
         }
-        StringBuilder result = new StringBuilder();
-        for (byte b: hash.digest()) result.append(String.format("%02x",b&255));
+        return hex(hash);
+    }
+    private static String hex(MessageDigest hash){
+        StringBuilder result = new StringBuilder(64);
+        for(byte b:hash.digest()){
+            result.append(Character.forDigit((b>>>4)&15,16));
+            result.append(Character.forDigit(b&15,16));
+        }
         return result.toString();
     }
 
@@ -155,24 +198,28 @@ public final class RuntimeService extends Service {
     }
 
     private void libraries(Path root) throws Exception {
-        Path dir = Files.createDirectories(root.resolve("libraries"));
-        ExecutorService pool = Executors.newFixedThreadPool(4);
-        ArrayList<Future<Void>> jobs = new ArrayList<>();
-        try (BufferedReader input = new BufferedReader(new InputStreamReader(asset("libraries.txt")))) {
+        batch(Files.createDirectories(root.resolve("libraries")),"libraries.txt");
+    }
+
+    // Use a single bounded pool per manifest. Client and library hashes are still
+    // checked on every launch, including files already in private storage.
+    private void batch(Path dir,String manifest) throws Exception {
+        ExecutorService pool=Executors.newFixedThreadPool(4);
+        ArrayList<Future<Void>> jobs=new ArrayList<>();
+        try(BufferedReader input=new BufferedReader(new InputStreamReader(asset(manifest)))){
             String line;
-            while ((line=input.readLine())!=null) {
+            while((line=input.readLine())!=null){
                 String[] fields=line.split(" ");
-                Path jar=dir.resolve(fields[0]).normalize();
-                if (!jar.getParent().equals(dir)) throw new IOException("Invalid library path");
+                Path path=dir.resolve(fields[0]).normalize();
+                if(!path.startsWith(dir) || path.equals(dir)) throw new IOException("Invalid resource path");
                 jobs.add(pool.submit(() -> {
-                    download(jar,new URL(fields[1]),fields[2]);
+                    Files.createDirectories(path.getParent());
+                    download(path,new URL(fields[1]),fields[2]);
                     return null;
                 }));
             }
-            for (Future<Void> job:jobs) job.get();
-        } finally {
-            pool.shutdownNow();
-        }
+            for(Future<Void> job:jobs) job.get();
+        }finally{pool.shutdownNow();}
     }
 
     private static void download(Path jar,URL url,String expected) throws Exception {
@@ -182,11 +229,15 @@ public final class RuntimeService extends Service {
             java.net.URLConnection connection = url.openConnection();
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(30000);
-            try (InputStream input = connection.getInputStream()) {
+            MessageDigest hash=MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new java.security.DigestInputStream(connection.getInputStream(),hash)) {
                 Files.copy(input,partial,StandardCopyOption.REPLACE_EXISTING);
             }
+            if(!expected.equals(hex(hash))){
+                Files.deleteIfExists(partial);
+                throw new IOException("Client verification failed");
+            }
         }
-        if (!expected.equals(digest(partial))) throw new IOException("Client verification failed");
         Files.move(partial,jar,StandardCopyOption.REPLACE_EXISTING);
     }
 }

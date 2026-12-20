@@ -76,8 +76,9 @@ public final class Gles implements AutoCloseable {
     public static native void endPass(int fbo);
     public static native void scissor(int x,int y,int w,int h);
     public static native void pipeline(int program,boolean cull,boolean rgb,boolean alpha,boolean depth,int test,int src,int dst,int srcA,int dstA);
-    public static native void uniform(int program,String name,int buffer,long offset,long size);
-    public static native void bind(int program,String name,int slot,int target,int texture,int sampler);
+    public static native int location(int program,String name,boolean block);
+    public static native void uniform(int block,int buffer,long offset,long size);
+    public static native void bind(int location,int slot,int target,int texture,int sampler);
     public static native void vertices(int buffer,int stride);
     public static native void attribute(int index,int count,int type,boolean normalized,int stride,long offset);
     public static native int draw(int mode,int index,int bytes,int first,int count,int instances);

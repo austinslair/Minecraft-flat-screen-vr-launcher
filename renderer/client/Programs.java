@@ -10,10 +10,23 @@ import java.util.Objects;
 final class Programs {
     static final class Program implements CompiledRenderPipeline {
         int id;
+        private final java.util.Map<String,Integer> blocks=new java.util.HashMap<>();
+        private final java.util.Map<String,Integer> samplers=new java.util.HashMap<>();
         Program(int id){this.id=id;}
+        int location(String name,boolean block){
+            var table=block?blocks:samplers;
+            Integer value=table.get(name);
+            if(value==null){
+                value=Gles.location(id,name,block);
+                table.put(name,value);
+            }
+            return value;
+        }
         public boolean isValid(){return id!=0;}
         void close(){if(id!=0) Gles.releaseProgram(id);id=0;}
     }
+    private record Variant(String vertex,String fragment,String defines,java.util.List<String> attributes){}
+    private final java.util.Map<Variant,Program> linked=new java.util.HashMap<>();
     private final Gles gl;
     private final fyy defaults;
     private final IdentityHashMap<RenderPipeline,Program> cache=new IdentityHashMap<>();
@@ -91,11 +104,17 @@ final class Programs {
         fyy source=override==null?defaults:override;
         String defines=pipeline.getShaderDefines().b();
         try{
-            int id=Gles.link(es(shader(source,pipeline.getVertexShader(),ShaderType.VERTEX),defines),
-                             es(shader(source,pipeline.getFragmentShader(),ShaderType.FRAGMENT),defines),
-                             pipeline.getVertexFormat().getElementAttributeNames().toArray(String[]::new));
-            if(id==0) throw new IllegalStateException("No program allocated");
-            Program p=new Program(id);
+            Variant variant=new Variant(shader(source,pipeline.getVertexShader(),ShaderType.VERTEX),
+                shader(source,pipeline.getFragmentShader(),ShaderType.FRAGMENT),defines,
+                java.util.List.copyOf(pipeline.getVertexFormat().getElementAttributeNames()));
+            Program p=linked.get(variant);
+            if(p==null){
+                int id=Gles.link(es(variant.vertex,defines),es(variant.fragment,defines),
+                                 variant.attributes.toArray(String[]::new));
+                if(id==0) throw new IllegalStateException("No program allocated");
+                p=new Program(id);
+                linked.put(variant,p);
+            }
             cache.put(pipeline,p);
             if(cache.size()==1) ClientEntry.stage("GLES linked "+pipeline.getLocation());
             return p;
@@ -108,7 +127,8 @@ final class Programs {
     }
     void clear(){
         gl.check();
-        cache.values().forEach(Program::close);
+        linked.values().forEach(Program::close);
+        linked.clear();
         cache.clear();
     }
 }

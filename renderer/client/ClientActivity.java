@@ -11,7 +11,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     private boolean running;
     @Override protected boolean client(){return true;}
     @Override protected String title(){return "VoxyQuest   /   Voxy GLES";}
-    @Override protected String description(){return "Live startup preview for Minecraft Java 1.21.11. Uses the demo in private storage. Tap to navigate menus. VR gameplay is unavailable.";}
+    @Override protected String description(){return "Minecraft Java 1.21.11 demo in private storage. Tap menus or use a keyboard. First launch downloads game files.";}
     @Override protected void preview(){}
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
@@ -43,6 +43,44 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         start.setText("Close preview");
         start.setEnabled(true);
         start.setOnClickListener(view -> finish());
+    }
+    private final android.util.SparseBooleanArray held=new android.util.SparseBooleanArray();
+    private static int key(int code){
+        if(code>=29 && code<=54) return 65+code-29; // A-Z
+        if(code>=7 && code<=16) return 48+code-7;   // 0-9
+        if(code>=131 && code<=142) return 290+code-131;
+        switch(code){
+            case 62:return 32;  // space
+            case 111:return 256;
+            case 66:return 257;
+            case 61:return 258;
+            case 67:return 259;
+            case 22:return 262;
+            case 21:return 263;
+            case 20:return 264;
+            case 19:return 265;
+            case 59:return 340;
+            case 60:return 344;
+            case 113:return 341;
+            case 114:return 345;
+            default:return -1;
+        }
+    }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        int code=key(event.getKeyCode());
+        int action=event.getAction();
+        if(!running || code<0 || action>1) return super.dispatchKeyEvent(event);
+        int mods=(event.isShiftPressed()?1:0)|(event.isCtrlPressed()?2:0)|(event.isAltPressed()?4:0);
+        if(action==0) held.put(code,true); else held.delete(code);
+        pointer(action==1?4:event.getRepeatCount()==0?3:5,code,mods);
+        return true;
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(!focused && held!=null){
+            for(int i=0;i<held.size();i++) pointer(4,held.keyAt(i),0);
+            held.clear();
+        }
     }
     @Override public void surfaceCreated(SurfaceHolder holder){if(!running) start.setEnabled(true);}
     @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height){}

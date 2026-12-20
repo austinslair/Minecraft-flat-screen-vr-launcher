@@ -78,7 +78,8 @@ final class Pass implements RenderPass {
     }
     private void prepare(int base){
         check();
-        int id=programs.compile(pipeline,null).id;
+        var program=programs.compile(pipeline,null);
+        int id=program.id;
         var blend=pipeline.getBlendFunction().orElse(null);
         int depth=switch(pipeline.getDepthTestFunction()){
             case NO_DEPTH_TEST -> 0;
@@ -92,16 +93,19 @@ final class Pass implements RenderPass {
             blend==null?0:factor(blend.sourceAlpha()),blend==null?0:factor(blend.destAlpha()));
         for(var u:uniforms.entrySet()){
             var s=u.getValue();
-            Gles.uniform(id,u.getKey(),encoder.buffer(s).id,s.offset(),s.length());
+            int block=program.location(u.getKey(),true);
+            if(block>=0) Gles.uniform(block,encoder.buffer(s).id,s.offset(),s.length());
         }
         int slot=0;
         for(String name:pipeline.getSamplers()){
+            int location=program.location(name,false);
+            if(location<0) continue;
             var binding=textures.get(name);
             if(binding==null) throw new IllegalStateException("Missing sampler "+name);
             var texture=target(binding.view);
             int kind=(texture.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0
                 ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;
-            Gles.bind(id,name,slot++,kind,texture.id,binding.sampler.id);
+            Gles.bind(location,slot++,kind,texture.id,binding.sampler.id);
         }
         var format=pipeline.getVertexFormat();
         int stride=format.getVertexSize();

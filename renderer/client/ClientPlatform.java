@@ -99,6 +99,14 @@ public final class ClientPlatform implements ClassFileTransformer {
         for(int event;(event=Gles.nextPointer())>=0;){
             int action=event>>>24;
             int x=(event>>>12)&4095,y=event&4095;
+            if(action>=3){
+                var keys=glfwSetKeyCallback(window,null);
+                if(keys!=null){
+                    glfwSetKeyCallback(window,keys);
+                    keys.invoke(window,x,0,action==3?GLFW_PRESS:action==4?GLFW_RELEASE:GLFW_REPEAT,y);
+                }
+                continue;
+            }
             // The event-only GLFW window has no OS cursor. Deliver input on the game thread.
             var cursor=glfwSetCursorPosCallback(window,null);
             if(cursor!=null){

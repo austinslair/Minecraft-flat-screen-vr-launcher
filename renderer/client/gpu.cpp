@@ -368,34 +368,29 @@ JNIEXPORT void JNICALL GPU(pipeline)(JNIEnv*,jclass,jint program,jboolean cull,j
     if(src<0) glDisable(GL_BLEND);
     else {glEnable(GL_BLEND);glBlendFuncSeparate(src,dst,srcA,dstA);}
 }
-JNIEXPORT void JNICALL GPU(uniform)(JNIEnv* env,jclass,jint program,jstring name,jint buffer,jlong offset,jlong size){
+JNIEXPORT jint JNICALL GPU(location)(JNIEnv* env,jclass,jint program,jstring name,jboolean block){
     const char* text=env->GetStringUTFChars(name,nullptr);
-    if(!text) return;
-    GLuint block=glGetUniformBlockIndex(program,text);
+    if(!text) return -1;
+    GLint loc=block?static_cast<GLint>(glGetUniformBlockIndex(program,text)):glGetUniformLocation(program,text);
     env->ReleaseStringUTFChars(name,text);
-    if(block!=GL_INVALID_INDEX){
-        glUniformBlockBinding(program,block,block);
-        glBindBufferRange(GL_UNIFORM_BUFFER,block,buffer,offset,size);
-    }
+    if(block && loc>=0) glUniformBlockBinding(program,loc,loc);
+    return loc;
 }
-JNIEXPORT void JNICALL GPU(bind)(JNIEnv* env,jclass,jint program,jstring name,jint slot,jint target,jint texture,jint sampler){
-    const char* text=env->GetStringUTFChars(name,nullptr);
-    if(!text) return;
-    GLint loc=glGetUniformLocation(program,text);
-    env->ReleaseStringUTFChars(name,text);
-    if(loc>=0){
-        glActiveTexture(GL_TEXTURE0+slot);
-        glBindTexture(target,texture);
-        glBindSampler(slot,sampler);
-        glUniform1i(loc,slot);
-    }
+JNIEXPORT void JNICALL GPU(uniform)(JNIEnv*,jclass,jint block,jint buffer,jlong offset,jlong size){
+    glBindBufferRange(GL_UNIFORM_BUFFER,block,buffer,offset,size);
+}
+JNIEXPORT void JNICALL GPU(bind)(JNIEnv*,jclass,jint loc,jint slot,jint target,jint texture,jint sampler){
+    glActiveTexture(GL_TEXTURE0+slot);
+    glBindTexture(target,texture);
+    glBindSampler(slot,sampler);
+    glUniform1i(loc,slot);
 }
 JNIEXPORT void JNICALL GPU(vertices)(JNIEnv*,jclass,jint buffer,jint count){
+    // Only the render thread owns this context and its default vertex array.
+    static thread_local int enabled=0;
     glBindBuffer(GL_ARRAY_BUFFER,buffer);
-    for(int i=0;i<16;++i){
-        if(i<count) glEnableVertexAttribArray(i);
-        else glDisableVertexAttribArray(i);
-    }
+    while(enabled<count) glEnableVertexAttribArray(enabled++);
+    while(enabled>count) glDisableVertexAttribArray(--enabled);
 }
 JNIEXPORT void JNICALL GPU(attribute)(JNIEnv*,jclass,jint index,jint count,jint type,jboolean normalized,jint stride,jlong offset){
     auto ptr=reinterpret_cast<const void*>(offset);
