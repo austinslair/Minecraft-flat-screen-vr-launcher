@@ -17,7 +17,7 @@ public final class Gles implements AutoCloseable {
         }
         return path;
     }
-    public interface Resource { int voxyTexture(); }
+    public interface Resource { int voxyTexture(); default void enableAnisotropy(){} }
     private final Thread owner=Thread.currentThread();
     private long handle;
     public final String vendor,renderer,version;

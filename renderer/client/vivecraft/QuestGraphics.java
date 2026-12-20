@@ -5,6 +5,10 @@ import org.vivecraft.client_vr.render.helpers.graphics.GraphicsHelper;
 
 public final class QuestGraphics implements GraphicsHelper {
 
+    // In 1.21.8 and 1.21.10 this is a texture property rather than a separate sampler.
+    public void enableAnisotropicFiltering(GpuTexture texture){
+        ((dev.voxyquest.runtime.Gles.Resource)texture).enableAnisotropy();
+    }
     @Override public long getTextureHandle(GpuTexture texture){
         int id=((dev.voxyquest.runtime.Gles.Resource)texture).voxyTexture();
         if(id==0) throw new IllegalStateException("Closed GLES texture");
