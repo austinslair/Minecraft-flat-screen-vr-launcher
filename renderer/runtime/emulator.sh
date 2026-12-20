@@ -59,7 +59,7 @@ for i in {1..64}; do
         done
         sleep 4
         snapshot
-        adb shell run-as dev.voxyquest.client cat app_voxyclient/demo/logs/latest.log > client.log || true
+        adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > client.log || adb shell run-as dev.voxyquest.client cat app_voxyclient/demo/logs/latest.log > client.log
         if grep -F "Cannot swap buffers" client.log; then exit 1; fi
       fi
       if grep -iq "Close preview" screen.xml; then
