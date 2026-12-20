@@ -25,6 +25,10 @@ final class Programs {
                      .replaceAll("(textureLod\\([^;\\n]+?,\\s*)MipMapLevel\\s*\\)","$1float(MipMapLevel))");
         // The pinned desktop shaders rely on implicit int-to-float promotion.
         // Change only the mixed expressions, preserving integer texel addressing.
+        source=source.replaceAll("/\\s*TextureSize\\b","/ vec2(TextureSize)");
+        // Only call sites with three scalar expressions. Leave the function declaration intact.
+        source=source.replaceAll("linear_fog_value\\((?!\\s*float\\s)([^,;]+),([^,;]+),([^);]+)\\)",
+                "linear_fog_value(float($1),float($2),float($3))");
         if(source.contains("ivec2 uv"))
             source=source.replaceAll("\\buv\\s*/\\s*256[.]0","vec2(uv) / 256.0");
         if(source.contains("CameraBlockPos"))

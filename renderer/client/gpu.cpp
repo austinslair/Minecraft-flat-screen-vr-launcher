@@ -355,14 +355,14 @@ JNIEXPORT void JNICALL GPU(uniform)(JNIEnv* env,jclass,jint program,jstring name
         glBindBufferRange(GL_UNIFORM_BUFFER,block,buffer,offset,size);
     }
 }
-JNIEXPORT void JNICALL GPU(bind)(JNIEnv* env,jclass,jint program,jstring name,jint slot,jint texture,jint sampler){
+JNIEXPORT void JNICALL GPU(bind)(JNIEnv* env,jclass,jint program,jstring name,jint slot,jint target,jint texture,jint sampler){
     const char* text=env->GetStringUTFChars(name,nullptr);
     if(!text) return;
     GLint loc=glGetUniformLocation(program,text);
     env->ReleaseStringUTFChars(name,text);
     if(loc>=0){
         glActiveTexture(GL_TEXTURE0+slot);
-        glBindTexture(GL_TEXTURE_2D,texture);
+        glBindTexture(target,texture);
         glBindSampler(slot,sampler);
         glUniform1i(loc,slot);
     }

@@ -53,7 +53,7 @@ for i in {1..64}; do
     if grep -Eiq 'text="(close"|Stopped during|Runtime stopped)' screen.xml || [[ $stage == "GLES presented 60" || $stage == "GLES presented 300" || $stage == *Error* || $stage == *Exception* ]]; then
       if [[ $stage == "GLES presented "* ]]; then
         for frame_wait in {1..30}; do
-          grep -q "^GLES presented 300" <(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-stage) && break
+          grep -q "^GLES presented 300" <(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history) && break
           sleep 1
         done
         sleep 4
@@ -61,6 +61,7 @@ for i in {1..64}; do
         adb shell run-as dev.voxyquest.client cat app_voxyclient/demo/logs/latest.log > client.log || true
         if grep -F "Cannot swap buffers" client.log; then exit 1; fi
       fi
+      adb exec-out screencap -p > client-screen.png
       # Main may call System.exit before the JVM host can return an exception.
       # Keep only the startup cause and stack, never the environment dump.
       for dir in app_voxyclient app_voxyclient/demo; do

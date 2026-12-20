@@ -1,3 +1,4 @@
+import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.buffers.*;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderPass;
@@ -98,7 +99,10 @@ final class Pass implements RenderPass {
         for(String name:pipeline.getSamplers()){
             var binding=textures.get(name);
             if(binding==null) throw new IllegalStateException("Missing sampler "+name);
-            Gles.bind(id,name,slot++,encoder.attachment(target(binding.view)),binding.sampler.id);
+            var texture=target(binding.view);
+            int kind=(texture.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0
+                ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;
+            Gles.bind(id,name,slot++,kind,texture.id,binding.sampler.id);
         }
         var format=pipeline.getVertexFormat();
         int stride=format.getVertexSize();

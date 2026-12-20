@@ -7,16 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  shadercheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update -qq && sudo apt-get install -y glslang-tools
-          python3 renderer/runtime/prepare.py build/client arm64-v8a client
-          python3 renderer/client/check_shaders.py
   client:
-    if: github.event.head_commit.message != 'Run standalone fragment validator'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -65,6 +56,12 @@ jobs:
       - name: Verify real Minecraft window, GLES draw and 300 live swaps
         if: matrix.target == 'x86_64'
         run: bash renderer/runtime/emulator.sh client
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.target == 'x86_64'
+        with:
+          name: client-screen
+          path: client-screen.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'aarch64'
         with:
