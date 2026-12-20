@@ -98,11 +98,44 @@ with tempfile.TemporaryDirectory() as tmp:
 
 
 
+# Feed a known pair of poses through the real Vivecraft game tick once in
+# this emulator job only. Verify two separate client-owned color textures.
+loop=Path('renderer/client/QuestLoop.java')
+loop.write_text(loop.read_text()
+    .replace('if(!Gles.xrFrame()){', """
+            if(Gles.probe){
+                Gles.probe=false;
+                float[] poses=new float[45];
+                poses[1]=1.62f;poses[6]=1;
+                for(int i=0;i<2;i++){
+                    int o=7+i*11;
+                    poses[o]=(i==0?-.032f:.032f);poses[o+1]=1.62f;poses[o+6]=1;
+                    poses[o+7]=-.8f;poses[o+8]=.8f;poses[o+9]=-.8f;poses[o+10]=.8f;
+                    int k=29+i*8;
+                    poses[k]=1;poses[k+1]=i==0?.24f:-.24f;
+                    poses[k+2]=1.2f;poses[k+3]=-.3f;poses[k+7]=1;
+                }
+                ClientEntry.stage("Starting Vivecraft stereo check");
+                long[] pair=render(384,384,poses,new float[5]);
+                if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
+                    throw new AssertionError("Invalid Vivecraft stereo pair");
+                ClientEntry.stage("GLES Vivecraft stereo pair verified");
+                return;
+            }
+            if(!Gles.xrFrame()){
+    """))
+# QuestLoop is compiled against the intermediary game after the device. Use
+# a flag in Gles, shared by the device and the Fabric client, for the trigger.
+gles=Path('renderer/client/Gles.java')
+gles.write_text(gles.read_text().replace('public interface Resource','public static boolean probe; public interface Resource'))
+render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;Gles.probe=true;"))
+
 # Exercise a normal Save and Quit, then reopen the same emulator-only demo.
 script=emulator.read_text()
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
+      grep -q '^GLES Vivecraft stereo pair verified' history.txt
       adb shell input keyevent 111
       sleep 4
       adb exec-out screencap -p > demo.png
