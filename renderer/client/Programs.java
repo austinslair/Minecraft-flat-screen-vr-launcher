@@ -36,6 +36,10 @@ final class Programs {
         Objects.requireNonNull(source,"Shader source missing");
         source=source.replaceAll("(?<=\\d)f\\b","")
                      .replaceAll("(textureLod\\([^;\\n]+?,\\s*)MipMapLevel\\s*\\)","$1float(MipMapLevel))");
+        // Keep Vivecraft's integer eye selector in its uniform block. Only the
+        // arithmetic for the vignette center requires a float on GLSL ES.
+        if(source.contains("circle_offset") && source.contains("int eye"))
+            source=source.replaceAll("\\beye\\s*\\*\\s*circle_offset\\b","float(eye)*circle_offset");
         // The 1.21.11 transparency compositor initializes a float array with
         // integer zeros. Strict GLES compilers require the exact element type.
         // Leave integer indices, counters and nonzero initializers untouched.

@@ -79,6 +79,9 @@ class TransparencyCheck {
             var entry = jar.getEntry("assets/minecraft/shaders/post/transparency.fsh");
             if (entry == null) throw new AssertionError("Missing transparency shader");
             String source = new String(jar.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8);
+            String eye = es("int eye; float circle_offset; float center=0.5+eye*circle_offset;", "");
+            if(!eye.contains("int eye;") || !eye.contains("float(eye)*circle_offset"))
+                throw new AssertionError("Vivecraft eye conversion");
             String converted = es(source,"").replace(" ", "");
             if (!converted.contains("depth_layers[6]=float[](0.0,0.0,0.0,0.0,0.0,0.0)"))
                 throw new AssertionError("Expected six float depths");

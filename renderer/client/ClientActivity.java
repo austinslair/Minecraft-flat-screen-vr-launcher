@@ -51,7 +51,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     }
     @Override protected boolean client(){return true;}
     @Override protected String title(){return "VoxyQuest   /   Voxy GLES";}
-    @Override protected String description(){return "Minecraft Java 1.21.11 demo in private storage. Tap menus or use a keyboard. First launch downloads game files.";}
+    @Override protected String description(){return "Minecraft Java 1.21.11 demo in private storage. Tap menus or use a keyboard. First launch downloads game files, Fabric and Vivecraft 1.3.19.";}
     @Override protected void preview(){}
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
@@ -81,12 +81,12 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         if(getPackageManager().resolveActivity(intent,0)!=null &&
            getPackageManager().hasSystemFeature("android.hardware.vr.headtracking")){
             vr=new android.widget.Button(this);
-            vr.setText("Enter VR  ·  Experimental");
+            vr.setText("Enter Vivecraft  ·  Experimental");
             vr.setVisibility(android.view.View.GONE);
             vr.setOnClickListener(v->{
                 if(!running || immersive) return;
                 immersive=true;
-                status.setText("Preparing OpenXR…");
+                status.setText("Preparing Vivecraft 1.3.19…");
                 requestImmersive();
             });
             panel.addView(vr,panel.indexOfChild(start));
