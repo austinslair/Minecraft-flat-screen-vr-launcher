@@ -10,7 +10,6 @@ import java.security.*;
 import java.util.zip.*;
 import java.util.concurrent.*;
 
-
 public final class RuntimeService extends Service {
     private static native String startVM(String directory,String nativePath);
     private boolean started;
@@ -42,6 +41,8 @@ public final class RuntimeService extends Service {
         return dir;
     }
 
+    private static final java.util.regex.Pattern SPAWN_PROGRESS=
+        java.util.regex.Pattern.compile("Preparing spawn area: (100|[0-9]{1,2})%");
     private volatile boolean monitoring;
     private void monitor(Path root,Messenger ui){
         monitoring=true;
@@ -77,13 +78,15 @@ public final class RuntimeService extends Service {
                         if(length<logSize) logSize=0;
                         if(length>logSize){
                             input.seek(Math.max(logSize, length-16384));
-                            String line;
-                            while(input.getFilePointer()<length && (line=input.readLine())!=null){
+                            byte[] tail=new byte[(int)(length-input.getFilePointer())];
+                            input.readFully(tail);
+                            for(String line:new String(tail,"UTF-8").split("\n")){
                                 if(line.contains("Starting integrated minecraft server") ||
                                    line.contains("Preparing level") || line.contains("Preparing spawn") ||
                                    line.contains("Preparing start region")){
                                     if(worldStart==0) worldStart=now;
-                                    current="Preparing world";
+                                    java.util.regex.Matcher progress=SPAWN_PROGRESS.matcher(line);
+                                    current=progress.find()?"Preparing spawn  "+progress.group(1)+"%":"Preparing world";
                                 }else if(line.contains("joined the game")){
                                     if(worldStart==0) worldStart=now;
                                     current="Drawing terrain";
@@ -121,6 +124,7 @@ public final class RuntimeService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return requests.getBinder(); }
     @Override public void onDestroy() {
+        monitoring=false;
         super.onDestroy();
         // HotSpot does not support a second creation in this private process.
         android.os.Process.killProcess(android.os.Process.myPid());
