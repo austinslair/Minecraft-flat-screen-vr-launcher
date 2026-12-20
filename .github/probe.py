@@ -20,6 +20,7 @@ check = """
             int scratch=Gles.texture(0x8058,1,1,1,1,false);
             if(scratch==0) throw new IllegalStateException("No atlas readback target");
             int opaque=0;
+            var samples=new StringBuilder();
             try{
                 var pixel=java.nio.ByteBuffer.allocateDirect(4);
                 // Three pairs of samples inside stock demo sprites. Recalibrate
@@ -30,9 +31,11 @@ check = """
                         || !Gles.readPixel(scratch,pixel))
                         throw new IllegalStateException("Atlas readback failed");
                     int rgba=pixel.getInt(0);
+                    samples.append(" ").append(Integer.toHexString(rgba));
                     if((rgba & 255)==255 && (rgba >>> 8)!=0) opaque++;
                 }
             }finally{Gles.releaseTexture(scratch);}
+            stage("GLES tested atlas "+atlas.getLabel()+" "+atlas.getWidth(0)+"x"+atlas.getHeight(0)+samples);
             int reused=Gles.reuseCount()-initialReuse;
             stage("GLES stream maps "+Transfers.maps+" writes "+Transfers.staged+
                 " uploads "+Transfers.uploads+" framebuffer reuses "+reused);
