@@ -13,6 +13,7 @@ import org.lwjgl.system.MemoryUtil;
 /** GLES 3 transfers for Minecraft 1.21.11. All native work runs on the owning thread. */
 final class Transfers implements CommandEncoder {
     private final Gles gl;
+    final IdentityHashMap<com.mojang.blaze3d.vertex.VertexFormat,int[]> layouts=new IdentityHashMap<>();
     private boolean verified;
 
     private final Programs programs;

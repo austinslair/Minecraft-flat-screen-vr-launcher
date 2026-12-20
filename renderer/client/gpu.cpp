@@ -2,7 +2,7 @@
 #include <cstring>
 #include <jni.h>
 #include <EGL/egl.h>
-#include <GLES3/gl3.h>
+#include <GLES3/gl31.h>
 #include <memory>
 #include <mutex>
 #include <atomic>
@@ -23,7 +23,45 @@ ANativeWindow* replacement=nullptr;
 ANativeWindow* output=nullptr;
 std::mutex inputLock;
 std::deque<jint> events;
+struct VertexStream {
+    // The pinned client's single interleaved stream fits the ES 3 minimum.
+    jint layout[16*4]{};
+    int count=0,stride=0;
+    GLuint vao=0;
+    void bind(GLuint buffer,GLintptr offset){
+        if(vao){
+            glBindVertexBuffer(0,buffer,offset,stride);
+            return;
+        }
+        glBindBuffer(GL_ARRAY_BUFFER,buffer);
+        for(int i=0;i<count;i++){
+            const auto* a=layout+4*i;
+            auto ptr=reinterpret_cast<const void*>(offset+a[3]);
+            if(!a[2] && a[1]!=GL_FLOAT) glVertexAttribIPointer(i,a[0],a[1],stride,ptr);
+            else glVertexAttribPointer(i,a[0],a[1],a[2],stride,ptr);
+        }
+    }
+    void setup(GLuint buffer,int step,GLintptr offset,const jint* words,int n){
+        // The Quest compositor binds a different VAO after each pair.
+        if(vao) glBindVertexArray(vao);
+        for(int i=count;i<n;i++) glEnableVertexAttribArray(i);
+        for(int i=n;i<count;i++) glDisableVertexAttribArray(i);
+        if(count!=n || std::memcmp(layout,words,n*4*sizeof(jint))!=0){
+            count=n;
+            std::memcpy(layout,words,n*4*sizeof(jint));
+            if(vao) for(int i=0;i<n;i++){
+                const auto* a=layout+4*i;
+                glVertexAttribBinding(i,0);
+                if(!a[2] && a[1]!=GL_FLOAT) glVertexAttribIFormat(i,a[0],a[1],a[3]);
+                else glVertexAttribFormat(i,a[0],a[1],a[2],a[3]);
+            }
+        }
+        stride=step;
+        bind(buffer,offset);
+    }
+};
 struct Context {
+    VertexStream stream;
     EGLDisplay display=EGL_NO_DISPLAY;
     EGLContext context=EGL_NO_CONTEXT;
     EGLSurface surface=EGL_NO_SURFACE;
@@ -170,6 +208,9 @@ JNIEXPORT jlong JNICALL GPU(open)(JNIEnv*,jclass){
     auto ctx=std::make_unique<Context>();
     if(!ctx->start()) return 0;
     current=ctx.get();
+    GLint minor=0;
+    glGetIntegerv(GL_MINOR_VERSION,&minor);
+    if(minor>=1) glGenVertexArrays(1,&ctx->stream.vao);
     return reinterpret_cast<jlong>(ctx.release());
 }
 JNIEXPORT void JNICALL GPU(destroy)(JNIEnv*,jclass,jlong ptr){delete reinterpret_cast<Context*>(ptr);}
@@ -522,20 +563,17 @@ JNIEXPORT void JNICALL GPU(bind)(JNIEnv*,jclass,jint loc,jint slot,jint target,j
     glBindSampler(slot,sampler);
     glUniform1i(loc,slot);
 }
-JNIEXPORT void JNICALL GPU(vertices)(JNIEnv*,jclass,jint buffer,jint count){
-    // Only the render thread owns this context and its default vertex array.
-    static thread_local int enabled=0;
-    glBindBuffer(GL_ARRAY_BUFFER,buffer);
-    while(enabled<count) glEnableVertexAttribArray(enabled++);
-    while(enabled>count) glDisableVertexAttribArray(--enabled);
+JNIEXPORT void JNICALL GPU(vertexStream)(JNIEnv* env,jclass,jint buffer,jint stride,jlong offset,jintArray layout){
+    jint words[16*4]{};
+    int size=env->GetArrayLength(layout);
+    if(size>64 || size%4){
+        env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),"Invalid GLES vertex layout");
+        return;
+    }
+    if(size) env->GetIntArrayRegion(layout,0,size,words);
+    if(!env->ExceptionCheck()) current->stream.setup(buffer,stride,offset,words,size/4);
 }
-JNIEXPORT void JNICALL GPU(attribute)(JNIEnv*,jclass,jint index,jint count,jint type,jboolean normalized,jint stride,jlong offset){
-    auto ptr=reinterpret_cast<const void*>(offset);
-    if(!normalized && type!=GL_FLOAT) glVertexAttribIPointer(index,count,type,stride,ptr);
-    else glVertexAttribPointer(index,count,type,normalized,stride,ptr);
-}
-// Each six-word command is a UBO range or an indexed draw. No pinned
-// Java arrays across driver calls, and only one error query per packet.
+// Each command changes a vertex stream, binds a UBO range or draws indices.
 JNIEXPORT jint JNICALL GPU(indexedBatch)(JNIEnv* env,jclass,jintArray data,jint size){
     jint words[128*6];
     if(!data || size<=0 || size>128*6 || size%6 || size>env->GetArrayLength(data)) return GL_INVALID_VALUE;
@@ -545,6 +583,10 @@ JNIEXPORT jint JNICALL GPU(indexedBatch)(JNIEnv* env,jclass,jintArray data,jint 
     for(int i=0;i<size;i+=6){
         const jint* cmd=words+i;
         GLuint id=cmd[1];
+        if(cmd[0]==-2){
+            current->stream.bind(id,0);
+            continue;
+        }
         if(cmd[0]==-1){
             glBindBufferRange(GL_UNIFORM_BUFFER,cmd[2],id,cmd[3],cmd[4]);
             continue;

@@ -6,8 +6,13 @@ from pathlib import Path
 render_pass = Path("renderer/client/Pass.java")
 source = render_pass.read_text()
 # Verify the optimized path actually runs in a world, not just that it builds.
-source = source.replace('    private int used;', '    private int used;\n    private static boolean packetSeen;')
+source = source.replace('    private int used;', '    private int used;\n    private static boolean packetSeen; private static int packets,switches,draws;')
 source = source.replace('int error=Gles.indexedBatch(commands,size);', '''int error=Gles.indexedBatch(commands,size);
+        packets++;
+        for(int k=0;k<size;k+=6){
+            if(commands[k]==-2) switches++;
+            if(commands[k]>=0) draws++;
+        }
         if(!packetSeen && error==0 && size>=12){
             packetSeen=true;
             stage("GLES batched commands "+size/6);
@@ -36,6 +41,7 @@ check = """
                 }
             }finally{Gles.releaseTexture(scratch);}
             stage("GLES tested atlas "+atlas.getLabel()+" "+atlas.getWidth(0)+"x"+atlas.getHeight(0)+samples);
+            stage("GLES chunk packets "+packets+" vertex switches "+switches+" draws "+draws);
             int reused=Gles.reuseCount()-initialReuse;
             stage("GLES stream maps "+Transfers.maps+" writes "+Transfers.staged+
                 " uploads "+Transfers.uploads+" framebuffer reuses "+reused);
@@ -87,7 +93,8 @@ extern "C" JNIEXPORT jint JNICALL GPU(reuseCount)(JNIEnv*,jclass){
     return current?current->reused:0;
 }
 """)
-source=source.replace('            terrain=true;', '''            Transfers.staged=Transfers.uploads=Transfers.maps=0;
+source=source.replace('            terrain=true;', '''            packets=switches=draws=0;
+            Transfers.staged=Transfers.uploads=Transfers.maps=0;
             initialReuse=Gles.reuseCount();
             terrain=true;''')
 source=source.replace('    private static int terrainFrames;', '    private static int terrainFrames,initialReuse;')
@@ -286,6 +293,7 @@ script=script.replace('        for tick in {1..60}; do', '''        adb shell ru
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
+      grep -F 'GLES chunk packets ' history.txt
       grep -F 'GLES stream maps ' history.txt
       grep -F 'GLES batched commands ' history.txt
       grep -q '^GLES Vivecraft stereo pair verified' history.txt

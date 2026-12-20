@@ -23,7 +23,7 @@ final class Pass implements RenderPass {
     private Programs.Program batch;
     private GpuBuffer batchVertex;
     // One render thread. Keep ordered uniform changes and indexed draws in
-    // one reusable packet until a vertex stream change or end of batch.
+    // one reusable packet, including buffer switches within the same layout.
     private static final int[] commands=new int[128*6];
     private int used;
     private void emit(int op,int id,int a,int b,int c,int d){
@@ -187,7 +187,12 @@ final class Pass implements RenderPass {
         boundVertex=vertex;
         boundBase=base;
         int stride=format.getVertexSize();
-        Gles.vertices(stride==0?0:encoder.buffer(vertex.slice()).id,format.getElements().size());
+        int buffer=stride==0?0:encoder.buffer(vertex.slice()).id;
+        Gles.vertexStream(buffer,stride,(long)base*stride,
+            encoder.layouts.computeIfAbsent(format,Pass::layout));
+    }
+    private static int[] layout(VertexFormat format){
+        int[] packed=new int[format.getElements().size()*4];
         int i=0;
         for(var element:format.getElements()){
             int type=switch(element.type().name()){
@@ -201,8 +206,12 @@ final class Pass implements RenderPass {
                 default -> throw new UnsupportedOperationException(element.toString());
             };
             boolean norm=element.usage().name().equals("COLOR") || element.usage().name().equals("NORMAL");
-            Gles.attribute(i++,element.count(),type,norm,stride,(long)base*stride+format.getOffset(element));
+            packed[i++]=element.count();
+            packed[i++]=type;
+            packed[i++]=norm?1:0;
+            packed[i++]=format.getOffset(element);
         }
+        return packed;
     }
     private int primitive(){
         return switch(pipeline.getVertexFormatMode().name()){
@@ -249,9 +258,11 @@ final class Pass implements RenderPass {
             throw new IllegalArgumentException("Index buffer range");
         if(batch==null) prepare(base);
         else if(vertex!=batchVertex){
-            flushCommands();
-            vertices(base);
-            batchVertex=vertex;
+            // drawMultipleIndexed always uses base zero and one pipeline.
+            // Reuse its layout and preserve draw order across VBO changes.
+            if(boundFormat.getVertexSize()!=0)
+                emit(-2,encoder.buffer(vertex.slice()).id,0,0,0,0);
+            boundVertex=batchVertex=vertex;
         }
         submit(encoder.buffer(index.slice()).id,indexType.c,first,count,instances);
     }
