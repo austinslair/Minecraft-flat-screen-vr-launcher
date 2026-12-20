@@ -97,6 +97,55 @@ final class Programs {
             return matcher.appendTail(output).toString();
         }
     }
+    // The 1.21.11 sprite pass packs the animation fraction into the high
+    // vertex-ID bits. Compute the two triangles without indexing a GLSL array.
+    // Keep the std140 byte offsets (0, 64, 128, 136) of SpriteAnimationInfo.
+    private static final String SPRITE_VERTEX="""
+        #version 300 es
+        precision highp float;
+        precision highp int;
+        layout(std140) uniform SpriteAnimationInfo {
+            mat4 proj;
+            mat4 sprite;
+            vec2 pad;
+            int level;
+        };
+        out vec2 uv;
+        flat out int mip;
+        out float progress;
+        void main(){
+            int id=gl_VertexID & 7;
+            vec2 corner=vec2(id==1||id>=4?1.0:0.0,id==2||id==3||id==5?1.0:0.0);
+            vec4 p=proj*(sprite*vec4(corner,0.0,1.0));
+            gl_Position=vec4(p.xy,0.0,1.0);
+            uv=mix(-pad,1.0+pad,corner);
+            mip=level;
+            progress=float(gl_VertexID >> 3)/1000.0;
+        }
+        """;
+    private static final String SPRITE_FRAGMENT="""
+        #version 300 es
+        precision highp float;
+        precision highp int;
+        in vec2 uv;
+        flat in int mip;
+        out vec4 frag;
+        """;
+    private static final String BLIT=SPRITE_FRAGMENT+"""
+        uniform highp sampler2D Sprite;
+        void main(){frag=textureLod(Sprite,uv,float(mip));}
+        """;
+    private static final String INTERPOLATE=SPRITE_FRAGMENT+"""
+        in float progress;
+        uniform highp sampler2D CurrentSprite;
+        uniform highp sampler2D NextSprite;
+        void main(){
+            vec4 a=textureLod(CurrentSprite,uv,float(mip));
+            vec4 b=textureLod(NextSprite,uv,float(mip));
+            frag=mix(a,b,progress);
+        }
+        """;
+
     Program compile(RenderPipeline pipeline,fyy override){
         gl.check();
         Program existing=cache.get(pipeline);
@@ -107,6 +156,17 @@ final class Programs {
             Variant variant=new Variant(shader(source,pipeline.getVertexShader(),ShaderType.VERTEX),
                 shader(source,pipeline.getFragmentShader(),ShaderType.FRAGMENT),defines,
                 java.util.List.copyOf(pipeline.getVertexFormat().getElementAttributeNames()));
+            // Only specialize the built-in sprite atlas passes. Keep custom
+            // shaders and all world rendering on the normal translation path.
+            if(pipeline.getVertexShader().toString().equals("minecraft:core/animate_sprite")
+                && variant.vertex.contains("gl_VertexID & 7") && variant.vertex.contains("SpriteAnimationInfo")){
+                String fragment=switch(pipeline.getFragmentShader().toString()){
+                    case "minecraft:core/animate_sprite_blit" -> BLIT;
+                    case "minecraft:core/animate_sprite_interpolate" -> INTERPOLATE;
+                    default -> null;
+                };
+                if(fragment!=null) variant=new Variant(SPRITE_VERTEX,fragment,"",variant.attributes);
+            }
             Program p=linked.get(variant);
             if(p==null){
                 int id=Gles.link(es(variant.vertex,defines),es(variant.fragment,defines),
