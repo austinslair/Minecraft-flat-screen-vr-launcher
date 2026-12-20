@@ -84,7 +84,14 @@ for i in {1..64}; do
             adb exec-out screencap -p > demo.png
             read -r px py < <(python3 renderer/client/tap.py continue)
             adb shell input tap "$px" "$py"
-            sleep 16
+            sleep 10
+            adb exec-out screencap -p > first-world.png
+            for pass_wait in {1..30}; do
+              adb shell pidof dev.voxyquest.client:openjdk >/dev/null || break
+              if adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history | grep -q "^GLES terrain passes 60"; then break; fi
+              sleep 2
+            done
+            sleep 12
             break
           fi
         done

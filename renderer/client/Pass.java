@@ -22,6 +22,8 @@ final class Pass implements RenderPass {
     private GpuBuffer vertex,index;
     private VertexFormat.a indexType;
     private static boolean reported,terrain;
+    private boolean terrainPass;
+    private static int terrainFrames;
 
     Pass(Transfers encoder,Gles gl,Programs programs,GpuTextureView color,OptionalInt clear,
          GpuTextureView depth,OptionalDouble z){
@@ -41,12 +43,25 @@ final class Pass implements RenderPass {
         gl.check();
         if(fbo==0) throw new IllegalStateException("Closed pass");
     }
-    public void close(){if(fbo!=0){check();Gles.endPass(fbo);fbo=0;}}
+    public void close(){
+        if(fbo==0) return;
+        check();
+        Gles.endPass(fbo);
+        fbo=0;
+        if(terrainPass && ++terrainFrames==60) stage("GLES terrain passes 60");
+    }
+    private static void stage(String value){
+        try{ClientEntry.stage(value);}catch(Exception e){throw new IllegalStateException(e);}
+    }
     public void pushDebugGroup(Supplier<String> name){check();}
     public void popDebugGroup(){check();}
     public void enableScissor(int x,int y,int w,int h){check();Gles.scissor(x,y,w,h);}
     public void disableScissor(){check();Gles.scissor(0,0,-1,0);}
-    public void setPipeline(RenderPipeline p){check();pipeline=p;}
+    public void setPipeline(RenderPipeline p){
+        check();
+        pipeline=p;
+        if(!terrainPass && terrainFrames<60) terrainPass=p.getLocation().toString().endsWith("/solid_terrain");
+    }
     public void bindTexture(String name,GpuTextureView v,fzf sampler){
         check();
         if(v==null) textures.remove(name);
@@ -137,7 +152,16 @@ final class Pass implements RenderPass {
         };
         int error=Gles.draw(mode,buffer,bytes,first,count,instances);
         if(error!=0) throw new IllegalStateException("GLES draw error "+error+" in "+pipeline.getLocation());
-        if(!terrain && count>0 && instances>0 && pipeline.getLocation().toString().endsWith("/solid_terrain")){
+        if(!terrain && terrainPass && count>0 && instances>0){
+            stage("GLES terrain attributes "+pipeline.getVertexFormat().getElementAttributeNames());
+            for(var entry:uniforms.entrySet()){
+                var slice=entry.getValue();
+                stage("GLES uniform "+entry.getKey()+" length "+slice.length()+" offset "+slice.offset());
+            }
+            for(var entry:textures.entrySet()){
+                var tex=entry.getValue().view.texture();
+                stage("GLES sampler "+entry.getKey()+" "+tex.getWidth(0)+"x"+tex.getHeight(0));
+            }
             try{ClientEntry.stage("GLES terrain draw "+count);}
             catch(Exception e){throw new IllegalStateException(e);}
             terrain=true;
