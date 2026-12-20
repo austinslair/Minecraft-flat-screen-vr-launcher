@@ -54,6 +54,7 @@ for i in {1..64}; do
       if [[ $stage == "GLES presented "* ]]; then
         for frame_wait in {1..30}; do
           grep -q "^GLES presented 300" <(adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history) && break
+          adb shell pidof dev.voxyquest.client:openjdk >/dev/null || break
           sleep 1
         done
         sleep 4

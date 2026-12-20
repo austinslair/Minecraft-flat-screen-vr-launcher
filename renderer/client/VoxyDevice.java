@@ -59,12 +59,14 @@ public final class VoxyDevice implements GpuDevice {
     final class Texture extends GpuTexture {
         int id;
         Texture(int usage,String label,TextureFormat format,int w,int h,int layers,int levels){
-            super(usage,label,format,w,h,layers,levels);
+            super(usage,label,format,w,h,
+                (usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0 && layers==1?6:layers,levels);
             gl.check();
             boolean cube=(usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
+            if(cube && layers==1) layers=6;
             if(w<=0 || h<=0 || w>gl.maxTexture || h>gl.maxTexture || layers<1 ||
                levels<1 || levels>32-Integer.numberOfLeadingZeros(Math.max(w,h)) ||
-               (cube && (w!=h || layers!=6))) throw new IllegalArgumentException("Invalid texture dimensions");
+               (cube && (w!=h || layers!=6))) throw new IllegalArgumentException("Invalid texture dimensions "+label+" "+w+"x"+h+" layers="+layers+" levels="+levels+" cube="+cube+" limit="+gl.maxTexture);
             int internal=switch(format){
                 case RGBA8 -> 0x8058;
                 case RED8 -> 0x8229;
