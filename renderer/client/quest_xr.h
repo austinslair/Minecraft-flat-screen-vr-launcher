@@ -12,7 +12,9 @@ struct LiveSession : Session<LiveSession> {
     GLuint read=0;
     XrSpace head{};
     XrActionSet set{};
-    XrAction actions[8]{};
+    XrAction actions[10]{};
+    XrSpace aims[2]{};
+    jlong textures[2]{};
     float input[7]{};
     JNIEnv* game=nullptr;
     jclass bridge=nullptr;
@@ -23,12 +25,12 @@ struct LiveSession : Session<LiveSession> {
         strcpy(info.localizedActionSetName,"Minecraft");
         CHECK(xrCreateActionSet(instance,&info,&set));
         const char* paths[]={"left/input/thumbstick","right/input/thumbstick","right/input/trigger/value",
-            "left/input/trigger/value","right/input/a/click","right/input/b/click","left/input/x/click","left/input/y/click"};
-        const char* names[]={"move","turn","attack","use","jump","menu","inventory","return_to_launcher"};
-        XrActionSuggestedBinding bindings[8]{};
-        for(int i=0;i<8;++i){
+            "left/input/trigger/value","right/input/a/click","right/input/b/click","left/input/x/click","left/input/y/click","right/input/aim/pose","left/input/aim/pose"};
+        const char* names[]={"move","turn","attack","use","jump","menu","inventory","return_to_launcher","right_aim","left_aim"};
+        XrActionSuggestedBinding bindings[10]{};
+        for(int i=0;i<10;++i){
             XrActionCreateInfo action{XR_TYPE_ACTION_CREATE_INFO};
-            action.actionType=i<2?XR_ACTION_TYPE_VECTOR2F_INPUT:i<4?XR_ACTION_TYPE_FLOAT_INPUT:XR_ACTION_TYPE_BOOLEAN_INPUT;
+            action.actionType=i<2?XR_ACTION_TYPE_VECTOR2F_INPUT:i<4?XR_ACTION_TYPE_FLOAT_INPUT:i<8?XR_ACTION_TYPE_BOOLEAN_INPUT:XR_ACTION_TYPE_POSE_INPUT;
             strcpy(action.actionName,names[i]);
             strcpy(action.localizedActionName,names[i]);
             CHECK(xrCreateAction(set,&action,&actions[i]));
@@ -38,12 +40,18 @@ struct LiveSession : Session<LiveSession> {
         }
         XrInteractionProfileSuggestedBinding hints{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         CHECK(xrStringToPath(instance,"/interaction_profiles/oculus/touch_controller",&hints.interactionProfile));
-        hints.countSuggestedBindings=8;
+        hints.countSuggestedBindings=10;
         hints.suggestedBindings=bindings;
         CHECK(xrSuggestInteractionProfileBindings(instance,&hints));
         XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
         attach.countActionSets=1;attach.actionSets=&set;
         CHECK(xrAttachSessionActionSets(session,&attach));
+        for(int i=0;i<2;i++){
+            XrActionSpaceCreateInfo where{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+            where.action=actions[i+8];
+            where.poseInActionSpace.orientation.w=1;
+            CHECK(xrCreateActionSpace(session,&where,&aims[i]));
+        }
         return true;
     }
     void pollControls(){
@@ -87,10 +95,10 @@ struct LiveSession : Session<LiveSession> {
         stereo=std::make_unique<voxy::Stereo>();
         if(!stereo->attach(session,space,chain,w,h,images.data(),images.size())) return false;
         glGenFramebuffers(1,&read);
-        auto cls=env->FindClass("dev/voxyquest/runtime/LiveVr");
+        auto cls=env->FindClass("dev/voxyquest/runtime/QuestLoop");
         if(!cls) return false;
         bridge=static_cast<jclass>(env->NewGlobalRef(cls));
-        render=env->GetStaticMethodID(bridge,"eye","(III[F)J");
+        render=env->GetStaticMethodID(bridge,"render","(II[F[F)[J");
         return render!=nullptr;
     }
     static bool draw(void* user,unsigned eye,const XrView& view,XrTime time) noexcept{
@@ -99,19 +107,44 @@ struct LiveSession : Session<LiveSession> {
         GLint dest=0;
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&dest);
         glBindFramebuffer(GL_FRAMEBUFFER,0);
-        auto p=view.pose.position;auto q=view.pose.orientation;auto f=view.fov;
-        XrSpaceLocation center{XR_TYPE_SPACE_LOCATION};
-        if(xrLocateSpace(s.head,s.space,time,&center)!=XR_SUCCESS ||
-           !(center.locationFlags&XR_SPACE_LOCATION_POSITION_VALID_BIT)) return false;
-        auto mid=center.pose.position;
-        float data[]={p.x,p.y,p.z,q.x,q.y,q.z,q.w,f.angleLeft,f.angleRight,f.angleDown,f.angleUp,
-            s.input[0],s.input[1],s.input[2],s.input[3],s.input[4],mid.x,mid.y,mid.z};
-        auto values=env->NewFloatArray(19);
-        if(!values) return false;
-        env->SetFloatArrayRegion(values,0,19,data);
-        jlong frame=env->CallStaticLongMethod(s.bridge,s.render,jint(eye),s.w,s.h,values);
-        env->DeleteLocalRef(values);
-        if(env->ExceptionCheck() || !frame) return false;
+        if(eye==0){
+            constexpr auto valid=XR_SPACE_LOCATION_POSITION_VALID_BIT|XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+            XrSpaceLocation center{XR_TYPE_SPACE_LOCATION};
+            if(xrLocateSpace(s.head,s.space,time,&center)!=XR_SUCCESS ||
+               (center.locationFlags&valid)!=valid) return false;
+            float data[45]{};
+            auto pose=[](float* out,const XrPosef& p){
+                out[0]=p.position.x;out[1]=p.position.y;out[2]=p.position.z;
+                out[3]=p.orientation.x;out[4]=p.orientation.y;out[5]=p.orientation.z;out[6]=p.orientation.w;
+            };
+            pose(data,center.pose);
+            for(int i=0;i<2;i++){
+                const auto& v=s.stereo->locatedView(i);
+                float* out=data+7+i*11;
+                pose(out,v.pose);
+                out[7]=v.fov.angleLeft;out[8]=v.fov.angleRight;out[9]=v.fov.angleDown;out[10]=v.fov.angleUp;
+                XrSpaceLocation aim{XR_TYPE_SPACE_LOCATION};
+                if(s.focused && xrLocateSpace(s.aims[i],s.space,time,&aim)==XR_SUCCESS &&
+                   (aim.locationFlags&valid)==valid){
+                    data[29+i*8]=1;
+                    pose(data+30+i*8,aim.pose);
+                }
+            }
+            auto values=env->NewFloatArray(45);
+            if(!values) return false;
+            auto controls=env->NewFloatArray(5);
+            if(!controls){env->DeleteLocalRef(values);return false;}
+            env->SetFloatArrayRegion(values,0,45,data);
+            env->SetFloatArrayRegion(controls,0,5,s.input);
+            auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(s.bridge,s.render,s.w,s.h,values,controls));
+            env->DeleteLocalRef(values);env->DeleteLocalRef(controls);
+            if(env->ExceptionCheck() || !ids) return false;
+            env->GetLongArrayRegion(ids,0,2,s.textures);
+            env->DeleteLocalRef(ids);
+            if(env->ExceptionCheck()) return false;
+        }
+        jlong frame=s.textures[eye];
+        if(!frame) return false;
         glBindFramebuffer(GL_READ_FRAMEBUFFER,s.read);
         glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,GLuint(frame>>32),0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dest);
@@ -150,6 +183,7 @@ struct LiveSession : Session<LiveSession> {
         if(bridge) env->DeleteGlobalRef(bridge);
         if(read) glDeleteFramebuffers(1,&read);
         stereo.reset();
+        for(auto aim:aims) if(aim) xrDestroySpace(aim);
         if(head) xrDestroySpace(head);
         if(set) xrDestroyActionSet(set);
         display=EGL_NO_DISPLAY; // borrowed EGL context belongs to Minecraft

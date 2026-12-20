@@ -19,21 +19,22 @@ test -s "$lib/libjnidispatch.so"
 curl -fsSL --retry 3 "$base/LICENSE" -o "$dst/assets/licenses/JNA.txt"
 cp /usr/share/common-licenses/Apache-2.0 "$dst/assets/licenses/Apache-2.0.txt"
 sed -i '1iPremain-Class: dev.voxyquest.runtime.ClientPlatform' "$dst/client.mf"
-javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,LiveVr,Gles}.java
+javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,VivecraftHooks,Gles}.java
 javac --release 21 -proc:none -cp "$dst/classes:$dst/client.jar:$dst/libraries/*" -d "$dst/classes/device" renderer/client/{VoxyDevice,Transfers,Programs,Pass}.java
-if [[ "${1:-}" != embed ]]; then
+(
     vr="$dst/vivecraft"
     python3 renderer/client/vivecraft/resolve.py "$dst"
-    javac --release 21 -proc:none -cp "$vr/mc.jar:$vr/vivecraft.jar:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/*.java
+    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestGraphics,QuestFrame,QuestProvider,PoseTest}.java "$vr/QuestRenderer.java" renderer/client/QuestLoop.java
     javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$vr/loader/*" -d "$vr/check" renderer/client/{FabricCheck,VivecraftHooks}.java
     echo 'Premain-Class: dev.voxyquest.runtime.VivecraftHooks' > "$vr/check.mf"
     jar cfm "$vr/check.jar" "$vr/check.mf" -C "$vr/check" .
-    echo '{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","depends":{"vivecraft":"*"}}' > "$vr/classes/fabric.mod.json"
+    echo '{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","entrypoints":{"preLaunch":["dev.voxyquest.vivecraft.QuestStartup"]},"depends":{"vivecraft":"*"}}' > "$vr/classes/fabric.mod.json"
     cp "$vr/device.jar" "$vr/voxyxr.jar"
     jar uf "$vr/voxyxr.jar" -C "$vr/classes" . -C "$dst/classes" dev
     java -ea -cp "$vr/classes:$dst/libraries/*" dev.voxyquest.vivecraft.PoseTest
-    (cd "$vr" && java --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:check.jar -cp "check.jar:loader/*:../client.jar:../libraries/*" dev.voxyquest.runtime.FabricCheck "$vr/vivecraft.jar" "$vr/voxyxr.jar")
-fi
+    (cd "$vr" && java -Dvoxy.checkOnly=true --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:check.jar -cp "check.jar:loader/*:../client.jar:../libraries/*" dev.voxyquest.runtime.FabricCheck "$vr/vivecraft.jar" "$vr/voxyxr.jar")
+    cp "$vr/voxyxr.jar" "$dst/assets/"
+)
 xr=()
 if [[ "$TARGET" == aarch64 ]]; then
     loader="$PWD/renderer/quest/openxr.sh"
@@ -43,7 +44,7 @@ fi
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ renderer/client/gpu.cpp "${xr[@]}" \
     -landroid -lEGL -lGLESv3 -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxygpu.so"
-jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" . -C "$dst" client.properties
+jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$dst" client.properties
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ -DVOXY_CLIENT_ONLY \
     renderer/runtime/host.cpp -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxyhost.so"

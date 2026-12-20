@@ -4,9 +4,9 @@ import com.mojang.blaze3d.textures.GpuTexture;
 import org.vivecraft.client_vr.render.helpers.graphics.GraphicsHelper;
 
 public final class QuestGraphics implements GraphicsHelper {
-    public interface Resource { int voxyTexture(); }
+
     @Override public long getTextureHandle(GpuTexture texture){
-        int id=((Resource)texture).voxyTexture();
+        int id=((dev.voxyquest.runtime.Gles.Resource)texture).voxyTexture();
         if(id==0) throw new IllegalStateException("Closed GLES texture");
         return Integer.toUnsignedLong(id);
     }

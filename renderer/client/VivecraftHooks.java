@@ -15,10 +15,11 @@ public final class VivecraftHooks implements ClassFileTransformer {
     }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null) return null;
+        boolean game=name.equals("net/minecraft/class_310");
         boolean state=name.equals(VR+"VRState");
         boolean graphics=name.equals(VR+"render/helpers/graphics/GraphicsHelper");
         boolean renderer=name.equals(VR+"provider/VRRenderer");
-        if(!state && !graphics && !renderer)return null;
+        if(!game && !state && !graphics && !renderer)return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
@@ -39,6 +40,10 @@ public final class VivecraftHooks implements ClassFileTransformer {
                         super.visitTypeInsn(op,state && op==Opcodes.NEW && provider(owner)?PROVIDER:owner);
                     }
                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(game && owner.equals(name) && call.equals("method_1523") && args.equals("(Z)V")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop","step","(Ljava/lang/Object;Z)V",false);
+                            return;
+                        }
                         if(state && call.equals("<init>") && provider(owner)) owner=PROVIDER;
                         if(renderer && owner.equals(VR+"VRTextureTarget$Builder") && call.equals("withTexId")){
                             // Pop only the fixed ID, leaving the builder on the stack.

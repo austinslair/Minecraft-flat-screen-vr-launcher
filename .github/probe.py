@@ -98,34 +98,6 @@ with tempfile.TemporaryDirectory() as tmp:
 
 
 
-# Exercise both callbacks in the real client after world entry without a headset.
-live = Path('renderer/client/LiveVr.java')
-source = live.read_text().replace("    private static Object renderer", """
-    public static boolean exercise;
-    private static int views, projections;
-    private static double separation;
-    private static Object renderer""")
-source = source.replace("            if(!Gles.xrFrame()){", """
-            if(exercise){
-                exercise=false;
-                for(int i=0;i<2;i++){
-                    float[] test={i==0?-.032f:.032f,0,0,0,0,0,1,-.83f,.80f,-.82f,.81f,0,0,0,0,0,0,0,0};
-                    if(eye(i,854,480,test)==0) throw new AssertionError("Missing eye output");
-                }
-                ClientEntry.stage("GLES stereo pair views="+views+" projections="+projections+" shift="+separation);
-                return;
-            }
-            if(!Gles.xrFrame()){""")
-source = source.replace("        Binding.place.invoke(cam,", "        views++;separation=Math.max(separation,shift.length());Binding.place.invoke(cam,")
-source = source.replace("        float l=(float)Math.tan", "        projections++;float l=(float)Math.tan")
-live.write_text(source)
-render_pass.write_text("import dev.voxyquest.runtime.LiveVr;\n" + render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;LiveVr.exercise=true;"))
-script = emulator.read_text()
-marker = '      grep -q "^GLES terrain draw " history.txt'
-emulator.write_text(script.replace(marker,marker+"""
-      grep -E '^GLES stereo pair views=([2-9]|[1-9][0-9]+) projections=([2-9]|[1-9][0-9]+) shift=0.03' history.txt
-"""))
-
 # Exercise a normal Save and Quit, then reopen the same emulator-only demo.
 script=emulator.read_text()
 marker='      echo "300 live frames and a terrain draw verified."'

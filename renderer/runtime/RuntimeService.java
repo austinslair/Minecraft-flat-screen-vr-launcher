@@ -268,7 +268,13 @@ public final class RuntimeService extends Service {
                 total++;
             }
             total+=queue(completed,root.resolve("libraries"),"libraries.txt");
-            if(demo) total+=queue(completed,root.resolve("assets/objects"),"objects.txt");
+            if(demo){
+                total+=queue(completed,root.resolve("assets/objects"),"objects.txt");
+                total+=queue(completed,root,"fabric.txt");
+                try(InputStream mod=asset("voxyxr.jar")){
+                    Files.copy(mod,root.resolve("voxyxr.jar"),StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
             install(root);
             long lastUpdate=0;
             for(int count=0;count<total;){

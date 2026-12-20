@@ -29,7 +29,10 @@ public:
     XrResult frame(DrawEye, void* user, bool& submitted);
 
     XrResult frame(DrawViews, void* user, bool& submitted);
+    // Available only during an eye callback, for runtimes drawing both eyes together.
+    const XrView& locatedView(unsigned index) const {return located[index];}
 private:
+    XrView located[2]{};
     XrResult submit(DrawEye, DrawViews, void*, bool&);
     Multiview multiview;
     unsigned imageCount=0;

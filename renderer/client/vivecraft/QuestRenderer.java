@@ -26,5 +26,14 @@ public final class QuestRenderer extends VRRenderer {
             throw new IllegalStateException("Missing Vivecraft eye targets");
         ready=this;
     }
+    public long[] textures(){
+        long[] packed=new long[2];
+        for(int i=0;i<2;i++){
+            var texture=framebufferEye[i].VOXY_COLOR();
+            long id=((dev.voxyquest.runtime.Gles.Resource)texture).voxyTexture();
+            packed[i]=(id<<32)|((long)texture.getWidth(0)<<16)|texture.getHeight(0);
+        }
+        return packed;
+    }
     public static QuestRenderer ready;
 }

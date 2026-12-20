@@ -39,16 +39,7 @@ public final class ClientEntry {
         stage("GLFW event callback passed");
     }
 
-    public static String run(){
-        try {
-            var root=Path.of(System.getProperty("user.dir"));
-            var game=Files.createDirectories(root.resolve("demo"));
-            var assets=Files.createDirectories(root.resolve("assets"));
-            var names=new Properties();
-            try(var input=ClientEntry.class.getResourceAsStream("/client.properties")){
-                names.load(input);
-            }
-            Files.deleteIfExists(root.resolve("client-history"));
+    public static void initializePlatform() throws Exception {
             stage("Starting LWJGL core");
             var memory=Class.forName("org.lwjgl.system.MemoryUtil");
             var alloc=memory.getMethod("memAlloc",int.class);
@@ -61,7 +52,28 @@ public final class ClientEntry {
             } finally { free.invoke(null,data); }
             stage("LWJGL core loaded");
             verifyEvents();
-            var main=Class.forName("net.minecraft.client.main.Main").getMethod("main",String[].class);
+
+    }
+    public static String run(){
+        try {
+            var root=Path.of(System.getProperty("user.dir"));
+            var game=Files.createDirectories(root.resolve("demo"));
+            var assets=Files.createDirectories(root.resolve("assets"));
+            var names=new Properties();
+            try(var input=ClientEntry.class.getResourceAsStream("/client.properties")){
+                names.load(input);
+            }
+            Files.deleteIfExists(root.resolve("client-history"));
+            String cp=System.getProperty("java.class.path");
+            try(var stream=ClientEntry.class.getResourceAsStream("/META-INF/MANIFEST.MF")){
+                for(String path:new java.util.jar.Manifest(stream).getMainAttributes().getValue("Class-Path").split(" "))
+                    if(!path.isEmpty()) cp+=java.io.File.pathSeparator+root.resolve(path);
+            }
+            System.setProperty("java.class.path",cp);
+            System.setProperty("fabric.addMods",root.resolve("vivecraft.jar")+java.io.File.pathSeparator+root.resolve("voxyxr.jar"));
+            System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
+            stage("Starting Fabric Loader with Vivecraft 1.3.19");
+            var main=Class.forName("net.fabricmc.loader.impl.launch.knot.KnotClient").getMethod("main",String[].class);
             String[] args={"--demo","--version","1.21.11","--username","VoxyTest","--accessToken","0",
                 "--gameDir",game.toString(),"--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex")};
             Class.forName("io.netty.channel.unix.UnixChannel",false,ClientEntry.class.getClassLoader());

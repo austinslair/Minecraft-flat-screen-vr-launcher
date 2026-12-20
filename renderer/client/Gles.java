@@ -7,6 +7,7 @@ import com.mojang.blaze3d.systems.GpuDevice;
 /** Native resources live on Minecraft's render thread. The CI process has no display. */
 public final class Gles implements AutoCloseable {
     static {System.loadLibrary("voxygpu");}
+    public interface Resource { int voxyTexture(); }
     private final Thread owner=Thread.currentThread();
     private long handle;
     public final String vendor,renderer,version;
@@ -39,13 +40,7 @@ public final class Gles implements AutoCloseable {
     }
     public static GpuDevice device(long window,int debug,boolean sync,Object shaders,boolean labels) throws Exception {
         if(window==0) throw new IllegalStateException("No game window");
-        // The pinned release uses unnamed-package parameter types. Load the
-        // compiled adapter separately to keep signed client packages intact.
-        var location=Gles.class.getProtectionDomain().getCodeSource().getLocation();
-        var classes=new java.net.URLClassLoader(new java.net.URL[]{
-            java.net.URI.create("jar:"+location.toExternalForm()+"!/device/").toURL()
-        },Gles.class.getClassLoader());
-        return (GpuDevice)Class.forName("VoxyDevice",true,classes).getConstructor(Object.class).newInstance(shaders);
+        return (GpuDevice)Class.forName("VoxyDevice",true,Gles.class.getClassLoader()).getConstructor(Object.class).newInstance(shaders);
     }
     public static void imageVerified(int width,int height){
         try{ClientEntry.stage("Minecraft texture verified "+width+"x"+height+" (copy and fence passed)");}

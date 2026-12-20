@@ -66,3 +66,28 @@ for lib in profile['libraries']:
     library(jar,url,lib.get('sha1') or fetch(url+'.sha1').decode().strip().split()[0])
 print('Fabric dependencies', [item.split()[0] for item in manifest])
 (root/'fabric.txt').write_text('\n'.join(manifest)+'\n')
+
+with (root.parent/'client.mf').open('a') as mf:
+    for line in manifest:
+        mf.write('  fabric/'+line.split()[0]+'\n')
+assets=root.parent/'assets'
+(assets/'fabric.txt').write_text(''.join('fabric/'+line+'\n' for line in manifest)+
+    'vivecraft.jar https://github.com/Vivecraft/VivecraftMod/releases/download/1.21.11-1.3.19/vivecraft-1.21.11-1.3.19-fabric.jar b2e941b0f3c43a882e7f21d723242fec2ad0835886b70f3aef47c54a6ab6d1c6\n')
+props=root.parent/'client.properties'
+window=next(line.split('=')[1] for line in props.read_text().splitlines() if line.startswith('window='))
+mapped={}
+owner=None
+for raw in (root/'map.tiny').read_text().splitlines():
+    parts=raw.lstrip('\t').split('\t')
+    if parts[0]=='c':
+        owner=parts[1]
+        mapped[owner]=parts[2]
+    if parts[0]=='m':
+        mapped[owner,parts[2],parts[1]]=parts[3]
+assert mapped['gfj','d','(Z)V']=='method_1523'
+with props.open('a') as out:
+    out.write('window='+mapped[window]+'\n')
+color=mapped['fxt','c','()Lcom/mojang/blaze3d/textures/GpuTexture;']
+print('Intermediary bindings',mapped[window],color)
+source=Path('renderer/client/vivecraft/QuestRenderer.java')
+(root/'QuestRenderer.java').write_text(source.read_text().replace('VOXY_COLOR',color))

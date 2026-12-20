@@ -56,7 +56,8 @@ public final class VoxyDevice implements GpuDevice {
         if(!data.isDirect()) data=ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
         return new Buffer(usage,data.remaining(),data);
     }
-    final class Texture extends GpuTexture {
+    final class Texture extends GpuTexture implements dev.voxyquest.runtime.Gles.Resource {
+        public int voxyTexture(){gl.check();return id;}
         int id;
         final int physicalLevels;
         int mip(int level){return Math.min(physicalLevels-1,level);}

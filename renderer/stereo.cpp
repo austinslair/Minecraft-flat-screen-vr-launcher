@@ -58,6 +58,7 @@ XrResult Stereo::drawPair(XrTime time, DrawEye draw, DrawViews both, void* user,
     constexpr auto valid = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
     if (count != 2 || (state.viewStateFlags & valid) != valid) return XR_SUCCESS;
 
+    located[0]=views[0];located[1]=views[1];
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     r = xrAcquireSwapchainImage(chain, &acquire, &index);

@@ -476,7 +476,24 @@ JNIEXPORT jint JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,
 }
 
 #ifdef VOXY_XR
-#include "live_xr.h"
+#include "quest_xr.h"
 #else
 extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv*,jclass){return false;}
 #endif
+
+#define QUEST_GL(name) Java_dev_voxyquest_vivecraft_QuestGraphics_##name
+extern "C" {
+JNIEXPORT void JNICALL QUEST_GL(mipmap)(JNIEnv*,jclass,jint id){
+    GLint previous;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
+    glBindTexture(GL_TEXTURE_2D,id);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D,previous);
+}
+JNIEXPORT jint JNICALL QUEST_GL(error)(JNIEnv*,jclass){return glGetError();}
+JNIEXPORT jboolean JNICALL QUEST_GL(isStencil)(JNIEnv*,jobject){return glIsEnabled(GL_STENCIL_TEST);}
+JNIEXPORT void JNICALL QUEST_GL(setStencil)(JNIEnv*,jobject,jboolean on){
+    if(on) glEnable(GL_STENCIL_TEST);else glDisable(GL_STENCIL_TEST);
+}
+JNIEXPORT void JNICALL QUEST_GL(flush)(JNIEnv*,jobject){glFlush();}
+}
