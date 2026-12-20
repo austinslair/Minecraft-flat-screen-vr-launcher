@@ -1,0 +1,56 @@
+package dev.voxyquest.runtime;
+
+import java.lang.instrument.ClassFileTransformer;
+import java.security.ProtectionDomain;
+import jdk.internal.org.objectweb.asm.*;
+
+/** Runtime-only adaptations for the pinned release. Do not rewrite the upstream jar. */
+public final class VivecraftHooks implements ClassFileTransformer {
+    public static void premain(String args,java.lang.instrument.Instrumentation vm){vm.addTransformer(new VivecraftHooks());}
+    private static final String VR="org/vivecraft/client_vr/";
+    private static final String PROVIDER="dev/voxyquest/vivecraft/QuestProvider";
+    private static final String GRAPHICS="dev/voxyquest/vivecraft/QuestGraphics";
+    private static boolean provider(String owner){
+        return owner.equals(VR+"provider/nullvr/NullVR") || owner.equals(VR+"provider/openvr_lwjgl/MCOpenVR");
+    }
+    @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
+        if(name==null) return null;
+        boolean state=name.equals(VR+"VRState");
+        boolean graphics=name.equals(VR+"render/helpers/graphics/GraphicsHelper");
+        boolean renderer=name.equals(VR+"provider/VRRenderer");
+        if(!state && !graphics && !renderer)return null;
+        ClassReader reader=new ClassReader(bytes);
+        ClassWriter writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
+                var out=super.visitMethod(flags,method,desc,sig,exceptions);
+                if(graphics && method.equals("getHelper")){
+                    out.visitCode();
+                    out.visitTypeInsn(Opcodes.NEW,GRAPHICS);
+                    out.visitInsn(Opcodes.DUP);
+                    out.visitMethodInsn(Opcodes.INVOKESPECIAL,GRAPHICS,"<init>","()V",false);
+                    out.visitInsn(Opcodes.ARETURN);
+                    out.visitMaxs(2,0);
+                    out.visitEnd();
+                    return null;
+                }
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitTypeInsn(int op,String owner){
+                        super.visitTypeInsn(op,state && op==Opcodes.NEW && provider(owner)?PROVIDER:owner);
+                    }
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(state && call.equals("<init>") && provider(owner)) owner=PROVIDER;
+                        if(renderer && owner.equals(VR+"VRTextureTarget$Builder") && call.equals("withTexId")){
+                            // Pop only the fixed ID, leaving the builder on the stack.
+                            // build() now uses RenderTarget.resize and the custom GpuDevice.
+                            super.visitInsn(Opcodes.POP);
+                            return;
+                        }
+                        super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                };
+            }
+        },0);
+        return writer.toByteArray();
+    }
+}

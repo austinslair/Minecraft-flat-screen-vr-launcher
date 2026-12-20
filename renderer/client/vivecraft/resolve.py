@@ -36,8 +36,8 @@ with zipfile.ZipFile(root/'mapping.jar') as z:
     (root/'map.tiny').write_bytes(z.read('mappings/mappings.tiny'))
 url='https://maven.fabricmc.net/net/fabricmc/tiny-remapper/0.11.2/tiny-remapper-0.11.2-fat.jar'
 data=fetch(url)
-if hashlib.sha1(data).hexdigest()!=fetch(url+'.sha1').decode().strip(): raise ValueError('Tiny remapper digest')
-print('Remapper sha256',hashlib.sha256(data).hexdigest())
+if hashlib.sha256(data).hexdigest()!='0376b17b92f858956e018da672affb5485c18085db681f9547664996e82b6688':
+    raise ValueError('Unexpected remapper')
 (root/'remap.jar').write_bytes(data)
 import subprocess
 def remap(src,dst,*cp):
@@ -45,3 +45,24 @@ def remap(src,dst,*cp):
     subprocess.run(['java','-jar',root/'remap.jar',src,dst,root/'map.tiny','official','intermediary',*cp],check=True)
 remap(root.parent/'client.jar',root/'mc.jar')
 remap(root.parent/'classes/device',root/'device.jar',root.parent/'client.jar')
+
+# Build a separate, auditable loader classpath. Only the original mod jar
+# and loader libraries are runtime downloads. Never distribute mc.jar.
+base='https://maven.fabricmc.net/'
+loader=root/'loader'
+loader.mkdir(exist_ok=True)
+manifest=[]
+def library(name,url,expected=None):
+    data=fetch(url)
+    if expected and hashlib.sha1(data).hexdigest()!=expected: raise ValueError(name)
+    digest=hashlib.sha256(data).hexdigest()
+    manifest.append(f'{name} {url} {digest}')
+    (loader/name).write_bytes(data)
+profile=json.loads(fetch('https://meta.fabricmc.net/v2/versions/loader/1.21.11/0.18.1/profile/json'))
+for lib in profile['libraries']:
+    group,name,version=lib['name'].split(':')
+    jar=f'{name}-{version}.jar'
+    url=lib['url'].rstrip('/')+'/'+group.replace('.','/')+'/'+name+'/'+version+'/'+jar
+    library(jar,url,lib.get('sha1') or fetch(url+'.sha1').decode().strip().split()[0])
+print('Fabric dependencies', [item.split()[0] for item in manifest])
+(root/'fabric.txt').write_text('\n'.join(manifest)+'\n')

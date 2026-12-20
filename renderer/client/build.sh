@@ -25,7 +25,14 @@ if [[ "${1:-}" != embed ]]; then
     vr="$dst/vivecraft"
     python3 renderer/client/vivecraft/resolve.py "$dst"
     javac --release 21 -proc:none -cp "$vr/mc.jar:$vr/vivecraft.jar:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/*.java
+    javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$vr/loader/*" -d "$vr/check" renderer/client/{FabricCheck,VivecraftHooks}.java
+    echo 'Premain-Class: dev.voxyquest.runtime.VivecraftHooks' > "$vr/check.mf"
+    jar cfm "$vr/check.jar" "$vr/check.mf" -C "$vr/check" .
+    echo '{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","depends":{"vivecraft":"*"}}' > "$vr/classes/fabric.mod.json"
+    cp "$vr/device.jar" "$vr/voxyxr.jar"
+    jar uf "$vr/voxyxr.jar" -C "$vr/classes" . -C "$dst/classes" dev
     java -ea -cp "$vr/classes:$dst/libraries/*" dev.voxyquest.vivecraft.PoseTest
+    (cd "$vr" && java --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:check.jar -cp "check.jar:loader/*:../client.jar:../libraries/*" dev.voxyquest.runtime.FabricCheck "$vr/vivecraft.jar" "$vr/voxyxr.jar")
 fi
 xr=()
 if [[ "$TARGET" == aarch64 ]]; then
