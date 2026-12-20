@@ -21,7 +21,7 @@ final class Pass implements RenderPass {
     private RenderPipeline pipeline;
     private GpuBuffer vertex,index;
     private VertexFormat.a indexType;
-    private static boolean reported;
+    private static boolean reported,terrain;
 
     Pass(Transfers encoder,Gles gl,Programs programs,GpuTextureView color,OptionalInt clear,
          GpuTextureView depth,OptionalDouble z){
@@ -118,7 +118,7 @@ final class Pass implements RenderPass {
                 case "UINT" -> 5125;
                 default -> throw new UnsupportedOperationException(element.toString());
             };
-            boolean norm=element.usage().name().matches("COLOR|NORMAL");
+            boolean norm=element.usage().name().equals("COLOR") || element.usage().name().equals("NORMAL");
             Gles.attribute(i++,element.count(),type,norm,stride,(long)base*stride+format.getOffset(element));
         }
     }
@@ -133,6 +133,11 @@ final class Pass implements RenderPass {
         };
         int error=Gles.draw(mode,buffer,bytes,first,count,instances);
         if(error!=0) throw new IllegalStateException("GLES draw error "+error+" in "+pipeline.getLocation());
+        if(!terrain && count>0 && instances>0 && pipeline.getLocation().toString().endsWith("/solid_terrain")){
+            try{ClientEntry.stage("GLES terrain draw "+count);}
+            catch(Exception e){throw new IllegalStateException(e);}
+            terrain=true;
+        }
         if(!reported && count>0 && instances>0){
             try{ClientEntry.stage("GLES draw "+pipeline.getLocation()+" count "+count);}
             catch(Exception e){throw new IllegalStateException(e);}

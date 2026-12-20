@@ -63,6 +63,7 @@ jobs:
           path: |
             client-screen.png
             welcome.png
+            world.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'aarch64'

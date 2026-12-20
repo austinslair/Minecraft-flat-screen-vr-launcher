@@ -10,7 +10,7 @@ echo no | avdmanager create avd --name runtime --package "$image" --force
 emulator -list-avds
 test -f "$ANDROID_AVD_HOME/runtime.ini"
 if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-emulator -avd runtime -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
+emulator -memory 4096 -avd runtime -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for i in {1..90}; do
@@ -70,6 +70,21 @@ for i in {1..64}; do
         snapshot
       fi
       adb exec-out screencap -p > client-screen.png
+      if grep -iq "Close preview" screen.xml; then
+        read -r px py < <(python3 renderer/client/tap.py world)
+        adb shell input tap "$px" "$py"
+        for tick in {1..60}; do
+          sleep 3
+          adb shell pidof dev.voxyquest.client:openjdk >/dev/null || break
+          if adb shell run-as dev.voxyquest.client cat app_voxyclient/client-history | grep -q "^GLES terrain draw"; then
+            sleep 6
+            break
+          fi
+        done
+        snapshot
+        adb exec-out screencap -p > world.png
+        adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log | grep -E 'Preparing spawn|Preparing level|joined the game|Preparing start|Loaded [0-9]+|Time elapsed' | tail -14 || true
+      fi
       # Main may call System.exit before the JVM host can return an exception.
       # Keep only the startup cause and stack, never the environment dump.
       for dir in app_voxyclient app_voxyclient/demo; do
@@ -96,7 +111,8 @@ for i in {1..64}; do
       grep -q "^GLES presented 60" history.txt
       grep -q "^GLES presented 300" history.txt
       grep -qi "Close preview" screen.xml
-      echo "300 live client frames presented. World rendering is not tested here."
+      grep -q "^GLES terrain draw " history.txt
+      echo "300 live frames and a terrain draw verified."
       exit 0
     fi
     continue
