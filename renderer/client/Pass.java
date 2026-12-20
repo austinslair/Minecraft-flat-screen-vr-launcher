@@ -180,6 +180,14 @@ final class Pass implements RenderPass {
             Gles.bind(location,slot++,kind,texture.id,binding.sampler.id);
         }
     }
+    // All callers have checked the owning thread. Whole vertex/index
+    // buffers need no temporary GpuBufferSlice for each chunk.
+    private static int whole(GpuBuffer buffer){
+        var b=(VoxyDevice.Buffer)buffer;
+        if(b.isClosed() || b.mapped || b.size()<=0)
+            throw new IllegalStateException("Invalid draw buffer");
+        return b.id;
+    }
     private void vertices(int base){
         var format=pipeline.getVertexFormat();
         if(format==boundFormat && vertex==boundVertex && base==boundBase) return;
@@ -187,7 +195,7 @@ final class Pass implements RenderPass {
         boundVertex=vertex;
         boundBase=base;
         int stride=format.getVertexSize();
-        int buffer=stride==0?0:encoder.buffer(vertex.slice()).id;
+        int buffer=stride==0?0:whole(vertex);
         Gles.vertexStream(buffer,stride,(long)base*stride,
             encoder.layouts.computeIfAbsent(format,Pass::layout));
     }
@@ -261,10 +269,10 @@ final class Pass implements RenderPass {
             // drawMultipleIndexed always uses base zero and one pipeline.
             // Reuse its layout and preserve draw order across VBO changes.
             if(boundFormat.getVertexSize()!=0)
-                emit(-2,encoder.buffer(vertex.slice()).id,0,0,0,0);
+                emit(-2,whole(vertex),0,0,0,0);
             boundVertex=batchVertex=vertex;
         }
-        submit(encoder.buffer(index.slice()).id,indexType.c,first,count,instances);
+        submit(whole(index),indexType.c,first,count,instances);
     }
     public <T> void drawMultipleIndexed(Collection<RenderPass.a<T>> list,GpuBuffer shared,VertexFormat.a type,
                                        Collection<String> dynamic,T context){
@@ -274,8 +282,10 @@ final class Pass implements RenderPass {
         boundFormat=null;
         try{
             for(var d:list){
-                setVertexBuffer(d.a(),d.b());
-                setIndexBuffer(d.c()==null?shared:d.c(),d.d()==null?type:d.d());
+                if(d.a()!=0) throw new UnsupportedOperationException("Multiple vertex streams");
+                vertex=d.b();
+                index=d.c()==null?shared:d.c();
+                indexType=d.d()==null?type:d.d();
                 if(d.g()!=null) d.g().accept(context,this::setUniform);
                 drawIndexed(0,d.e(),d.f(),1);
                 if(batch==null){

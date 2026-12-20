@@ -60,7 +60,79 @@ struct VertexStream {
         bind(buffer,offset);
     }
 };
+// Only cache bindings made by this GLES context. OpenXR uses the same
+// context to copy both eyes, so it invalidates this state before taking over.
+struct DrawState {
+    struct Range { GLuint buffer=0; GLintptr offset=0; GLsizeiptr bytes=0; };
+    Range ranges[24]{};
+    struct Unit { GLenum target=0; GLuint texture=0,sampler=0; };
+    Unit units[16]{};
+    int active=-1,program=-1,cull=-1,test=-1,src=-2,dst=-1,srcA=-1,dstA=-1;
+    int rgb=-1,alpha=-1,depth=-1,width=-1,height=-1;
+    void masks(int color,int a,int z){
+        if(rgb!=color || alpha!=a){
+            rgb=color;alpha=a;
+            glColorMask(color,color,color,a);
+        }
+        if(depth!=z){depth=z;glDepthMask(z);}
+    }
+    void pipeline(int id,int faces,int color,int a,int z,int compare,int s,int d,int sa,int da){
+        if(program!=id){program=id;glUseProgram(id);}
+        if(cull!=faces){
+            cull=faces;
+            if(faces) glEnable(GL_CULL_FACE);else glDisable(GL_CULL_FACE);
+        }
+        masks(color,a,z);
+        if(test!=compare){
+            if(compare){
+                if(test<=0) glEnable(GL_DEPTH_TEST);
+                glDepthFunc(compare);
+            }else glDisable(GL_DEPTH_TEST);
+            test=compare;
+        }
+        if(s<0){
+            if(src!=-1) glDisable(GL_BLEND);
+        }else{
+            if(src<0) glEnable(GL_BLEND);
+            if(src!=s || dst!=d || srcA!=sa || dstA!=da)
+                glBlendFuncSeparate(s,d,sa,da);
+        }
+        src=s;dst=d;srcA=sa;dstA=da;
+    }
+    void uniform(GLuint block,GLuint id,GLintptr offset,GLsizeiptr bytes){
+        if(block<24){
+            auto& r=ranges[block];
+            if(r.buffer==id && r.offset==offset && r.bytes==bytes) return;
+            r={id,offset,bytes};
+        }
+        glBindBufferRange(GL_UNIFORM_BUFFER,block,id,offset,bytes);
+    }
+    void select(int slot){
+        if(active!=slot){glActiveTexture(GL_TEXTURE0+slot);active=slot;}
+    }
+    void texture(int slot,GLenum target,GLuint id,GLuint sampler){
+        if(unsigned(slot)>=16){
+            select(slot);
+            glBindTexture(target,id);
+            glBindSampler(slot,sampler);
+            return;
+        }
+        auto& u=units[slot];
+        if(u.target!=target || u.texture!=id){
+            select(slot);
+            glBindTexture(target,id);
+        }
+        if(!u.target || u.sampler!=sampler) glBindSampler(slot,sampler);
+        u={target,id,sampler};
+    }
+    void scratch(){
+        // Texture creation and uploads use unit zero outside render passes.
+        select(0);
+        units[0]={};
+    }
+};
 struct Context {
+    DrawState state;
     VertexStream stream;
     EGLDisplay display=EGL_NO_DISPLAY;
     EGLContext context=EGL_NO_CONTEXT;
@@ -238,12 +310,14 @@ JNIEXPORT jint JNICALL GPU(buffer)(JNIEnv* env,jclass,jlong bytes,jobject data){
 }
 JNIEXPORT void JNICALL GPU(releaseBuffer)(JNIEnv*,jclass,jint id){
     GLuint name=id;
+    for(auto& r:current->state.ranges) if(r.buffer==name) r={};
     glDeleteBuffers(1,&name);
 }
 JNIEXPORT jint JNICALL GPU(texture)(JNIEnv*,jclass,jint format,jint width,jint height,jint layers,jint levels,jboolean cube){
     GLuint name=0;
     GLenum target=cube?GL_TEXTURE_CUBE_MAP:layers>1?GL_TEXTURE_2D_ARRAY:GL_TEXTURE_2D;
     glGenTextures(1,&name);
+    current->state.scratch();
     glBindTexture(target,name);
     // Minecraft supplies a partial mip chain (e.g. 2048 through 128).
     // Explicitly bound sampling to allocated levels on GLES translators
@@ -258,7 +332,10 @@ JNIEXPORT jint JNICALL GPU(texture)(JNIEnv*,jclass,jint format,jint width,jint h
 }
 JNIEXPORT void JNICALL GPU(releaseTexture)(JNIEnv*,jclass,jint id){
     GLuint name=id;
-    if(current) current->forgetTexture(name);
+    if(current){
+        current->forgetTexture(name);
+        for(auto& u:current->state.units) if(u.texture==name) u={};
+    }
     glDeleteTextures(1,&name);
 }
 JNIEXPORT jint JNICALL GPU(sampler)(JNIEnv*,jclass,jboolean u,jboolean v,jboolean min,jboolean mag,jfloat maxLod){
@@ -276,6 +353,7 @@ JNIEXPORT jint JNICALL GPU(sampler)(JNIEnv*,jclass,jboolean u,jboolean v,jboolea
 }
 JNIEXPORT void JNICALL GPU(releaseSampler)(JNIEnv*,jclass,jint id){
     GLuint name=id;
+    for(auto& u:current->state.units) if(u.sampler==name) u={};
     glDeleteSamplers(1,&name);
 }
 JNIEXPORT jboolean JNICALL GPU(upload)(JNIEnv* env,jclass,jint id,jint layer,jint layers,jboolean cube,
@@ -286,6 +364,7 @@ JNIEXPORT jboolean JNICALL GPU(upload)(JNIEnv* env,jclass,jint id,jint layer,jin
     if(!ptr || bytes/channels < jlong(h-1)*stride+w) return false;
     GLenum target=cube?GL_TEXTURE_CUBE_MAP:layers>1?GL_TEXTURE_2D_ARRAY:GL_TEXTURE_2D;
     GLenum format=channels==4?GL_RGBA:GL_RED;
+    current->state.scratch();
     glBindTexture(target,id);
     glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glPixelStorei(GL_UNPACK_ROW_LENGTH,stride);
@@ -472,7 +551,10 @@ extern "C" JNIEXPORT jbyteArray JNICALL GPU(storeProgram)(JNIEnv* env,jclass,jin
     if(result) env->SetByteArrayRegion(result,0,length+4,data.get());
     return result;
 }
-extern "C" JNIEXPORT void JNICALL GPU(releaseProgram)(JNIEnv*,jclass,jint id){glDeleteProgram(id);}
+extern "C" JNIEXPORT void JNICALL GPU(releaseProgram)(JNIEnv*,jclass,jint id){
+    if(current->state.program==id) current->state.program=-1;
+    glDeleteProgram(id);
+}
 
 extern "C" {
 JNIEXPORT jlong JNICALL GPU(fence)(JNIEnv*,jclass){
@@ -517,7 +599,11 @@ JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint 
     if(!current) return 0;
     GLuint fb=current->bindTarget(GL_FRAMEBUFFER,color,depth,cm,dm);
     if(!fb) return 0;
-    glViewport(0,0,w,h);
+    auto& state=current->state;
+    if(state.width!=w || state.height!=h){
+        glViewport(0,0,w,h);
+        state.width=w;state.height=h;
+    }
     if(clear){
         GLfloat c[]={((rgba>>16)&255)/255.f,((rgba>>8)&255)/255.f,(rgba&255)/255.f,((rgba>>24)&255)/255.f};
         glClearBufferfv(GL_COLOR,0,c);
@@ -528,9 +614,8 @@ JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint 
 JNIEXPORT void JNICALL GPU(endPass)(JNIEnv*,jclass,jint){
     glBindFramebuffer(GL_FRAMEBUFFER,0);
     glDisable(GL_SCISSOR_TEST);
-    glColorMask(true,true,true,true);
-    glDepthMask(true);
-    glActiveTexture(GL_TEXTURE0);
+    current->state.masks(1,1,1);
+    current->state.select(0);
 }
 JNIEXPORT void JNICALL GPU(scissor)(JNIEnv*,jclass,jint x,jint y,jint w,jint h){
     if(w<0) glDisable(GL_SCISSOR_TEST);
@@ -538,13 +623,7 @@ JNIEXPORT void JNICALL GPU(scissor)(JNIEnv*,jclass,jint x,jint y,jint w,jint h){
 }
 JNIEXPORT void JNICALL GPU(pipeline)(JNIEnv*,jclass,jint program,jboolean cull,jboolean rgb,jboolean alpha,
                                      jboolean depth,jint test,jint src,jint dst,jint srcA,jint dstA){
-    glUseProgram(program);
-    if(cull) glEnable(GL_CULL_FACE);else glDisable(GL_CULL_FACE);
-    glColorMask(rgb,rgb,rgb,alpha);
-    glDepthMask(depth);
-    if(test){glEnable(GL_DEPTH_TEST);glDepthFunc(test);}else glDisable(GL_DEPTH_TEST);
-    if(src<0) glDisable(GL_BLEND);
-    else {glEnable(GL_BLEND);glBlendFuncSeparate(src,dst,srcA,dstA);}
+    current->state.pipeline(program,cull,rgb,alpha,depth,test,src,dst,srcA,dstA);
 }
 JNIEXPORT jint JNICALL GPU(location)(JNIEnv* env,jclass,jint program,jstring name,jboolean block){
     const char* text=env->GetStringUTFChars(name,nullptr);
@@ -555,12 +634,10 @@ JNIEXPORT jint JNICALL GPU(location)(JNIEnv* env,jclass,jint program,jstring nam
     return loc;
 }
 JNIEXPORT void JNICALL GPU(uniform)(JNIEnv*,jclass,jint block,jint buffer,jlong offset,jlong size){
-    glBindBufferRange(GL_UNIFORM_BUFFER,block,buffer,offset,size);
+    current->state.uniform(block,buffer,offset,size);
 }
 JNIEXPORT void JNICALL GPU(bind)(JNIEnv*,jclass,jint loc,jint slot,jint target,jint texture,jint sampler){
-    glActiveTexture(GL_TEXTURE0+slot);
-    glBindTexture(target,texture);
-    glBindSampler(slot,sampler);
+    current->state.texture(slot,target,texture,sampler);
     glUniform1i(loc,slot);
 }
 JNIEXPORT void JNICALL GPU(vertexStream)(JNIEnv* env,jclass,jint buffer,jint stride,jlong offset,jintArray layout){
@@ -588,7 +665,7 @@ JNIEXPORT jint JNICALL GPU(indexedBatch)(JNIEnv* env,jclass,jintArray data,jint 
             continue;
         }
         if(cmd[0]==-1){
-            glBindBufferRange(GL_UNIFORM_BUFFER,cmd[2],id,cmd[3],cmd[4]);
+            current->state.uniform(cmd[2],id,cmd[3],cmd[4]);
             continue;
         }
         if(bound!=id){

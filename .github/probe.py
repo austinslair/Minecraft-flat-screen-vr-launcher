@@ -42,6 +42,9 @@ check = """
             }finally{Gles.releaseTexture(scratch);}
             stage("GLES tested atlas "+atlas.getLabel()+" "+atlas.getWidth(0)+"x"+atlas.getHeight(0)+samples);
             stage("GLES chunk packets "+packets+" vertex switches "+switches+" draws "+draws);
+            int saved=Gles.skippedBindings()-initialSkipped;
+            stage("GLES skipped bindings "+saved);
+            if(saved<=0) throw new AssertionError("Binding cache inactive");
             int reused=Gles.reuseCount()-initialReuse;
             stage("GLES stream maps "+Transfers.maps+" writes "+Transfers.staged+
                 " uploads "+Transfers.uploads+" framebuffer reuses "+reused);
@@ -87,8 +90,16 @@ transfers.write_text(transfers.read_text()
     .replace('        if(pendingUpload==b &&', '        staged++; if(pendingUpload==b &&')
     .replace('        if(!Gles.write(b.id,start,', '        uploads++; if(!Gles.write(b.id,start,')
     .replace('        var bytes=stream!=null?', '        if(stream!=null) maps++; var bytes=stream!=null?'))
-gpu.write_text(gpu.read_text().replace('    Target targets[64]', '    int reused=0; Target targets[64]')
+gpu.write_text(gpu.read_text()
+    .replace('struct DrawState {', 'static thread_local int skipped=0; struct DrawState {')
+    .replace('if(program!=id){', 'if(program==id) skipped++; if(program!=id){')
+    .replace('if(u.target!=target || u.texture!=id){', 'if(u.target==target && u.texture==id) skipped++; if(u.target!=target || u.texture!=id){')
+    .replace('r.bytes==bytes) return;', 'r.bytes==bytes){skipped++;return;}')
+    .replace('    Target targets[64]', '    int reused=0; Target targets[64]')
     .replace('                return t.fb;', '                if(point!=GL_FRAMEBUFFER) reused++; return t.fb;')+"""
+extern "C" JNIEXPORT jint JNICALL GPU(skippedBindings)(JNIEnv*,jclass){
+    return skipped;
+}
 extern "C" JNIEXPORT jint JNICALL GPU(reuseCount)(JNIEnv*,jclass){
     return current?current->reused:0;
 }
@@ -96,8 +107,9 @@ extern "C" JNIEXPORT jint JNICALL GPU(reuseCount)(JNIEnv*,jclass){
 source=source.replace('            terrain=true;', '''            packets=switches=draws=0;
             Transfers.staged=Transfers.uploads=Transfers.maps=0;
             initialReuse=Gles.reuseCount();
+            initialSkipped=Gles.skippedBindings();
             terrain=true;''')
-source=source.replace('    private static int terrainFrames;', '    private static int terrainFrames,initialReuse;')
+source=source.replace('    private static int terrainFrames;', '    private static int terrainFrames,initialReuse,initialSkipped;')
 render_pass.write_text(source.replace(hook, check + hook))
 
 # The emulator accepts integer elements in float arrays that Quest rejects.
@@ -282,7 +294,7 @@ gles.write_text(gles.read_text().replace('            ClientEntry.stage("GLES re
                 }
             }
             ClientEntry.stage("GLES program test "+cacheStats());
-            ClientEntry.stage("GLES ready''').replace('public interface Resource','public static native int reuseCount(); public static boolean probe,terrainReady; public interface Resource'))
+            ClientEntry.stage("GLES ready''').replace('public interface Resource','public static native int skippedBindings(); public static native int reuseCount(); public static boolean probe,terrainReady; public interface Resource'))
 render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;Gles.terrainReady=true;"))
 
 # Exercise a normal Save and Quit, then reopen the same emulator-only demo.
@@ -294,6 +306,7 @@ marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
       grep -F 'GLES chunk packets ' history.txt
+      grep -F 'GLES skipped bindings ' history.txt
       grep -F 'GLES stream maps ' history.txt
       grep -F 'GLES batched commands ' history.txt
       grep -q '^GLES Vivecraft stereo pair verified' history.txt
