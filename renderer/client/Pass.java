@@ -28,14 +28,13 @@ final class Pass implements RenderPass {
         this.encoder=encoder;this.gl=gl;this.programs=programs;
         var c=target(color);
         var d=depth==null?null:target(depth);
-        if(clear.isPresent() && z.isPresent()) encoder.clearColorAndDepthTextures(c,clear.getAsInt(),d,z.getAsDouble());
-        else if(clear.isPresent()) encoder.clearColorTexture(c,clear.getAsInt());
-        else if(z.isPresent() && d!=null) encoder.clearDepthTexture(d,z.getAsDouble());
-        fbo=Gles.beginPass(encoder.attachment(c),encoder.attachment(d),c.getWidth(0),c.getHeight(0));
+        int cm=c.mip(color.baseMipLevel()),dm=d==null?0:d.mip(depth.baseMipLevel());
+        fbo=Gles.beginPass(encoder.attachment(c),encoder.attachment(d),cm,dm,c.getWidth(cm),c.getHeight(cm),
+            clear.isPresent(),clear.orElse(0),d!=null && z.isPresent(),(float)z.orElse(1));
         if(fbo==0) throw new IllegalStateException("Incomplete framebuffer");
     }
     private static VoxyDevice.Texture target(GpuTextureView v){
-        if(v.isClosed() || v.baseMipLevel()!=0) throw new IllegalArgumentException("Invalid pass target");
+        if(v.isClosed()) throw new IllegalArgumentException("Invalid pass target");
         return (VoxyDevice.Texture)v.texture();
     }
     private void check(){

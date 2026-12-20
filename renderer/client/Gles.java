@@ -71,7 +71,7 @@ public final class Gles implements AutoCloseable {
     public static native boolean unmap(int id);
     public static native boolean present(int id,int width,int height);
     public static native boolean readPixel(int id,ByteBuffer dest);
-    public static native int beginPass(int color,int depth,int width,int height);
+    public static native int beginPass(int color,int depth,int cm,int dm,int width,int height,boolean clear,int rgba,boolean clearDepth,float z);
     public static native void endPass(int fbo);
     public static native void scissor(int x,int y,int w,int h);
     public static native void pipeline(int program,boolean cull,boolean rgb,boolean alpha,boolean depth,int test,int src,int dst,int srcA,int dstA);
@@ -83,6 +83,6 @@ public final class Gles implements AutoCloseable {
     public static native long fence();
     public static native int waitFence(long sync,long nanos);
     public static native void deleteFence(long sync);
-    public static native boolean blit(int src,int dst,int level,int sx,int sy,int dx,int dy,int w,int h,boolean depth);
+    public static native boolean blit(int src,int dst,int srcLevel,int dstLevel,int sx,int sy,int dx,int dy,int w,int h,boolean depth);
     public static native boolean clear(int color,int rgba,int depth,float value,int x,int y,int width,int height);
 }

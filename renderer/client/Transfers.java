@@ -85,6 +85,7 @@ final class Transfers implements CommandEncoder {
              (channels==1 && t.getFormat()==TextureFormat.RED8)))
             throw new UnsupportedOperationException("Image conversion to "+t.getFormat());
         boolean cube=(t.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
+        if(level>=texture(t).physicalLevels) return; // GLES clamps sampling to the terminal 1x1.
         if(!Gles.upload(id,layer,t.getDepthOrLayers(),cube,level,x,y,width,height,channels,stride,data))
             throw new IllegalStateException("Texture upload failed: "+t.getLabel());
     }
@@ -106,7 +107,7 @@ final class Transfers implements CommandEncoder {
                 int scratch=Gles.texture(0x8058,1,1,1,1,false);
                 if(scratch==0) throw new IllegalStateException("No copy target");
                 try{
-                    if(!Gles.blit(texture(t).id,scratch,0,0,0,0,0,1,1,false))
+                    if(!Gles.blit(texture(t).id,scratch,0,0,0,0,0,0,1,1,false))
                         throw new IllegalStateException("Texture copy failed");
                     try(var fence=createFence()){
                         if(!fence.awaitCompletion(1_000_000_000L)) throw new IllegalStateException("Copy timed out");
@@ -165,7 +166,7 @@ final class Transfers implements CommandEncoder {
            sx>src.getWidth(level)-w || sy>src.getHeight(level)-h ||
            dx>dst.getWidth(level)-w || dy>dst.getHeight(level)-h)
             throw new IllegalArgumentException("Invalid texture copy");
-        if(!Gles.blit(attachment(src),attachment(dst),level,sx,sy,dx,dy,w,h,src.getFormat()==TextureFormat.DEPTH32))
+        if(!Gles.blit(attachment(src),attachment(dst),texture(src).mip(level),texture(dst).mip(level),sx,sy,dx,dy,w,h,src.getFormat()==TextureFormat.DEPTH32))
             throw new IllegalStateException("Texture blit failed");
     }
     private int presented;

@@ -280,7 +280,7 @@ JNIEXPORT jint JNICALL GPU(waitFence)(JNIEnv*,jclass,jlong sync,jlong timeout){
 JNIEXPORT void JNICALL GPU(deleteFence)(JNIEnv*,jclass,jlong sync){
     glDeleteSync(reinterpret_cast<GLsync>(sync));
 }
-JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint level,jint sx,jint sy,
+JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLevel,jint dstLevel,jint sx,jint sy,
                                       jint dx,jint dy,jint w,jint h,jboolean depth){
     GLint read=0,draw=0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
@@ -289,9 +289,9 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint level
     glGenFramebuffers(2,fb);
     GLenum attachment=depth?GL_DEPTH_ATTACHMENT:GL_COLOR_ATTACHMENT0;
     glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,attachment,GL_TEXTURE_2D,src,level);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,attachment,GL_TEXTURE_2D,src,srcLevel);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[1]);
-    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,attachment,GL_TEXTURE_2D,dst,level);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,attachment,GL_TEXTURE_2D,dst,dstLevel);
     bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
             glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
     if(ok){
@@ -309,17 +309,22 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint level
 }
 
 extern "C" {
-JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint w,jint h){
+JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint cm,jint dm,jint w,jint h,jboolean clear,jint rgba,jboolean clearDepth,jfloat z){
     GLuint fb=0;
     glGenFramebuffers(1,&fb);
     glBindFramebuffer(GL_FRAMEBUFFER,fb);
-    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,0);
-    if(depth) glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,cm);
+    if(depth) glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,dm);
     glViewport(0,0,w,h);
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE || glGetError()){
         glDeleteFramebuffers(1,&fb);
         return 0;
     }
+    if(clear){
+        GLfloat c[]={((rgba>>16)&255)/255.f,((rgba>>8)&255)/255.f,(rgba&255)/255.f,((rgba>>24)&255)/255.f};
+        glClearBufferfv(GL_COLOR,0,c);
+    }
+    if(clearDepth) glClearBufferfv(GL_DEPTH,0,&z);
     return fb;
 }
 JNIEXPORT void JNICALL GPU(endPass)(JNIEnv*,jclass,jint fbo){
