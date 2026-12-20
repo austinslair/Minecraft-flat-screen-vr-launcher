@@ -67,3 +67,21 @@ with zipfile.ZipFile('build/client/client.jar') as z:
         if name.endswith(('/terrain.fsh','/terrain.vsh','/chunksection.glsl','/globals.glsl')):
             for line in z.read(name).decode().splitlines():
                 if any(x in line for x in ['texture','Sampler','Color','Pos','Offset','Matrix','layout','uniform']): print('Contract',line)
+
+# Trace a bounded sample of uploads and animated copies into large atlases.
+p=Path('renderer/client/Transfers.java')
+s=p.read_text().replace('    private boolean verified;', '''    private boolean verified;
+    private static int uploads,copies,clears;
+    private static void trace(String line){
+        try{ ClientEntry.stage("GLES atlas "+line); }catch(Exception e){throw new IllegalStateException(e);}
+    }''')
+s=s.replace('        if(level>=texture(t).physicalLevels)', '''        if(level==0 && t.getWidth(0)==2048 && channels==4 && uploads++<5){
+            trace("upload "+id+" "+t.getLabel()+" at "+x+","+y+" size "+width+"x"+height+" center "+Integer.toHexString(data.getInt(4*((height/2)*stride+width/2))));
+        }
+        if(level>=texture(t).physicalLevels)''')
+s=s.replace('        if(src==dst || src.getFormat()', '''        if(level==0 && (src.getWidth(0)==2048||dst.getWidth(0)==2048) && copies++<4)
+            trace("copy "+texture(src).id+" "+sx+","+sy+" to "+texture(dst).id+" "+dx+","+dy+" size "+w+"x"+h);
+        if(src==dst || src.getFormat()''')
+s=s.replace('        if(!Gles.clear(','''        if(t!=null && t.getWidth(0)==2048 && clears++<4) trace("clear "+texture(t).id+" "+t.getLabel()+" "+color);
+        if(!Gles.clear(''')
+p.write_text(s)
