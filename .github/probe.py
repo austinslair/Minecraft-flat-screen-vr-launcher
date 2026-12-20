@@ -44,7 +44,17 @@ emulator.write_text(script.replace(marker, marker + """
         exit 1
       }"""))
 
-p=Path("renderer/client/gpu.cpp")
-s=p.read_text().replace("    glGenTextures(1,&name);","    glGenTextures(1,&name);").replace("    if(target==GL_TEXTURE_2D_ARRAY) glTexStorage3D", """    glTexParameteri(target,GL_TEXTURE_MAX_LEVEL,levels-1);
-    if(target==GL_TEXTURE_2D_ARRAY) glTexStorage3D""")
-p.write_text(s)
+# Readback alone can pass even when a mip-filtered sampler sees an
+# incomplete texture. Check the actual level limit on the emulator too.
+gpu = Path("renderer/client/gpu.cpp")
+native = gpu.read_text()
+marker = "    else glTexStorage2D(target,levels,format,width,height);"
+assert native.count(marker) == 1
+gpu.write_text(native.replace(marker, marker + """
+    GLint last = -1;
+    glGetTexParameteriv(target, GL_TEXTURE_MAX_LEVEL, &last);
+    if (last != levels - 1) {
+        glBindTexture(target, 0);
+        glDeleteTextures(1, &name);
+        return 0;
+    }"""))
