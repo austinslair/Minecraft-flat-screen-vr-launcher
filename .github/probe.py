@@ -93,16 +93,29 @@ s=p.read_text().replace('    private int fbo;', '''    private int fbo;
         if(atlas && begins++<6) stage("GLES atlas pass "+begins+" "+c.id+" clear "+clear+" "+c.getWidth(cm)+"x"+c.getHeight(cm));
         fbo=Gles.beginPass''').replace('        int error=Gles.draw', '''        if(atlas && draws++<5){
             stage("GLES atlas draw "+draws+" "+pipeline.getLocation()+" "+mode+" "+first+" "+count+" "+instances+" "+uniforms.keySet());
+            var slice=uniforms.get("SpriteAnimationInfo");
+            var data=Gles.map(encoder.buffer(slice).id,slice.offset(),slice.length(),true,false).order(java.nio.ByteOrder.nativeOrder());
+            var out=new StringBuilder("GLES atlas matrix "+draws+" "+slice.offset()+" "+slice.length()+" ");
+            for(int k=0;k<data.capacity();k+=4) out.append(data.getFloat(k)).append(" ");
+            Gles.unmap(encoder.buffer(slice).id);
+            stage(out.toString());
             for(var e:textures.entrySet()){
                 var v=e.getValue().view;
+                var pix=java.nio.ByteBuffer.allocateDirect(4);
+                var tmp=Gles.texture(0x8058,1,1,1,1,false);
+                Gles.blit(target(v).id,tmp,0,0,6,6,0,0,1,1,false);
+                Gles.readPixel(tmp,pix);
+                Gles.releaseTexture(tmp);
+                stage("GLES atlas pixel "+draws+" "+Integer.toHexString(pix.getInt(0))+" cull "+pipeline.isCull()+" depth "+pipeline.getDepthTestFunction()+" mask "+pipeline.isWriteColor());
+                prepare(0);
                 stage("GLES atlas source "+draws+" "+e.getKey()+" "+v.texture().getLabel()+" "+v.baseMipLevel()+" "+v.texture().getWidth(0)+"x"+v.texture().getHeight(0));
             }
         }
         int error=Gles.draw''').replace('check();Gles.scissor(x,y,w,h);','check();if(atlas && scissors++<3) stage("GLES atlas scissor "+x+" "+y+" "+w+" "+h);Gles.scissor(x,y,w,h);')
-p.write_text(s)
+p.write_text(s.replace('Gles.pipeline(id,pipeline.isCull()', 'Gles.pipeline(id,!pipeline.getLocation().toString().contains("animate_sprite") && pipeline.isCull()'))
 with zipfile.ZipFile('build/client/client.jar') as z:
     for name in z.namelist():
         if name.endswith(('.vsh','.fsh','.glsl')) and any(t in name for t in ('sprite','atlas','animate','blit')):
             print('AtlasShader',name)
             for line in z.read(name).decode().splitlines():
-                if any(t in line for t in ('gl_', 'texture','sampler','texel','Mip','discard','uniform','UV')): print('AtlasShader',line)
+                if 'sprite' in name: print('AtlasShader',line)
