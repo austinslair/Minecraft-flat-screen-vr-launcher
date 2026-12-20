@@ -60,7 +60,10 @@ void main(){
     float input[16]{};
     JNIEnv* game=nullptr;
     jclass bridge=nullptr;
-    jmethodID render=nullptr;
+    jmethodID render=nullptr,loadingPair=nullptr;
+    XrView located[2]{};
+    XrTime displayTime=0;
+    bool pending=false,called=false,loadingFailed=false;
     bool controls(){
         XrActionSetCreateInfo info{XR_TYPE_ACTION_SET_CREATE_INFO};
         strcpy(info.actionSetName,"game");
@@ -167,7 +170,9 @@ void main(){
         if(!cls) return false;
         bridge=static_cast<jclass>(env->NewGlobalRef(cls));
         render=env->GetStaticMethodID(bridge,"render","(II[F[F)[J");
-        return render!=nullptr;
+        if(!render) return false;
+        loadingPair=env->GetStaticMethodID(bridge,"loadingPair","()[J");
+        return loadingPair!=nullptr;
     }
     bool renderPair(const XrView (&views)[2],XrTime time){
             auto& s=*this;
@@ -202,13 +207,17 @@ void main(){
             if(!controls){env->DeleteLocalRef(values);return false;}
             env->SetFloatArrayRegion(values,0,61,data);
             env->SetFloatArrayRegion(controls,0,16,s.input);
+            called=true;
             auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(s.bridge,s.render,s.w,s.h,values,controls));
             env->DeleteLocalRef(values);env->DeleteLocalRef(controls);
-            if(env->ExceptionCheck() || !ids) return false;
-            env->GetLongArrayRegion(ids,0,2,s.textures);
-            env->DeleteLocalRef(ids);
-            if(env->ExceptionCheck()) return false;
-            return textures[0] && textures[1] && (textures[0]>>32)!=(textures[1]>>32);
+            return unpack(env,ids);
+    }
+    bool unpack(JNIEnv* env,jlongArray ids){
+        if(env->ExceptionCheck() || !ids) return false;
+        env->GetLongArrayRegion(ids,0,2,textures);
+        env->DeleteLocalRef(ids);
+        if(env->ExceptionCheck()) return false;
+        return textures[0] && textures[1] && (textures[0]>>32)!=(textures[1]>>32);
     }
 
     // Each eye has its own ordinary 2D image and independent acquisition index.
@@ -264,36 +273,59 @@ void main(){
         XrFrameBeginInfo begin{XR_TYPE_FRAME_BEGIN_INFO};
         if(XR_FAILED(xrBeginFrame(session,&begin))) return false;
         pollControls();
+        pending=true;
+        displayTime=state.predictedDisplayTime;
+        bool ok=true,pair=false;
+        if(state.shouldRender){
+            XrViewLocateInfo query{XR_TYPE_VIEW_LOCATE_INFO};
+            query.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+            query.displayTime=displayTime;query.space=space;
+            located[0]={XR_TYPE_VIEW};located[1]={XR_TYPE_VIEW};
+            XrViewState tracking{XR_TYPE_VIEW_STATE};
+            uint32_t count=0;
+            constexpr auto valid=XR_VIEW_STATE_POSITION_VALID_BIT|XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+            ok=xrLocateViews(session,&query,&tracking,2,&count,located)==XR_SUCCESS && count==2;
+            if(ok && (tracking.viewStateFlags&valid)==valid) pair=renderPair(located,displayTime);
+        }
+        // A nested loading tick can consume this frame. Its successor also
+        // finishes synchronously, so the outer callback must not end it again.
+        if(!pending) return !loadingFailed && !game->ExceptionCheck();
+        return finishPair(pair) && ok;
+    }
+    bool finishPair(bool pair){
+        pending=false;
         XrCompositionLayerProjectionView projection[2]{};
         XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
         layer.space=space;layer.viewCount=2;layer.views=projection;
         auto base=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer);
         XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO};
-        end.displayTime=state.predictedDisplayTime;
+        end.displayTime=displayTime;
         end.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
         bool ok=true;
-        if(ok && state.shouldRender){
-            XrViewLocateInfo query{XR_TYPE_VIEW_LOCATE_INFO};
-            query.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
-            query.displayTime=end.displayTime;query.space=space;
-            XrView views[2]{{XR_TYPE_VIEW},{XR_TYPE_VIEW}};
-            XrViewState tracking{XR_TYPE_VIEW_STATE};
-            uint32_t count=0;
-            constexpr auto valid=XR_VIEW_STATE_POSITION_VALID_BIT|XR_VIEW_STATE_ORIENTATION_VALID_BIT;
-            ok=xrLocateViews(session,&query,&tracking,2,&count,views)==XR_SUCCESS && count==2;
-            if(ok && (tracking.viewStateFlags&valid)==valid && renderPair(views,end.displayTime)){
-                for(unsigned i=0;i<2 && ok;i++){
-                    projection[i].type=XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
-                    projection[i].pose=views[i].pose;
-                    projection[i].fov=views[i].fov;
-                    projection[i].subImage={eyes[i],{{0,0},{w,h}},0};
-                    ok=copyEye(i);
-                }
-                if(ok){end.layerCount=1;end.layers=&base;}
+        if(pair){
+            for(unsigned i=0;i<2 && ok;i++){
+                projection[i].type=XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
+                projection[i].pose=located[i].pose;
+                projection[i].fov=located[i].fov;
+                projection[i].subImage={eyes[i],{{0,0},{w,h}},0};
+                ok=copyEye(i);
             }
+            if(ok){end.layerCount=1;end.layers=&base;}
         }
         CHECK(xrEndFrame(session,&end));
         return ok && !game->ExceptionCheck();
+    }
+    bool loadingFrame(){
+        if(loadingFailed || !active) return false;
+        if(pending){
+            // No swapchain image is held while Java renders the loading UI.
+            auto ids=static_cast<jlongArray>(game->CallStaticObjectMethod(bridge,loadingPair));
+            loadingFailed=!finishPair(unpack(game,ids));
+            return true;
+        }
+        called=false;
+        loadingFailed=!frame();
+        return called;
     }
     bool tick(JNIEnv* env){
         game=env;
@@ -350,6 +382,9 @@ extern "C" JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_ClientActivity_0002
     }
 }
 extern "C" JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){exitRequested=true;}
+extern "C" JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv* env,jclass){
+    return live && xrWanted && live->game==env && live->loadingFrame();
+}
 extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     if(!current || (!xrWanted && !live && !current->detached)) return false;
     if(!xrWanted && !live){

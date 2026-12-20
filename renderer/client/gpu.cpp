@@ -338,6 +338,24 @@ JNIEXPORT void JNICALL GPU(releaseTexture)(JNIEnv*,jclass,jint id){
     }
     glDeleteTextures(1,&name);
 }
+// Only on 16/17-unit devices using Vivecraft improved transparency.
+// GPU-local copies before resource binding, with no pixel readback.
+JNIEXPORT jboolean JNICALL GPU(packLayers)(JNIEnv*,jclass,jint array,jint w,jint h,jint a,jint b,jint c){
+    GLint read=0,draw=0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
+    current->state.scratch();
+    glBindTexture(GL_TEXTURE_2D_ARRAY,array);
+    const jint ids[]={a,b,c};
+    bool ok=true;
+    for(int i=0;i<3;i++){
+        if(!current->bindTarget(GL_READ_FRAMEBUFFER,ids[i],0,0,0,read,draw)){ok=false;break;}
+        glCopyTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,i,0,0,w,h);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,0);
+    return glGetError()==GL_NO_ERROR && ok;
+}
 JNIEXPORT jint JNICALL GPU(sampler)(JNIEnv*,jclass,jboolean u,jboolean v,jboolean min,jboolean mag,jfloat maxLod,jint anisotropy){
     GLuint name=0;
     glGenSamplers(1,&name);
@@ -693,6 +711,7 @@ JNIEXPORT jint JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,
 #ifdef VOXY_XR
 #include "quest_xr.h"
 #else
+extern "C" JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv*,jclass){return false;}
 extern "C" JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){}
 extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv*,jclass){return false;}
 #endif

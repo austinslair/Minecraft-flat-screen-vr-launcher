@@ -14,7 +14,7 @@ public final class Gles implements AutoCloseable {
     private long handle;
     public final String vendor,renderer,version;
     public final List<String> extensions;
-    public final int maxTexture, alignment, maxAnisotropy;
+    public final int maxTexture, alignment, maxAnisotropy, fragmentUnits;
 
     public Gles() throws Exception {
         handle=open();
@@ -26,6 +26,7 @@ public final class Gles implements AutoCloseable {
             extensions=List.of(string(0x1f03).split(" +"));
             maxTexture=integer(0x0d33);
             alignment=integer(0x8a34);
+            fragmentUnits=integer(0x8872);
             maxAnisotropy=extensions.contains("GL_EXT_texture_filter_anisotropic")?Math.max(1,integer(0x84ff)):1;
             if(integer(0x821b)<3 || maxTexture<1 || alignment<1) throw new IllegalStateException("Invalid GLES device");
             if(integer(0x87fe)>0) try{
@@ -58,33 +59,49 @@ public final class Gles implements AutoCloseable {
     private int hits,compiled;
     public String cacheStats(){return hits+" shader hits, "+compiled+" compiled";}
     // A fixed table limits space. Both the driver and all inputs must match,
-    // including attribute order. Collisions simply cause a fresh compilation.
+    // including attribute order. Probe four slots within the same disk bound.
     private static void update(java.security.MessageDigest hash,String value){
         byte[] s=value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         hash.update((byte)(s.length>>>24));hash.update((byte)(s.length>>>16));
         hash.update((byte)(s.length>>>8));hash.update((byte)s.length);hash.update(s);
     }
     public int cachedLink(String vertex,String fragment,String[] attributes){
+        return cachedLink(vertex,fragment,attributes,"",null);
+    }
+    public int cachedLink(String vertex,String fragment,String[] attributes,String defines,
+                          java.util.function.BiFunction<String,String,String> translate){
         Path entry=null;
         byte[] key=null;
         if(binaries!=null) try{
             var hash=java.security.MessageDigest.getInstance("SHA-256");
             update(hash,vendor);update(hash,renderer);update(hash,version);
+            // Key the original inputs so hits skip desktop shader conversion.
+            // Bump this revision whenever Programs.es or define insertion changes.
+            update(hash,translate==null?"raw":"es-9layers-v1");
+            update(hash,defines);
             update(hash,vertex);update(hash,fragment);
             for(String name:attributes) update(hash,name);
             key=hash.digest();
-            entry=binaries.resolve(Integer.toString(key[0]&255));
-            if(Files.isRegularFile(entry) && Files.size(entry)<=524352){
-                byte[] bytes=Files.readAllBytes(entry);
-                if(bytes.length>68 && java.util.Arrays.equals(bytes,0,32,key,0,32)){
-                    byte[] data=java.util.Arrays.copyOfRange(bytes,64,bytes.length);
-                    if(java.util.Arrays.equals(bytes,32,64,hash.digest(data),0,32)){
+            for(int i=0;i<4;i++){
+                entry=binaries.resolve(Integer.toString((key[0]+i)&255));
+                if(!Files.isRegularFile(entry) || Files.size(entry)>524352) break;
+                try(var in=Files.newInputStream(entry)){
+                    byte[] header=in.readNBytes(64);
+                    if(header.length!=64) break;
+                    if(!java.util.Arrays.equals(header,0,32,key,0,32)) continue;
+                    byte[] data=in.readAllBytes();
+                    if(data.length>4 && java.util.Arrays.equals(header,32,64,hash.digest(data),0,32)){
                         int id=restoreProgram(data);
                         if(id!=0){hits++;return id;}
                     }
+                    break;
                 }
             }
         }catch(IOException | java.security.NoSuchAlgorithmException ignored){}
+        if(translate!=null){
+            vertex=translate.apply(vertex,defines);
+            fragment=translate.apply(fragment,defines);
+        }
         int id=link(vertex,fragment,attributes);
         compiled++;
         if(id!=0 && entry!=null) try{
@@ -105,6 +122,7 @@ public final class Gles implements AutoCloseable {
     public static native void releaseProgram(int program);
     static native void requestVr(boolean enabled);
     static native void exitVr();
+    static native boolean loadingFrame();
     static native boolean xrFrame();
     private static native long open();
     private static native void destroy(long handle);
@@ -114,6 +132,7 @@ public final class Gles implements AutoCloseable {
     public static native void releaseBuffer(int id);
     public static native int texture(int format,int width,int height,int layers,int levels,boolean cube);
     public static native void releaseTexture(int id);
+    public static native boolean packLayers(int array,int width,int height,int a,int b,int c);
     public static native int sampler(boolean u,boolean v,boolean min,boolean mag,float maxLod,int anisotropy);
     public static native void releaseSampler(int id);
     public static native boolean upload(int id,int layer,int layers,boolean cube,int level,int x,int y,

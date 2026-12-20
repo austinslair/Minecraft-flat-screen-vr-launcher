@@ -9,6 +9,7 @@ import java.util.Objects;
 /** Own linked programs for one graphics context and resource-pack generation. */
 final class Programs {
     static final class Program implements CompiledRenderPipeline {
+        boolean packedVr;
         int id;
         private final java.util.Map<String,Integer> blocks=new java.util.HashMap<>();
         private final java.util.Map<String,Integer> samplers=new java.util.HashMap<>();
@@ -188,12 +189,27 @@ final class Programs {
                 };
                 if(fragment!=null) variant=new Variant(SPRITE_VERTEX,fragment,"",variant.attributes);
             }
+            // GLES guarantees only 16 fragment samplers. Vivecraft uses 18.
+            // Combine the three same-sized RGBA targets, preserving all depths.
+            boolean pack=gl.fragmentUnits<18 && pipeline.getFragmentShader().toString().equals("vivecraft:post/vrtransparency")
+                && variant.fragment.contains("uniform sampler2D VrOccludedSampler;");
+            if(pack){
+                String f=variant.fragment;
+                int layer=0;
+                for(String name:new String[]{"VrOccludedSampler","VrUnoccludedSampler","VrHandsSampler"}){
+                    f=f.replace("uniform sampler2D "+name+";",layer==0?"uniform highp sampler2DArray VrOccludedSampler;":"")
+                       .replace("texture("+name+", texCoord)","texture(VrOccludedSampler, vec3(texCoord,"+layer+".0))");
+                    layer++;
+                }
+                variant=new Variant(variant.vertex,f,variant.defines,variant.attributes);
+            }
             Program p=linked.get(variant);
             if(p==null){
-                int id=gl.cachedLink(translatedSource(variant.vertex,defines),translatedSource(variant.fragment,defines),
-                                 variant.attributes.toArray(String[]::new));
+                int id=gl.cachedLink(variant.vertex,variant.fragment,variant.attributes.toArray(String[]::new),
+                                     defines,this::translatedSource);
                 if(id==0) throw new IllegalStateException("No program allocated");
                 p=new Program(id);
+                p.packedVr=pack;
                 linked.put(variant,p);
             }
             cache.put(pipeline,p);
@@ -206,8 +222,23 @@ final class Programs {
             throw new IllegalStateException(error,e);
         }
     }
+    private int layers,width,height;
+    int packLayers(VoxyDevice.Texture a,VoxyDevice.Texture b,VoxyDevice.Texture c){
+        int w=a.getWidth(0),h=a.getHeight(0);
+        if(b.getWidth(0)!=w || c.getWidth(0)!=w || b.getHeight(0)!=h || c.getHeight(0)!=h)
+            throw new IllegalStateException("VR layer size mismatch");
+        if(layers==0 || width!=w || height!=h){
+            if(layers!=0) Gles.releaseTexture(layers);
+            layers=Gles.texture(0x8058,w,h,3,1,false);
+            width=w;height=h;
+        }
+        if(layers==0 || !Gles.packLayers(layers,w,h,a.id,b.id,c.id))
+            throw new IllegalStateException("VR layer copy failed");
+        return layers;
+    }
     void clear(){
         gl.check();
+        if(layers!=0){Gles.releaseTexture(layers);layers=0;}
         linked.values().forEach(Program::close);
         linked.clear();
         translated.clear();

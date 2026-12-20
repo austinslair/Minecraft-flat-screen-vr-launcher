@@ -16,13 +16,15 @@ public final class VivecraftHooks implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null) return null;
         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
+        boolean world=name.equals("net/minecraft/class_761");
+        boolean chunks=name.equals("net/minecraft/class_846");
         boolean game=name.equals("net/minecraft/class_310");
         boolean state=name.equals(VR+"VRState");
         boolean graphics=name.equals(VR+"render/helpers/graphics/GraphicsHelper");
         boolean renderer=name.equals(VR+"provider/VRRenderer");
         boolean input=name.equals(VR+"provider/openvr_lwjgl/VRInputAction");
         boolean mirror=name.equals(VR+"render/helpers/ShaderHelper");
-        if(!mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
+        if(!world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
@@ -48,7 +50,10 @@ public final class VivecraftHooks implements ClassFileTransformer {
                     return null;
                 }
                 return new MethodVisitor(Opcodes.ASM9,out){
+                    boolean uploads;
                     @Override public void visitFieldInsn(int op,String owner,String field,String descriptor){
+                        uploads=chunks && method.equals("method_22761") && op==Opcodes.GETFIELD &&
+                            owner.equals(name) && field.equals("field_4443");
                         if(toggle && method.equals("onOptionChange") && op==Opcodes.PUTSTATIC &&
                            owner.equals(VR+"VRState") && field.equals("VR_ENABLED") && descriptor.equals("Z")){
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
@@ -70,6 +75,18 @@ public final class VivecraftHooks implements ClassFileTransformer {
                                 args="()L"+PROVIDER+";";
                             }
                         }
+                        if(world && owner.equals("net/minecraft/class_846") && call.equals("method_22761") && args.equals("()V")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
+                                "upload","(Lnet/minecraft/class_846;)V",false);
+                            return;
+                        }
+                        if(uploads && owner.equals("java/util/Queue") && call.equals("poll") && args.equals("()Ljava/lang/Object;")){
+                            uploads=false;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
+                                "nextUpload","(Ljava/util/Queue;)Ljava/lang/Object;",false);
+                            return;
+                        }
+                        uploads=false;
                         if(game && owner.equals(name) && call.equals("method_1523") && args.equals("(Z)V")){
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop","step","(Ljava/lang/Object;Z)V",false);
                             return;

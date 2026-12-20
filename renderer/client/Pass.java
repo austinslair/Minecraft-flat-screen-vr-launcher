@@ -168,12 +168,21 @@ final class Pass implements RenderPass {
         uniformsDirty=false;
         if(!rebind) return;
         rebind=false;
+        int packed=0;
+        if(program.packedVr){
+            packed=programs.packLayers(target(textures.get("VrOccludedSampler").view),
+                target(textures.get("VrUnoccludedSampler").view),target(textures.get("VrHandsSampler").view));
+        }
         int slot=0;
         for(String name:pipeline.getSamplers()){
             int location=program.location(name,false);
             if(location<0) continue;
             var binding=textures.get(name);
             if(binding==null) throw new IllegalStateException("Missing sampler "+name);
+            if(packed!=0 && name.equals("VrOccludedSampler")){
+                Gles.bind(location,slot++,0x8c1a,packed,binding.sampler.id);
+                continue;
+            }
             var texture=target(binding.view);
             int kind=(texture.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0
                 ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;

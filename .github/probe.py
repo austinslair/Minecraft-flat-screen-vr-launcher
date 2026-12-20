@@ -211,7 +211,14 @@ provider.write_text(provider.read_text().rstrip()[:-1]+"""
 }
 """)
 loop=Path('renderer/client/QuestLoop.java')
-loop.write_text(loop.read_text().replace('private static boolean advance;','private static boolean advance; private static int attempts,completedPairs,preset;')
+loop.write_text(loop.read_text().replace('if(task!=null && uploaded++==0) uploadStart=System.nanoTime();', '''
+        if(task!=null && uploaded++==0){
+            if(!seenUpload){
+                seenUpload=true;
+                try{ClientEntry.stage("GLES budgeted chunk uploads");}catch(Exception e){throw new RuntimeException(e);}
+            }
+            uploadStart=System.nanoTime();
+        }''').replace('private static boolean budgeting;', 'private static boolean budgeting,seenUpload;').replace('private static boolean advance;','private static boolean advance; private static int attempts,completedPairs,preset;')
     .replace('if(!Gles.xrFrame()){', """
             if(!Gles.probe && java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("probe-join"))){
                 ClientEntry.stage("GLES starting VR during world join");
@@ -320,7 +327,9 @@ marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
       grep -F 'GLES preset FANCY' history.txt
-      grep -F 'GLES preset FABULOUS' history.txt
+      grep -F 'GLES preset FABULOUS transparency true' history.txt
+      test "$(grep -c '^GLES preset FANCY' history.txt)" -ge 2
+      grep -F 'GLES budgeted chunk uploads' history.txt
       grep -F 'GLES chunk packets ' history.txt
       grep -F 'GLES skipped bindings ' history.txt
       grep -F 'GLES stream maps ' history.txt
@@ -362,14 +371,3 @@ tap=Path("renderer/client/tap.py")
 tap.write_text(tap.read_text().replace('if "continue" in sys.argv:', '''if "save" in sys.argv:
     print((x+r)//2,y+int((b-y)*.72))
 elif "continue" in sys.argv:'''))
-
-# Inspect only the pinned client's queue and GC call sites in the test build.
-build=Path("renderer/client/build.sh")
-anchor='    python3 renderer/client/vivecraft/resolve.py "$dst"'
-assert build.read_text().count(anchor)==1
-build.write_text(build.read_text().replace(anchor,anchor+"""
-    for type in 846 761 310 5365; do
-        javap -classpath "$vr/mc.jar" -c -p net.minecraft.class_$type > "$vr/$type.txt"
-        grep -E -B2 -A2 'System.gc:|method_22761:|method_3627:|Queue.poll:|method_75306:|class_5365 (FAST|FANCY|FABULOUS)' "$vr/$type.txt" || true
-    done
-"""))
