@@ -101,7 +101,7 @@ with tempfile.TemporaryDirectory() as tmp:
 # Feed a known pair of poses through the real Vivecraft game tick once in
 # this emulator job only. Verify two separate client-owned color textures.
 loop=Path('renderer/client/QuestLoop.java')
-loop.write_text(loop.read_text()
+loop.write_text(loop.read_text().replace('private static boolean advance;','private static boolean advance; private static int attempts;')
     .replace('if(!Gles.xrFrame()){', """
             if(Gles.probe){
                 Gles.probe=false;
@@ -123,6 +123,7 @@ loop.write_text(loop.read_text()
                     for(var at:err.getStackTrace()) ClientEntry.stage("GLES at "+at);
                     throw err;
                 }
+                if(pair==null && ++attempts<8){Gles.probe=true;return;}
                 if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
                     throw new AssertionError("Invalid Vivecraft stereo pair");
                 ClientEntry.stage("GLES Vivecraft stereo pair verified");
@@ -137,7 +138,8 @@ gles.write_text(gles.read_text().replace('public interface Resource','public sta
 render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;Gles.probe=true;"))
 
 # Exercise a normal Save and Quit, then reopen the same emulator-only demo.
-script=emulator.read_text()
+script=emulator.read_text().replace('      for dir in app_voxyclient app_voxyclient/demo; do', '''      adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log | grep -A 35 -E 'Failed to initialize VR|Starting Vivecraft stereo check|Failed to setup VR|Vivecraft:.*[Ee]rror' | tail -110 | cut -c1-240 || true
+      for dir in app_voxyclient app_voxyclient/demo; do''')
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""

@@ -48,6 +48,8 @@ public final class QuestLoop {
             turned=true;
         }
         invoke();
+        // Vivecraft deliberately delays initialization for one connecting frame.
+        if(!VRState.VR_INITIALIZED && VRState.VR_ENABLED) return null;
         if(!VRState.VR_INITIALIZED) throw new IllegalStateException("Vivecraft initialization failed. See latest.log");
         var renderer=QuestRenderer.ready;
         if(renderer==null) return null;
