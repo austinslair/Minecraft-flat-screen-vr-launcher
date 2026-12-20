@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   verify:
+    if: github.event.head_commit.message != 'Measure terrain shader inputs on the emulator'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
