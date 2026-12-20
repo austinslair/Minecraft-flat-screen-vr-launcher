@@ -341,7 +341,7 @@ void main(){
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
                 begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 CHECK(xrBeginSession(session,&begin));
-                active=true;prefer120();
+                active=true;preferGameplay();prefer120();
             }else if(state==XR_SESSION_STATE_STOPPING && active){
                 active=false;CHECK(xrEndSession(session));
             }else if(state==XR_SESSION_STATE_EXITING || state==XR_SESSION_STATE_LOSS_PENDING) return false;

@@ -9,6 +9,14 @@ import com.mojang.blaze3d.systems.GpuDevice;
 /** Native resources live on Minecraft's render thread. The CI process has no display. */
 public final class Gles implements AutoCloseable {
     static {System.loadLibrary("voxygpu");}
+    private static native boolean fetchSound(String digest);
+    public static Path resolveAsset(Path path){
+        if(path!=null && !Files.isRegularFile(path)){
+            String digest=path.getFileName().toString();
+            if(digest.length()==40) fetchSound(digest);
+        }
+        return path;
+    }
     public interface Resource { int voxyTexture(); }
     private final Thread owner=Thread.currentThread();
     private long handle;

@@ -32,7 +32,8 @@ public final class ClientPlatform implements ClassFileTransformer {
                                       ProtectionDomain domain,byte[] bytes) {
         boolean backend=RENDER.equals(name);
 
-        if(!backend && !windowClass.equals(name)) return null;
+        boolean indexed="net/minecraft/class_7669".equals(name);
+        if(!backend && !indexed && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
         var visitor=new ClassVisitor(Opcodes.ASM9,writer){
@@ -54,6 +55,19 @@ public final class ClientPlatform implements ClassFileTransformer {
                         super.visitMethodInsn(op,owner,call,descriptor,iface);
                     }
                 };
+                if(indexed && method.equals("newByteChannel")){
+                    return new MethodVisitor(Opcodes.ASM9,target){
+                        @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
+                            super.visitMethodInsn(op,owner,call,descriptor,iface);
+                            if(owner.equals("net/minecraft/class_7668") && call.equals("method_45231") &&
+                                descriptor.equals("()Ljava/nio/file/Path;")){
+                                redirects++;
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles",
+                                    "resolveAsset","(Ljava/nio/file/Path;)Ljava/nio/file/Path;",false);
+                            }
+                        }
+                    };
+                }
                 if(backend){
                     if(!method.equals("initRenderer") || !desc.equals("(JIZLnet/minecraft/class_12289;Z)V")) return target;
                     // Remove only NEW/DUP and replace the matching constructor

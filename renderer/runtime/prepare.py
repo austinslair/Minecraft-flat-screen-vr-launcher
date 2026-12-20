@@ -119,9 +119,11 @@ if 'client' in sys.argv[3:]:
     data=verified(index)
     symbols['assetIndex']=index['id']
     (assets/'index.txt').write_text(index['id']+'\n'+index['url']+'\n'+hashlib.sha256(data).hexdigest()+'\n')
-    # Minimal startup resources. Localized strings and audio need a later full sync.
+    # Include the event registry and menu click. The rest of the OGG files
+    # load from the verified index on demand, on Minecraft's sound workers.
     hashes={info['hash'] for name,info in json.loads(data)['objects'].items()
-            if not name.startswith(('minecraft/sounds/','minecraft/lang/')) and name!='minecraft/sounds.json'}
+            if not name.startswith(('minecraft/sounds/','minecraft/lang/'))
+            or name=='minecraft/sounds/random/click.ogg'}
     def object_line(digest):
         key=digest[:2]+'/'+digest
         url='https://resources.download.minecraft.net/'+key

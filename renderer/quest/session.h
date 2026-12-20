@@ -15,6 +15,7 @@
 #include <openxr/openxr_platform.h>
 #include <atomic>
 #include <thread>
+#include <unistd.h>
 #include <cstring>
 #include <algorithm>
 
@@ -58,6 +59,21 @@ template<class Content> struct Session {
     PFN_xrRequestDisplayRefreshRateFB requestRate{};
     PFN_xrEnumerateDisplayRefreshRatesFB listRates{};
 
+    PFN_xrSetAndroidApplicationThreadKHR setThread{};
+    PFN_xrPerfSettingsSetPerformanceLevelEXT setLevel{};
+    void preferGameplay(){
+        // This is the OpenJDK render thread, separate from the Android UI.
+        if(setThread){
+            auto result=setThread(session,XR_ANDROID_THREAD_TYPE_RENDERER_MAIN_KHR,gettid());
+            INFO("Render thread hint %d",result);
+        }
+        // Ask for sustained scheduling only. Quest remains in control of
+        // clock speeds, power saving, and thermal limits.
+        if(setLevel){
+            auto result=setLevel(session,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+            INFO("Sustained CPU hint %d",result);
+        }
+    }
     int currentHz() const {
         float hz=0;
         return readRate && readRate(session,&hz)==XR_SUCCESS ? int(std::round(hz)) : 0;
@@ -99,21 +115,30 @@ template<class Content> struct Session {
         XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
         android.applicationVM = app->vm;
         android.applicationActivity = app->clazz;
-        const char* extensions[] = {"XR_KHR_android_create_instance", "XR_KHR_opengl_es_enable",
-                                    XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME};
+        const char* extensions[5]={"XR_KHR_android_create_instance","XR_KHR_opengl_es_enable"};
+        uint32_t count=2;
         uint32_t total=0;
         CHECK(xrEnumerateInstanceExtensionProperties(nullptr,0,&total,nullptr));
         std::vector<XrExtensionProperties> supported(total,XrExtensionProperties{XR_TYPE_EXTENSION_PROPERTIES});
         CHECK(xrEnumerateInstanceExtensionProperties(nullptr,total,&total,supported.data()));
-        bool canRequest=false;
-        for(const auto& ext:supported)
-            if(!std::strcmp(ext.extensionName,extensions[2])) canRequest=true;
+        auto enable=[&](const char* name){
+            for(const auto& ext:supported) if(!std::strcmp(ext.extensionName,name)){
+                extensions[count++]=name;
+                return true;
+            }
+            return false;
+        };
+        bool canRequest=enable(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
+        bool threads=existing && enable(XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
+        bool levels=existing && enable(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO, &android};
         strcpy(ci.applicationInfo.applicationName, "VoxyQuest");
         ci.applicationInfo.apiVersion = XR_MAKE_VERSION(1,0,0);
-        ci.enabledExtensionCount = canRequest ? 3 : 2;
+        ci.enabledExtensionCount = count;
         ci.enabledExtensionNames = extensions;
         CHECK(xrCreateInstance(&ci, &instance));
+        if(threads) xrGetInstanceProcAddr(instance,"xrSetAndroidApplicationThreadKHR",reinterpret_cast<PFN_xrVoidFunction*>(&setThread));
+        if(levels) xrGetInstanceProcAddr(instance,"xrPerfSettingsSetPerformanceLevelEXT",reinterpret_cast<PFN_xrVoidFunction*>(&setLevel));
         if(canRequest) {
             xrGetInstanceProcAddr(instance,"xrGetDisplayRefreshRateFB",reinterpret_cast<PFN_xrVoidFunction*>(&readRate));
             xrGetInstanceProcAddr(instance,"xrRequestDisplayRefreshRateFB",reinterpret_cast<PFN_xrVoidFunction*>(&requestRate));

@@ -227,9 +227,37 @@ JNIEXPORT jint JNICALL Java_dev_voxyquest_runtime_RuntimeService_detachPreview(J
     if(command) detachState.store(command>0?1:0);
     return detachState.load();
 }
-JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay(JNIEnv* env,jclass,jobject surface){
+static JavaVM* audioVm=nullptr;
+static jclass serviceClass=nullptr;
+static jmethodID soundMethod=nullptr;
+// Cross the VM boundary with a copied ASCII digest only. Never hold the
+// display mutex while Android fetches an asset for a sound decoder.
+JNIEXPORT jboolean JNICALL GPU(fetchSound)(JNIEnv* game,jclass,jstring name){
+    if(!audioVm || !soundMethod || game->GetStringUTFLength(name)!=40) return false;
+    auto value=game->GetStringUTFChars(name,nullptr);
+    if(!value) return false;
+    std::string hash(value);
+    game->ReleaseStringUTFChars(name,value);
+    JNIEnv* env=nullptr;
+    bool attach=audioVm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)==JNI_EDETACHED;
+    if(attach && audioVm->AttachCurrentThread(&env,nullptr)!=JNI_OK) return false;
+    if(!env) return false;
+    auto digest=env->NewStringUTF(hash.c_str());
+    bool ok=digest && env->CallStaticBooleanMethod(serviceClass,soundMethod,digest);
+    if(env->ExceptionCheck()){env->ExceptionClear();ok=false;}
+    if(digest) env->DeleteLocalRef(digest);
+    if(attach) audioVm->DetachCurrentThread();
+    return ok;
+}
+JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay(JNIEnv* env,jclass cls,jobject surface){
     if(!surface) return false;
     std::lock_guard<std::mutex> guard(displayLock);
+    if(!serviceClass){
+        env->GetJavaVM(&audioVm);
+        serviceClass=static_cast<jclass>(env->NewGlobalRef(cls));
+        soundMethod=env->GetStaticMethodID(cls,"fetchSound","(Ljava/lang/String;)Z");
+        if(!soundMethod) return false;
+    }
     if(output){
         if(replacement) ANativeWindow_release(replacement);
         replacement=ANativeWindow_fromSurface(env,surface);

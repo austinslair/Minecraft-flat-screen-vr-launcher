@@ -281,7 +281,10 @@ public final class RuntimeService extends Service {
                 completed.submit(() -> {
                     Path indices=Files.createDirectories(root.resolve("assets/indexes"));
                     try(BufferedReader index=new BufferedReader(new InputStreamReader(asset("index.txt")))){
-                        download(indices.resolve(index.readLine()+".json"),new URL(index.readLine()),index.readLine());
+                        Path file=indices.resolve(index.readLine()+".json");
+                        download(file,new URL(index.readLine()),index.readLine());
+                        soundRoot=root.resolve("assets/objects");
+                        soundIndex=file;
                     }
                     return null;
                 });
@@ -330,6 +333,63 @@ public final class RuntimeService extends Service {
             }
         }
         return seen.size();
+    }
+
+    private static Path soundRoot,soundIndex;
+    private static volatile java.util.Map<String,Integer> soundSizes;
+    private static final Object[] soundLocks=new Object[16];
+    static { for(int i=0;i<soundLocks.length;i++) soundLocks[i]=new Object(); }
+    private static synchronized void indexSounds() throws Exception {
+        if(soundSizes!=null) return;
+        java.util.HashMap<String,Integer> sizes=new java.util.HashMap<String,Integer>();
+        org.json.JSONObject objects=new org.json.JSONObject(new String(Files.readAllBytes(soundIndex),"UTF-8")).getJSONObject("objects");
+        for(java.util.Iterator<String> keys=objects.keys();keys.hasNext();){
+            String key=keys.next();
+            if(key.startsWith("minecraft/sounds/") && key.endsWith(".ogg")){
+                org.json.JSONObject info=objects.getJSONObject(key);
+                sizes.put(info.getString("hash"),info.getInt("size"));
+            }
+        }
+        soundSizes=sizes;
+    }
+    // Called only on a cache miss. Use Android's HTTPS trust store and the
+    // content address and length from the SHA-256-verified Mojang index.
+    private static boolean fetchSound(String hash){
+        try{
+            if(!hash.matches("[0-9a-f]{40}")) return false;
+            if(soundSizes==null) indexSounds();
+            Integer size=soundSizes.get(hash);
+            if(size==null || size<1) return false;
+            String key=hash.substring(0,2)+"/"+hash;
+            Path file=soundRoot.resolve(key);
+            synchronized(soundLocks[Character.digit(hash.charAt(0),16)]){
+                if(Files.isRegularFile(file) && Files.size(file)==size) return true;
+                Files.createDirectories(file.getParent());
+                Path tmp=file.resolveSibling(hash+".part");
+                try{
+                    java.net.URLConnection connection=new URL("https://resources.download.minecraft.net/"+key).openConnection();
+                    connection.setConnectTimeout(5000);
+                    connection.setReadTimeout(12000);
+                    MessageDigest digest=MessageDigest.getInstance("SHA-1");
+                    try(InputStream in=connection.getInputStream();OutputStream out=Files.newOutputStream(tmp)){
+                        byte[] data=new byte[32768];
+                        int n,remaining=size;
+                        while((n=in.read(data))!=-1){
+                            if(n>remaining) throw new IOException("Oversized audio");
+                            digest.update(data,0,n);
+                            out.write(data,0,n);
+                            remaining-=n;
+                        }
+                        if(remaining!=0 || !hash.equals(hex(digest))) throw new IOException("Invalid audio");
+                    }
+                    Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+                    return true;
+                }finally{Files.deleteIfExists(tmp);}
+            }
+        }catch(Exception e){
+            android.util.Log.w("VoxyAudio","Sound download failed: "+e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     private static void download(Path jar,URL url,String expected) throws Exception {

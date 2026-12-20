@@ -221,6 +221,14 @@ loop.write_text(loop.read_text().replace('if(task!=null && uploaded++==0) upload
         }''').replace('private static boolean budgeting;', 'private static boolean budgeting,seenUpload;').replace('private static boolean advance;','private static boolean advance; private static int attempts,completedPairs,preset;')
     .replace('if(!Gles.xrFrame()){', """
             if(!Gles.probe && java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("probe-join"))){
+                if(preset==0){
+                    var root=net.minecraft.class_1064.method_45858(java.nio.file.Path.of("assets"),"29");
+                    try(var sound=java.nio.file.Files.newInputStream(root.resolve("minecraft/sounds/step/grass1.ogg"))){
+                        if(!java.util.Arrays.equals(sound.readNBytes(4),new byte[]{79,103,103,83}))
+                            throw new AssertionError("Missing Ogg header");
+                    }
+                    ClientEntry.stage("GLES indexed Ogg sound verified");
+                }
                 ClientEntry.stage("GLES starting VR during world join");
                 completedPairs=attempts=0;
                 Gles.probe=true;
@@ -326,6 +334,10 @@ script=script.replace('        for tick in {1..60}; do', '''        adb shell ru
 marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
+      grep -F 'GLES indexed Ogg sound verified' history.txt
+      adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > audio-engine.log
+      grep -iE 'OpenAL|Sound engine|audio device|sound system|sounds.json|Failed to load sound' audio-engine.log | cut -c1-180 | head -15 || true
+      grep -iF 'Sound engine started' audio-engine.log
       grep -F 'GLES preset FANCY' history.txt
       grep -F 'GLES preset FABULOUS transparency true' history.txt
       test "$(grep -c '^GLES preset FANCY' history.txt)" -ge 2
