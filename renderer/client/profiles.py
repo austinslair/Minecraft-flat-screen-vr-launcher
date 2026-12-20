@@ -1,0 +1,63 @@
+"""Compile the shared 1.21.8/1.21.10 device against the actual game ABI.
+Only generated files in the build directory are changed. No game code is shipped.
+"""
+import sys, subprocess
+from pathlib import Path
+
+version=sys.argv[1]
+image,key={'1.21.8':('fnf','ame'),'1.21.10':('fsy','amj')}[version]
+src=Path(__file__).parent
+dst=Path('build')/('gles-'+version)
+gen=dst/'device'
+gen.mkdir(parents=True,exist_ok=True)
+subprocess.run([sys.executable,'renderer/runtime/prepare.py',dst,sys.argv[2],'client',version],check=True)
+bindings='java.util.function.BiFunction<'+key+',com.mojang.blaze3d.shaders.ShaderType,String>'
+def save(name,s):
+    (gen/(name+'.java')).write_text(s)
+def source(name):
+    return (src/(name+'.java')).read_text()
+dev=source('VoxyDevice').replace('fyy',bindings).replace('extends fzf','').replace('public fzf createSampler','public Sampler createSampler')
+dev=dev.replace('int usage,long size','int usage,int size').replace('int usage,long bytes','int usage,int bytes')
+dev=dev.replace('                case RED8I -> 0x8231;', '                default -> throw new UnsupportedOperationException(format.toString());')
+dev=dev.replace('    final class Texture extends', '''    private final Sampler[] filters=new Sampler[32];
+    final class Texture extends''').replace('        public int voxyTexture()', '''        Sampler filter(){
+            int key=(addressModeU==AddressMode.REPEAT?1:0)|(addressModeV==AddressMode.REPEAT?2:0)
+                    |(minFilter==FilterMode.LINEAR?4:0)|(magFilter==FilterMode.LINEAR?8:0)|(useMipmaps?16:0);
+            if(filters[key]==null) filters[key]=createSampler(addressModeU,addressModeV,minFilter,magFilter,1,
+                useMipmaps?OptionalDouble.empty():OptionalDouble.of(0));
+            return filters[key];
+        }
+        public int voxyTexture()''').replace('transfers.close();','for(var f:filters) if(f!=null) f.close();transfers.close();')
+save('VoxyDevice',dev)
+save('Programs',source('Programs').replace('fyy',bindings).replace('amo key',key+' key').replace('source.get(key,type)','source.apply(key,type)'))
+save('Pass',source('Pass').replace('void bindTexture(String name,GpuTextureView v,fzf sampler){','''void bindSampler(String name,GpuTextureView v){
+        var sampler=v==null?null:target(v).filter();'''))
+transfer=source('Transfers').replace('fyh',image).replace('long offset,Runnable','int offset,Runnable').replace('dst.slice(offset,4L*w*h)','dst.slice(offset,Math.toIntExact(4L*w*h))')
+transfer=transfer.split('    public GpuQuery timerQueryBegin')[0]+'}\n'
+if version=='1.21.8':
+    transfer=transfer.replace('    public void writeToTexture(GpuTexture t,ByteBuffer data,','''    public void writeToTexture(GpuTexture t,java.nio.IntBuffer src,fnf.a format,int level,int layer,int x,int y,int w,int h){
+        if(src.isDirect() && src.order()==ByteOrder.nativeOrder()){
+            var view=MemoryUtil.memByteBuffer(MemoryUtil.memAddress(src),Math.multiplyExact(src.remaining(),4));
+            try{writeToTexture(t,view,format,level,layer,x,y,w,h);}
+            finally{java.lang.ref.Reference.reachabilityFence(src);}
+        }else{
+            var data=ByteBuffer.allocateDirect(Math.multiplyExact(src.remaining(),4)).order(ByteOrder.nativeOrder());
+            data.asIntBuffer().put(src.duplicate());
+            writeToTexture(t,data,format,level,layer,x,y,w,h);
+        }
+    }
+    public void writeToTexture(GpuTexture t,ByteBuffer data,''')
+save('Transfers',transfer)
+def run(*args):
+    subprocess.run(args,check=True)
+cp=f'{dst}/client.jar:{dst}/libraries/*'
+classes=dst/'classes'
+run('javac','--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED','-proc:none','-cp',cp,'-d',classes,
+    *(src/(name+'.java') for name in ('ClientEntry','ClientPlatform','VivecraftHooks','Gles')))
+run('javac','--release','21','-proc:none','-cp',f'{classes}:{cp}','-d',classes/'device',*gen.glob('*.java'))
+print('Compiled Voxy GLES for',version,flush=True)
+run(sys.executable,src/'vivecraft/resolve.py',dst,version)
+vr=dst/'vivecraft'
+run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{dst}/libraries/*','-d',vr/'classes',
+    *(src/'vivecraft'/(name+'.java') for name in ('QuestStartup','QuestGraphics','QuestFrame','QuestProvider','TouchInput','QuestRenderer')),src/'QuestLoop.java')
+print('Compiled Vivecraft bindings',version,flush=True)

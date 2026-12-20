@@ -69,7 +69,7 @@ public final class ClientPlatform implements ClassFileTransformer {
                     };
                 }
                 if(backend){
-                    if(!method.equals("initRenderer") || !desc.equals("(JIZLnet/minecraft/class_12289;Z)V")) return target;
+                    if(!method.equals("initRenderer") || !(desc.equals("(JIZLnet/minecraft/class_12289;Z)V") || desc.equals("(JIZLjava/util/function/BiFunction;Z)V"))) return target;
                     // Remove only NEW/DUP and replace the matching constructor
                     // with a factory of the same stack effect.
                     return new MethodVisitor(Opcodes.ASM9,target){

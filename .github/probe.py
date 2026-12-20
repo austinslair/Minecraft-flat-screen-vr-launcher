@@ -1,5 +1,9 @@
 """Verify real block-atlas pixels in the pinned 1.21.11 Android demo only."""
 from pathlib import Path
+import os,subprocess
+for mc in ("1.21.8","1.21.10"):
+    subprocess.run(["python3","renderer/client/profiles.py",mc,os.environ["ABI"]],check=True)
+
 
 # Run before binding terrain textures. Scratch copies change the active texture
 # binding, so this must precede the regular sampler loop. No shader overrides.
@@ -404,33 +408,3 @@ tap=Path("renderer/client/tap.py")
 tap.write_text(tap.read_text().replace('if "continue" in sys.argv:', '''if "save" in sys.argv:
     print((x+r)//2,y+int((b-y)*.72))
 elif "continue" in sys.argv:'''))
-
-# Check the GPU API split in the official clients shared by both loaders.
-def inspect_contracts():
-    import hashlib, json, urllib.request, zipfile
-    def read(url,sha=None):
-        with urllib.request.urlopen(url,timeout=30) as response:
-            data=response.read()
-        if sha and hashlib.sha1(data).hexdigest()!=sha: raise ValueError(url)
-        return data
-    versions=json.loads(read('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'))['versions']
-    for version in ('1.21.10','1.21.8','1.21.5','1.21.4'):
-        item=next(v for v in versions if v['id']==version)
-        downloads=json.loads(read(item['url'],item['sha1']))['downloads']
-        with tempfile.TemporaryDirectory() as folder:
-            client=Path(folder,'client.jar')
-            client.write_bytes(read(downloads['client']['url'],downloads['client']['sha1']))
-            print('Device contract',version,flush=True)
-            with zipfile.ZipFile(client) as jar:
-                if 'com/mojang/blaze3d/systems/GpuDevice.class' not in jar.namelist():
-                    print('Direct OpenGL renderer',version,flush=True)
-                    continue
-            types=['systems.GpuDevice','systems.CommandEncoder','systems.RenderPass','textures.GpuTexture','buffers.GpuBuffer']
-            subprocess.run(['javap','-classpath',client,'-protected',*['com.mojang.blaze3d.'+t for t in types]],check=True)
-            if version=='1.21.8':
-                api=subprocess.check_output(['javap','-classpath',client,'-c','-p','com.mojang.blaze3d.systems.RenderSystem'],text=True)
-                print(api[api.index('void initRenderer('):][:1200],flush=True)
-try:
-    inspect_contracts()
-except Exception as error:
-    print('Extra client contract check unavailable',error)

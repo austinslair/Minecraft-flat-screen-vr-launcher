@@ -15,10 +15,20 @@ def fetch(url):
             if i==3: raise
             time.sleep(2**i)
 
-url='https://github.com/Vivecraft/VivecraftMod/releases/download/1.21.11-1.3.19/vivecraft-1.21.11-1.3.19-fabric.jar'
-data=fetch(url)
-if hashlib.sha256(data).hexdigest()!='b2e941b0f3c43a882e7f21d723242fec2ad0835886b70f3aef47c54a6ab6d1c6':
+mc=sys.argv[2] if len(sys.argv)>2 else '1.21.11'
+if mc not in ('1.21.8','1.21.10','1.21.11'): raise ValueError(mc)
+tag=mc+'-1.3.19'
+filename='vivecraft-'+tag+'-fabric.jar'
+mod_url=f'https://github.com/Vivecraft/VivecraftMod/releases/download/{tag}/{filename}'
+mod_hash='b2e941b0f3c43a882e7f21d723242fec2ad0835886b70f3aef47c54a6ab6d1c6'
+if mc!='1.21.11':
+    release=json.loads(fetch('https://api.github.com/repos/Vivecraft/VivecraftMod/releases/tags/'+tag))
+    asset=next(v for v in release['assets'] if v['name']==filename)
+    mod_hash=asset['digest'].removeprefix('sha256:')
+data=fetch(mod_url)
+if hashlib.sha256(data).hexdigest()!=mod_hash:
     raise ValueError('Unexpected Vivecraft release')
+print('Vivecraft artifact',mc,mod_hash,flush=True)
 mod=root/'vivecraft.jar'
 mod.write_bytes(data)
 with zipfile.ZipFile(mod) as z:
@@ -27,10 +37,14 @@ with zipfile.ZipFile(mod) as z:
     assert meta['id']=='vivecraft' and '1.3.19' in meta['version']
     for cls in ['VRState','provider/MCVR','provider/VRRenderer','VRTextureTarget']:
         z.getinfo('org/vivecraft/client_vr/'+cls+'.class')
-url='https://maven.fabricmc.net/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11-v2.jar'
+url=f'https://maven.fabricmc.net/net/fabricmc/intermediary/{mc}/intermediary-{mc}-v2.jar'
 data=fetch(url)
-if hashlib.sha256(data).hexdigest()!='f45b9530d0becae596fd48743e3ee1733cc2cdc69128cdb7d8d3571de163ab87':
+if mc=='1.21.11':
+    if hashlib.sha256(data).hexdigest()!='f45b9530d0becae596fd48743e3ee1733cc2cdc69128cdb7d8d3571de163ab87':
+        raise ValueError('Unexpected intermediary mappings')
+elif hashlib.sha1(data).hexdigest()!=fetch(url+'.sha1').decode().strip().split()[0]:
     raise ValueError('Unexpected intermediary mappings')
+print('Fabric mappings',mc,hashlib.sha256(data).hexdigest(),flush=True)
 (root/'mapping.jar').write_bytes(data)
 with zipfile.ZipFile(root/'mapping.jar') as z:
     (root/'map.tiny').write_bytes(z.read('mappings/mappings.tiny'))
@@ -58,7 +72,7 @@ def library(name,url,expected=None):
     digest=hashlib.sha256(data).hexdigest()
     manifest.append(f'{name} {url} {digest}')
     (loader/name).write_bytes(data)
-profile=json.loads(fetch('https://meta.fabricmc.net/v2/versions/loader/1.21.11/0.18.1/profile/json'))
+profile=json.loads(fetch(f'https://meta.fabricmc.net/v2/versions/loader/{mc}/0.18.1/profile/json'))
 for lib in profile['libraries']:
     group,name,version=lib['name'].split(':')
     jar=f'{name}-{version}.jar'
@@ -72,7 +86,7 @@ with (root.parent/'client.mf').open('a') as mf:
         mf.write('  fabric/'+line.split()[0]+'\n')
 assets=root.parent/'assets'
 (assets/'fabric.txt').write_text(''.join('fabric/'+line+'\n' for line in manifest)+
-    'vivecraft.jar https://github.com/Vivecraft/VivecraftMod/releases/download/1.21.11-1.3.19/vivecraft-1.21.11-1.3.19-fabric.jar b2e941b0f3c43a882e7f21d723242fec2ad0835886b70f3aef47c54a6ab6d1c6\n')
+    f'vivecraft.jar {mod_url} {mod_hash}\n')
 props=root.parent/'client.properties'
 window=next(line.split('=')[1] for line in props.read_text().splitlines() if line.startswith('window='))
 mapped={}
@@ -84,10 +98,12 @@ for raw in (root/'map.tiny').read_text().splitlines():
         mapped[owner]=parts[2]
     if parts[0]=='m':
         mapped[owner,parts[2],parts[1]]=parts[3]
-assert mapped['gfj','d','(Z)V']=='method_1523'
+game=next(line.split('=')[1] for line in props.read_text().splitlines() if line.startswith('game='))
+assert mapped[game]=='net/minecraft/class_310'
+assert any(isinstance(k,tuple) and k[0]==game and k[2]=='(Z)V' and v=='method_1523' for k,v in mapped.items())
 with props.open('a') as out:
     out.write('window='+mapped[window]+'\n')
-color=mapped['fxt','c','()Lcom/mojang/blaze3d/textures/GpuTexture;']
+color=next((v for k,v in mapped.items() if isinstance(k,tuple) and k[2]=='()Lcom/mojang/blaze3d/textures/GpuTexture;' and v=='method_30277'),None)
 print('Intermediary bindings',mapped[window],color)
 if color!='method_30277':
     raise ValueError('Changed RenderTarget.getColorTexture mapping')

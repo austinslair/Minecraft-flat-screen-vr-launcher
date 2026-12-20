@@ -77,10 +77,11 @@ public final class ClientEntry {
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
             stage("Starting Fabric Loader with Vivecraft 1.3.19");
             var main=Class.forName("net.fabricmc.loader.impl.launch.knot.KnotClient").getMethod("main",String[].class);
-            String[] args={"--demo","--version","1.21.11","--username","VoxyTest","--accessToken","0",
+            String version=names.getProperty("minecraftVersion","1.21.11");
+            String[] args={"--demo","--version",version,"--username","VoxyTest","--accessToken","0",
                 "--gameDir",game.toString(),"--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex")};
-            Class.forName("io.netty.channel.unix.UnixChannel",false,ClientEntry.class.getClassLoader());
-            stage("Starting Minecraft 1.21.11 demo");
+            if(version.equals("1.21.11")) Class.forName("io.netty.channel.unix.UnixChannel",false,ClientEntry.class.getClassLoader());
+            stage("Starting Minecraft "+version+" demo");
             main.invoke(null,(Object)args);
             stage("Minecraft client returned");
             return "Minecraft client returned";
