@@ -1,4 +1,5 @@
 #include <string>
+#include <cstring>
 #include <jni.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -28,6 +29,17 @@ struct Context {
     EGLSurface surface=EGL_NO_SURFACE;
     EGLConfig config{};
     bool detached=false;
+    // Immutable texture storage lets us reuse complete framebuffer combinations.
+    // Keep a bounded cache per context, invalidated before texture names recycle.
+    struct Target { GLuint fb=0,color=0,depth=0; GLint cm=0,dm=0; };
+    Target targets[32]{};
+    unsigned nextTarget=0;
+    void forgetTexture(GLuint id){
+        for(auto& t:targets) if(t.fb && (t.color==id || t.depth==id)){
+            glDeleteFramebuffers(1,&t.fb);
+            t={};
+        }
+    }
     bool changeSurface(ANativeWindow* window){
         const EGLint size[]={EGL_WIDTH,16,EGL_HEIGHT,16,EGL_NONE};
         auto next=window ? eglCreateWindowSurface(display,config,window,nullptr)
@@ -178,6 +190,7 @@ JNIEXPORT jint JNICALL GPU(texture)(JNIEnv*,jclass,jint format,jint width,jint h
 }
 JNIEXPORT void JNICALL GPU(releaseTexture)(JNIEnv*,jclass,jint id){
     GLuint name=id;
+    if(current) current->forgetTexture(name);
     glDeleteTextures(1,&name);
 }
 JNIEXPORT jint JNICALL GPU(sampler)(JNIEnv*,jclass,jboolean u,jboolean v,jboolean min,jboolean mag,jfloat maxLod){
@@ -355,12 +368,45 @@ extern "C" JNIEXPORT jint JNICALL GPU(link)(JNIEnv* env,jclass,jstring vs,jstrin
             env->DeleteLocalRef(name);
         }
         if(!env->ExceptionCheck()){
+            glProgramParameteri(program,GL_PROGRAM_BINARY_RETRIEVABLE_HINT,GL_TRUE);
             glLinkProgram(program);
             if(checkStatus(env,program,true,"Link: ")) return program;
         }
     }
     glDeleteProgram(program);
     return 0;
+}
+// Driver binaries are optional. A rejected cache entry always falls back
+// to compiling the verified sources with the usual error reporting.
+extern "C" JNIEXPORT jint JNICALL GPU(restoreProgram)(JNIEnv* env,jclass,jbyteArray data){
+    jsize bytes=env->GetArrayLength(data);
+    if(bytes<=4 || bytes>524288) return 0;
+    auto src=env->GetByteArrayElements(data,nullptr);
+    if(!src) return 0;
+    GLenum format=0;
+    std::memcpy(&format,src,4);
+    GLuint id=glCreateProgram();
+    if(id) glProgramBinary(id,format,src+4,bytes-4);
+    env->ReleaseByteArrayElements(data,src,JNI_ABORT);
+    GLint linked=0;
+    if(id) glGetProgramiv(id,GL_LINK_STATUS,&linked);
+    if(glGetError()==GL_NO_ERROR && linked) return id;
+    if(id) glDeleteProgram(id);
+    return 0;
+}
+extern "C" JNIEXPORT jbyteArray JNICALL GPU(storeProgram)(JNIEnv* env,jclass,jint id){
+    GLint size=0;
+    glGetProgramiv(id,GL_PROGRAM_BINARY_LENGTH,&size);
+    if(glGetError()!=GL_NO_ERROR || size<=0 || size>524284) return nullptr;
+    auto data=std::make_unique<jbyte[]>(size+4);
+    GLenum format=0;
+    GLsizei length=0;
+    glGetProgramBinary(id,size,&length,&format,data.get()+4);
+    if(glGetError()!=GL_NO_ERROR || length<=0 || length>size) return nullptr;
+    std::memcpy(data.get(),&format,4);
+    auto result=env->NewByteArray(length+4);
+    if(result) env->SetByteArrayRegion(result,0,length+4,data.get());
+    return result;
 }
 extern "C" JNIEXPORT void JNICALL GPU(releaseProgram)(JNIEnv*,jclass,jint id){glDeleteProgram(id);}
 
@@ -404,16 +450,29 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLe
 
 extern "C" {
 JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint cm,jint dm,jint w,jint h,jboolean clear,jint rgba,jboolean clearDepth,jfloat z){
+    if(!current) return 0;
     GLuint fb=0;
-    glGenFramebuffers(1,&fb);
-    glBindFramebuffer(GL_FRAMEBUFFER,fb);
-    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,cm);
-    if(depth) glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,dm);
-    glViewport(0,0,w,h);
-    if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE || glGetError()){
-        glDeleteFramebuffers(1,&fb);
-        return 0;
+    for(const auto& t:current->targets){
+        if(t.fb && t.color==GLuint(color) && t.depth==GLuint(depth) && t.cm==cm && t.dm==dm){
+            fb=t.fb;
+            break;
+        }
     }
+    if(fb) glBindFramebuffer(GL_FRAMEBUFFER,fb);
+    else{
+        glGenFramebuffers(1,&fb);
+        glBindFramebuffer(GL_FRAMEBUFFER,fb);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,cm);
+        if(depth) glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,dm);
+        if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE || glGetError()){
+            glDeleteFramebuffers(1,&fb);
+            return 0;
+        }
+        auto& t=current->targets[current->nextTarget++%32];
+        if(t.fb) glDeleteFramebuffers(1,&t.fb);
+        t={fb,GLuint(color),GLuint(depth),cm,dm};
+    }
+    glViewport(0,0,w,h);
     if(clear){
         GLfloat c[]={((rgba>>16)&255)/255.f,((rgba>>8)&255)/255.f,(rgba&255)/255.f,((rgba>>24)&255)/255.f};
         glClearBufferfv(GL_COLOR,0,c);
@@ -421,10 +480,8 @@ JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint 
     if(clearDepth) glClearBufferfv(GL_DEPTH,0,&z);
     return fb;
 }
-JNIEXPORT void JNICALL GPU(endPass)(JNIEnv*,jclass,jint fbo){
-    GLuint fb=fbo;
+JNIEXPORT void JNICALL GPU(endPass)(JNIEnv*,jclass,jint){
     glBindFramebuffer(GL_FRAMEBUFFER,0);
-    glDeleteFramebuffers(1,&fb);
     glDisable(GL_SCISSOR_TEST);
     glColorMask(true,true,true,true);
     glDepthMask(true);

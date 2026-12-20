@@ -224,7 +224,24 @@ loop.write_text(loop.read_text().replace('private static boolean advance;','priv
 # QuestLoop is compiled against the intermediary game after the device. Use
 # a flag in Gles, shared by the device and the Fabric client, for the trigger.
 gles=Path('renderer/client/Gles.java')
-gles.write_text(gles.read_text().replace('public interface Resource','public static boolean probe,terrainReady; public interface Resource'))
+# Verify fresh link, cache reuse on supporting drivers, and source fallback.
+gles.write_text(gles.read_text().replace('            ClientEntry.stage("GLES ready', '''
+            String vs="#version 300 es\\nvoid main(){gl_Position=vec4(0.0,0.0,0.0,1.0);}";
+            String fs="#version 300 es\\nprecision highp float;out vec4 c;void main(){c=vec4(1.0);}";
+            int test=cachedLink(vs,fs,new String[0]);
+            if(test==0) throw new AssertionError("Initial GLES link");
+            releaseProgram(test);
+            test=cachedLink(vs,fs,new String[0]);
+            if(test==0) throw new AssertionError("Repeated GLES link");
+            releaseProgram(test);
+            if(binaries!=null){
+                try(var entries=Files.list(binaries)){
+                    if(entries.findAny().isPresent() && hits==0)
+                        throw new AssertionError("GLES driver rejected repeated program");
+                }
+            }
+            ClientEntry.stage("GLES program test "+cacheStats());
+            ClientEntry.stage("GLES ready''').replace('public interface Resource','public static boolean probe,terrainReady; public interface Resource'))
 render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;Gles.terrainReady=true;"))
 
 # Exercise a normal Save and Quit, then reopen the same emulator-only demo.

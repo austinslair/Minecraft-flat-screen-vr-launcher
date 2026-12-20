@@ -2,6 +2,8 @@ package dev.voxyquest.runtime;
 
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.nio.file.*;
+import java.io.*;
 import com.mojang.blaze3d.systems.GpuDevice;
 
 /** Native resources live on Minecraft's render thread. The CI process has no display. */
@@ -25,6 +27,9 @@ public final class Gles implements AutoCloseable {
             maxTexture=integer(0x0d33);
             alignment=integer(0x8a34);
             if(integer(0x821b)<3 || maxTexture<1 || alignment<1) throw new IllegalStateException("Invalid GLES device");
+            if(integer(0x87fe)>0) try{
+                binaries=Files.createDirectories(Path.of(System.getProperty("user.dir"),"gles-programs-v1"));
+            }catch(IOException ignored){}
             ClientEntry.stage("GLES ready "+version+" "+renderer);
         }catch(Throwable e){close();throw e;}
     }
@@ -45,6 +50,55 @@ public final class Gles implements AutoCloseable {
     public static void imageVerified(int width,int height){
         try{ClientEntry.stage("Minecraft texture verified "+width+"x"+height+" (copy and fence passed)");}
         catch(Exception e){throw new IllegalStateException(e);}
+    }
+    private static native int restoreProgram(byte[] data);
+    private static native byte[] storeProgram(int id);
+    private Path binaries;
+    private int hits,compiled;
+    public String cacheStats(){return hits+" shader hits, "+compiled+" compiled";}
+    // A fixed table limits space. Both the driver and all inputs must match,
+    // including attribute order. Collisions simply cause a fresh compilation.
+    private static void update(java.security.MessageDigest hash,String value){
+        byte[] s=value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        hash.update((byte)(s.length>>>24));hash.update((byte)(s.length>>>16));
+        hash.update((byte)(s.length>>>8));hash.update((byte)s.length);hash.update(s);
+    }
+    public int cachedLink(String vertex,String fragment,String[] attributes){
+        Path entry=null;
+        byte[] key=null;
+        if(binaries!=null) try{
+            var hash=java.security.MessageDigest.getInstance("SHA-256");
+            update(hash,vendor);update(hash,renderer);update(hash,version);
+            update(hash,vertex);update(hash,fragment);
+            for(String name:attributes) update(hash,name);
+            key=hash.digest();
+            entry=binaries.resolve(Integer.toString(key[0]&255));
+            if(Files.isRegularFile(entry) && Files.size(entry)<=524352){
+                byte[] bytes=Files.readAllBytes(entry);
+                if(bytes.length>68 && java.util.Arrays.equals(bytes,0,32,key,0,32)){
+                    byte[] data=java.util.Arrays.copyOfRange(bytes,64,bytes.length);
+                    if(java.util.Arrays.equals(bytes,32,64,hash.digest(data),0,32)){
+                        int id=restoreProgram(data);
+                        if(id!=0){hits++;return id;}
+                    }
+                }
+            }
+        }catch(IOException | java.security.NoSuchAlgorithmException ignored){}
+        int id=link(vertex,fragment,attributes);
+        compiled++;
+        if(id!=0 && entry!=null) try{
+            byte[] data=storeProgram(id);
+            if(data!=null){
+                var tmp=binaries.resolve("pending");
+                try(var out=Files.newOutputStream(tmp)){
+                    out.write(key);
+                    out.write(java.security.MessageDigest.getInstance("SHA-256").digest(data));
+                    out.write(data);
+                }
+                Files.move(tmp,entry,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            }
+        }catch(IOException | java.security.NoSuchAlgorithmException ignored){}
+        return id;
     }
     public static native int link(String vertex,String fragment,String[] attributes);
     public static native void releaseProgram(int program);

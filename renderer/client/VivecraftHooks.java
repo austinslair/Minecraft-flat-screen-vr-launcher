@@ -21,12 +21,22 @@ public final class VivecraftHooks implements ClassFileTransformer {
         boolean graphics=name.equals(VR+"render/helpers/graphics/GraphicsHelper");
         boolean renderer=name.equals(VR+"provider/VRRenderer");
         boolean input=name.equals(VR+"provider/openvr_lwjgl/VRInputAction");
-        if(!input && !toggle && !game && !state && !graphics && !renderer)return null;
+        boolean mirror=name.equals(VR+"render/helpers/ShaderHelper");
+        if(!mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
                 var out=super.visitMethod(flags,method,desc,sig,exceptions);
+                // The Quest provider presents its own two eye textures. In VR the
+                // desktop display is detached and its mirror would be discarded.
+                if(mirror && method.equals("drawMirror") && desc.equals("()V")){
+                    out.visitCode();
+                    out.visitInsn(Opcodes.RETURN);
+                    out.visitMaxs(0,0);
+                    out.visitEnd();
+                    return null;
+                }
                 if(graphics && method.equals("getHelper")){
                     out.visitCode();
                     out.visitTypeInsn(Opcodes.NEW,GRAPHICS);

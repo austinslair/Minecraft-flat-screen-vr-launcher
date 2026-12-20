@@ -203,7 +203,10 @@ final class Transfers implements CommandEncoder {
         completeReads();
         ClientPlatform.dispatchPointer();
         if(++presented==1 || presented==60 || presented==300){
-            try{ClientEntry.stage("GLES presented "+presented);}
+            try{
+                if(presented==300) ClientEntry.stage("GLES cache "+gl.cacheStats());
+                ClientEntry.stage("GLES presented "+presented);
+            }
             catch(Exception e){throw new IllegalStateException(e);}
         }
     }

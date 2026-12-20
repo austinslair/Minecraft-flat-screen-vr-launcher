@@ -32,6 +32,13 @@ final class Programs {
     private final IdentityHashMap<RenderPipeline,Program> cache=new IdentityHashMap<>();
     Programs(Gles gl,fyy defaults){this.gl=gl;this.defaults=defaults;}
 
+    private final java.util.Map<String,String> translated=new java.util.HashMap<>();
+    private String translatedSource(String source,String defines){
+        // Define variants share the same desktop-to-ES conversion.
+        String body=translated.computeIfAbsent(source,s->es(s,"/*VOXY_DEFINES*/"));
+        int i=body.indexOf("/*VOXY_DEFINES*/");
+        return body.substring(0,i)+defines+body.substring(i+"/*VOXY_DEFINES*/".length());
+    }
     private static String es(String source,String defines){
         Objects.requireNonNull(source,"Shader source missing");
         source=source.replaceAll("(?<=\\d)f\\b","")
@@ -180,7 +187,7 @@ final class Programs {
             }
             Program p=linked.get(variant);
             if(p==null){
-                int id=Gles.link(es(variant.vertex,defines),es(variant.fragment,defines),
+                int id=gl.cachedLink(translatedSource(variant.vertex,defines),translatedSource(variant.fragment,defines),
                                  variant.attributes.toArray(String[]::new));
                 if(id==0) throw new IllegalStateException("No program allocated");
                 p=new Program(id);
@@ -200,6 +207,7 @@ final class Programs {
         gl.check();
         linked.values().forEach(Program::close);
         linked.clear();
+        translated.clear();
         cache.clear();
     }
 }

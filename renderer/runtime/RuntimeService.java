@@ -46,12 +46,12 @@ public final class RuntimeService extends Service {
     private static final java.util.regex.Pattern SPAWN_PROGRESS=
         java.util.regex.Pattern.compile("Preparing spawn area: (100|[0-9]{1,2})%");
     private volatile boolean monitoring;
-    private void monitor(Path root,Messenger ui){
+    private void monitor(Path root,Messenger ui,long begin,long setupMs){
         monitoring=true;
-        final long begin=SystemClock.elapsedRealtime();
         new Thread(() -> {
             String current="Starting Java 21",last="";
-            long worldStart=0,logSize=0;
+            long worldStart=0,logSize=0,firstFrame=0;
+            String startup="";
             Path log=root.resolve("logs/latest.log");
             boolean menu=false,terrain=false;
             while(monitoring){
@@ -69,7 +69,13 @@ public final class RuntimeService extends Service {
                             terrain=true;
                             continue;
                         }
-                        if(stage.startsWith("GLES presented 300")) menu=true;
+                        if(firstFrame==0 && stage.startsWith("GLES presented")) firstFrame=now-begin;
+                        if(!menu && stage.startsWith("GLES presented 300")){
+                            menu=true;
+                            startup="Setup "+setupMs/1000+" s   ·   First frame "+firstFrame/1000+
+                                " s   ·   300 frames "+(now-begin)/1000+" s";
+                            android.util.Log.i("VoxySetup",startup);
+                        }
                         else if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
                         else if(stage.startsWith("GLES linked")) current="Preparing shaders";
                         else if(stage.startsWith("GLES ready")) current="Preparing graphics";
@@ -104,7 +110,7 @@ public final class RuntimeService extends Service {
                         }
                     }catch(IOException ignored){}
                 }
-                String label=menu && worldStart==0?"Minecraft 1.21.11  ·  Demo client":
+                String label=menu && worldStart==0?startup:
                     current+"  ·  "+((now-(worldStart==0?begin:worldStart))/1000)+" s";
                 if(monitoring && !label.equals(last)) report(ui,0,label);
                 last=label;
@@ -200,7 +206,7 @@ public final class RuntimeService extends Service {
                 surface.release();
                 displayReady=true;
                 System.load(natives+"/libvoxyhost.so");
-                monitor(root,ui);
+                monitor(root,ui,begin,ready);
             }else System.loadLibrary("voxyhost");
             String outcome=startVM(root.toString(),natives);
             monitoring=false;
@@ -315,7 +321,7 @@ public final class RuntimeService extends Service {
                 if(!path.startsWith(dir) || path.equals(dir) || !seen.add(path))
                     throw new IOException("Invalid or duplicate resource path");
                 jobs.submit(() -> {
-                    if(!path.getParent().equals(dir)) Files.createDirectories(path.getParent());
+                    if(!path.getParent().equals(dir) && !Files.isDirectory(path.getParent())) Files.createDirectories(path.getParent());
                     download(path,new URL(fields[1]),fields[2]);
                     return null;
                 });

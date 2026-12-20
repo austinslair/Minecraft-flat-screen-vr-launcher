@@ -18,6 +18,10 @@ final class Pass implements RenderPass {
     private record Binding(GpuTextureView view,VoxyDevice.Sampler sampler){}
     private final Map<String,Binding> textures=new HashMap<>();
     private int fbo;
+    // Only shared inside one drawMultipleIndexed call. Other passes and
+    // transfers may change native state, so never reuse across batch boundaries.
+    private Programs.Program batch;
+    private GpuBuffer batchVertex;
     private RenderPipeline pipeline;
     private GpuBuffer vertex,index;
     private VertexFormat.a indexType;
@@ -68,7 +72,15 @@ final class Pass implements RenderPass {
         else textures.put(name,new Binding(v,(VoxyDevice.Sampler)sampler));
     }
     public void setUniform(String name,GpuBuffer data){setUniform(name,data.slice());}
-    public void setUniform(String name,GpuBufferSlice data){check();uniforms.put(name,data);}
+    public void setUniform(String name,GpuBufferSlice data){
+        check();
+        var previous=uniforms.put(name,data);
+        if(batch!=null && (previous==null || previous.buffer()!=data.buffer() ||
+                previous.offset()!=data.offset() || previous.length()!=data.length())){
+            int block=batch.location(name,true);
+            if(block>=0) Gles.uniform(block,encoder.buffer(data).id,data.offset(),data.length());
+        }
+    }
     public void setVertexBuffer(int slot,GpuBuffer b){
         check();
         if(slot!=0) throw new UnsupportedOperationException("Multiple vertex streams");
@@ -122,6 +134,9 @@ final class Pass implements RenderPass {
                 ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;
             Gles.bind(location,slot++,kind,texture.id,binding.sampler.id);
         }
+        vertices(base);
+    }
+    private void vertices(int base){
         var format=pipeline.getVertexFormat();
         int stride=format.getVertexSize();
         Gles.vertices(stride==0?0:encoder.buffer(vertex.slice()).id,format.getElements().size());
@@ -176,16 +191,27 @@ final class Pass implements RenderPass {
     public void drawIndexed(int base,int first,int count,int instances){
         if(first<0 || count<0 || ((long)first+count)*indexType.c>index.size())
             throw new IllegalArgumentException("Index buffer range");
-        prepare(base);
+        if(batch==null) prepare(base);
+        else if(vertex!=batchVertex){
+            vertices(base);
+            batchVertex=vertex;
+        }
         submit(encoder.buffer(index.slice()).id,indexType.c,first,count,instances);
     }
     public <T> void drawMultipleIndexed(Collection<RenderPass.a<T>> list,GpuBuffer shared,VertexFormat.a type,
                                        Collection<String> dynamic,T context){
-        for(var d:list){
-            setVertexBuffer(d.a(),d.b());
-            setIndexBuffer(d.c()==null?shared:d.c(),d.d()==null?type:d.d());
-            if(d.g()!=null) d.g().accept(context,this::setUniform);
-            drawIndexed(0,d.e(),d.f(),1);
-        }
+        check();
+        try{
+            for(var d:list){
+                setVertexBuffer(d.a(),d.b());
+                setIndexBuffer(d.c()==null?shared:d.c(),d.d()==null?type:d.d());
+                if(d.g()!=null) d.g().accept(context,this::setUniform);
+                drawIndexed(0,d.e(),d.f(),1);
+                if(batch==null){
+                    batch=programs.compile(pipeline,null);
+                    batchVertex=vertex;
+                }
+            }
+        }finally{batch=null;batchVertex=null;}
     }
 }
