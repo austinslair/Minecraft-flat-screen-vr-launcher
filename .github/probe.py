@@ -85,3 +85,24 @@ s=s.replace('        if(src==dst || src.getFormat()', '''        if(level==0 && 
 s=s.replace('        if(!Gles.clear(','''        if(t!=null && t.getWidth(0)==2048 && clears++<4) trace("clear "+texture(t).id+" "+t.getLabel()+" "+color);
         if(!Gles.clear(''')
 p.write_text(s)
+
+p=Path('renderer/client/Pass.java')
+s=p.read_text().replace('    private int fbo;', '''    private int fbo;
+    private boolean atlas;
+    private static int begins, draws, scissors;''').replace('        fbo=Gles.beginPass', '''        atlas=c.getLabel().contains("atlas/blocks") && cm==0;
+        if(atlas && begins++<6) stage("GLES atlas pass "+begins+" "+c.id+" clear "+clear+" "+c.getWidth(cm)+"x"+c.getHeight(cm));
+        fbo=Gles.beginPass''').replace('        int error=Gles.draw', '''        if(atlas && draws++<5){
+            stage("GLES atlas draw "+draws+" "+pipeline.getLocation()+" "+mode+" "+first+" "+count+" "+instances+" "+uniforms.keySet());
+            for(var e:textures.entrySet()){
+                var v=e.getValue().view;
+                stage("GLES atlas source "+draws+" "+e.getKey()+" "+v.texture().getLabel()+" "+v.baseMipLevel()+" "+v.texture().getWidth(0)+"x"+v.texture().getHeight(0));
+            }
+        }
+        int error=Gles.draw''').replace('check();Gles.scissor(x,y,w,h);','check();if(atlas && scissors++<3) stage("GLES atlas scissor "+x+" "+y+" "+w+" "+h);Gles.scissor(x,y,w,h);')
+p.write_text(s)
+with zipfile.ZipFile('build/client/client.jar') as z:
+    for name in z.namelist():
+        if name.endswith(('.vsh','.fsh','.glsl')) and any(t in name for t in ('sprite','atlas','animate','blit')):
+            print('AtlasShader',name)
+            for line in z.read(name).decode().splitlines():
+                if any(t in line for t in ('gl_', 'texture','sampler','texel','Mip','discard','uniform','UV')): print('AtlasShader',line)
