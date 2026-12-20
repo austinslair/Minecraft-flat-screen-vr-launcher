@@ -68,70 +68,37 @@ with zipfile.ZipFile('build/client/client.jar') as z:
             for line in z.read(name).decode().splitlines():
                 if any(x in line for x in ['texture','Sampler','Color','Pos','Offset','Matrix','layout','uniform']): print('Contract',line)
 
-# Trace a bounded sample of uploads and animated copies into large atlases.
-p=Path('renderer/client/Transfers.java')
-s=p.read_text().replace('    private boolean verified;', '''    private boolean verified;
-    private static int uploads,copies,clears;
-    private static void trace(String line){
-        try{ ClientEntry.stage("GLES atlas "+line); }catch(Exception e){throw new IllegalStateException(e);}
-    }''')
-s=s.replace('        if(level>=texture(t).physicalLevels)', '''        if(level==0 && t.getWidth(0)==2048 && channels==4 && uploads++<5){
-            trace("upload "+id+" "+t.getLabel()+" at "+x+","+y+" size "+width+"x"+height+" center "+Integer.toHexString(data.getInt(4*((height/2)*stride+width/2))));
-        }
-        if(level>=texture(t).physicalLevels)''')
-s=s.replace('        if(src==dst || src.getFormat()', '''        if(level==0 && (src.getWidth(0)==2048||dst.getWidth(0)==2048) && copies++<4)
-            trace("copy "+texture(src).id+" "+sx+","+sy+" to "+texture(dst).id+" "+dx+","+dy+" size "+w+"x"+h);
-        if(src==dst || src.getFormat()''')
-s=s.replace('        if(!Gles.clear(','''        if(t!=null && t.getWidth(0)==2048 && clears++<4) trace("clear "+texture(t).id+" "+t.getLabel()+" "+color);
-        if(!Gles.clear(''')
-p.write_text(s)
 
-p=Path('renderer/client/Pass.java')
-s=p.read_text().replace('    private int fbo;', '''    private int fbo;
-    private boolean atlas;
-    private static int begins, draws, scissors;''').replace('        fbo=Gles.beginPass', '''        atlas=c.getLabel().contains("atlas/blocks") && cm==0;
-        if(atlas && begins++<6) stage("GLES atlas pass "+begins+" "+c.id+" clear "+clear+" "+c.getWidth(cm)+"x"+c.getHeight(cm));
-        fbo=Gles.beginPass''').replace('        int error=Gles.draw', '''        if(atlas && draws++<5){
-            stage("GLES atlas draw "+draws+" "+pipeline.getLocation()+" "+mode+" "+first+" "+count+" "+instances+" "+uniforms.keySet());
-            var slice=uniforms.get("SpriteAnimationInfo");
-            var data=Gles.map(encoder.buffer(slice).id,slice.offset(),slice.length(),true,false).order(java.nio.ByteOrder.nativeOrder());
-            var out=new StringBuilder("GLES atlas matrix "+draws+" "+slice.offset()+" "+slice.length()+" ");
-            for(int k=0;k<data.capacity();k+=4) out.append(data.getFloat(k)).append(" ");
-            Gles.unmap(encoder.buffer(slice).id);
-            stage(out.toString());
-            for(var e:textures.entrySet()){
-                var v=e.getValue().view;
-                var pix=java.nio.ByteBuffer.allocateDirect(4);
-                var tmp=Gles.texture(0x8058,1,1,1,1,false);
-                Gles.blit(target(v).id,tmp,0,0,6,6,0,0,1,1,false);
-                Gles.readPixel(tmp,pix);
-                Gles.releaseTexture(tmp);
-                stage("GLES atlas pixel "+draws+" "+Integer.toHexString(pix.getInt(0))+" cull "+pipeline.isCull()+" depth "+pipeline.getDepthTestFunction()+" mask "+pipeline.isWriteColor());
-                prepare(0);
-                stage("GLES atlas source "+draws+" "+e.getKey()+" "+v.texture().getLabel()+" "+v.baseMipLevel()+" "+v.texture().getWidth(0)+"x"+v.texture().getHeight(0));
-            }
-        }
-        int error=Gles.draw''').replace('check();Gles.scissor(x,y,w,h);','check();if(atlas && scissors++<3) stage("GLES atlas scissor "+x+" "+y+" "+w+" "+h);Gles.scissor(x,y,w,h);')
-s=s.replace('        if(error!=0)', '''        if(atlas && draws<=5){
-            var pix=java.nio.ByteBuffer.allocateDirect(4);
-            var tmp=Gles.texture(0x8058,1,1,1,1,false);
-            var slice=uniforms.get("SpriteAnimationInfo");
-            var data=Gles.map(encoder.buffer(slice).id,slice.offset(),slice.length(),true,false).order(java.nio.ByteOrder.nativeOrder());
-            int x=(int)data.getFloat(112)+22,y=(int)data.getFloat(116)+22;
-            Gles.unmap(encoder.buffer(slice).id);
-            for(int trial=0;trial<3;trial++){
-                if(trial>0){
-                    prepare(0);
-                    if(trial==1) Gles.uniform(programs.compile(pipeline,null).location("SpriteAnimationInfo",true),encoder.buffer(slice).id,slice.offset(),144);
-                    if(trial==2) Gles.uniform(programs.compile(pipeline,null).location("SpriteAnimationInfo",true),encoder.buffer(slice).id,slice.offset(),slice.length());
-                    Gles.draw(mode,buffer,bytes,first,count,instances);
+p=Path('renderer/client/Programs.java')
+s=p.read_text().replace('                int id=Gles.link(vs,fs,','''                if(pipeline.getLocation().toString().endsWith("/animate_sprite_blit")){
+                    ClientEntry.stage("GLES atlas blit enabled");
+                    vs="""
+                        #version 300 es
+                        precision highp float;
+                        precision highp int;
+                        layout(std140) uniform SpriteAnimationInfo {mat4 proj; mat4 sprite; vec2 pad; int level;};
+                        out vec2 uv;
+                        flat out int mip;
+                        void main(){
+                            int id=gl_VertexID & 7;
+                            vec2 corner=vec2(id==1||id>=4?1.0:0.0,id==2||id==3||id==5?1.0:0.0);
+                            vec4 p=proj*(sprite*vec4(corner,0.0,1.0));
+                            gl_Position=vec4(p.xy,0.0,1.0);
+                            uv=mix(-pad,1.0+pad,corner);
+                            mip=level;
+                        }
+                        """;
+                    fs="""
+                        #version 300 es
+                        precision highp float;
+                        precision highp int;
+                        uniform highp sampler2D Sprite;
+                        in vec2 uv;
+                        flat in int mip;
+                        out vec4 frag;
+                        void main(){frag=textureLod(Sprite,uv,float(mip));}
+                        """;
                 }
-                Gles.blit(atlasId,tmp,0,0,x,y,0,0,1,1,false);
-                Gles.readPixel(tmp,pix);
-                stage("GLES atlas result "+draws+" trial "+trial+" "+Integer.toHexString(pix.getInt(0))+" "+x+" "+y+" indexed "+buffer+" "+bytes);
-            }
-            Gles.releaseTexture(tmp);
-        }
-        if(error!=0)''')
-s=s.replace('private boolean atlas;', 'private boolean atlas; private int atlasId;').replace('atlas=c.getLabel()', 'atlasId=c.id;atlas=c.getLabel()')
+                int id=Gles.link(vs,fs,''')
+assert 'atlas blit enabled' in s
 p.write_text(s)
