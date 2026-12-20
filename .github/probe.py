@@ -58,3 +58,12 @@ gpu.write_text(native.replace(marker, marker + """
         glDeleteTextures(1, &name);
         return 0;
     }"""))
+
+# Report the numeric expressions used by the pinned transparency compositor.
+import zipfile
+with zipfile.ZipFile("build/client/client.jar") as jar:
+    for name in jar.namelist():
+        if name.endswith("/transparency.fsh"):
+            for i,line in enumerate(jar.read(name).decode().splitlines(), 1):
+                if any(t in line for t in ("float", "vec", "int ", " = ", "return ")):
+                    print("Compositor", i, line.strip())
