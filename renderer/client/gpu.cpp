@@ -34,9 +34,9 @@ struct Context {
     struct Target { GLuint fb=0,color=0,depth=0; GLint cm=0,dm=0; };
     Target targets[64]{};
     unsigned nextTarget=0;
-    // Protect the previous bindings and both halves of a blit from eviction.
+    // Protect the previous read and draw bindings during clears.
     GLuint bindTarget(GLenum point,GLuint color,GLuint depth,GLint cm,GLint dm,
-                      GLuint keepA=0,GLuint keepB=0,GLuint keepC=0){
+                      GLuint keepA=0,GLuint keepB=0){
         for(const auto& t:targets){
             if(t.fb && t.color==color && t.depth==depth && t.cm==cm && t.dm==dm){
                 glBindFramebuffer(point,t.fb);
@@ -55,7 +55,7 @@ struct Context {
         }
         for(;;){
             auto& t=targets[nextTarget++%64];
-            if(t.fb && (t.fb==keepA || t.fb==keepB || t.fb==keepC)) continue;
+            if(t.fb && (t.fb==keepA || t.fb==keepB)) continue;
             if(t.fb) glDeleteFramebuffers(1,&t.fb);
             t={fb,color,depth,cm,dm};
             return fb;
@@ -448,11 +448,15 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLe
     GLint read=0,draw=0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
-    if(!current) return false;
-    auto source=current->bindTarget(GL_READ_FRAMEBUFFER,depth?0:src,depth?src:0,
-                                    depth?0:srcLevel,depth?srcLevel:0,read,draw);
-    bool ok=source && current->bindTarget(GL_DRAW_FRAMEBUFFER,depth?0:dst,depth?dst:0,
-                                         depth?0:dstLevel,depth?dstLevel:0,read,draw,source);
+    GLuint fb[2]={};
+    glGenFramebuffers(2,fb);
+    GLenum attachment=depth?GL_DEPTH_ATTACHMENT:GL_COLOR_ATTACHMENT0;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,attachment,GL_TEXTURE_2D,src,srcLevel);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[1]);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,attachment,GL_TEXTURE_2D,dst,dstLevel);
+    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
+            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
     if(ok){
         GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
         if(scissor) glDisable(GL_SCISSOR_TEST);
@@ -462,6 +466,7 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLe
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+    glDeleteFramebuffers(2,fb);
     return ok && glGetError()==GL_NO_ERROR;
 }
 }
