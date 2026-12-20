@@ -75,6 +75,12 @@ public final class VivecraftHooks implements ClassFileTransformer {
                                 args="()L"+PROVIDER+";";
                             }
                         }
+                        if(world && owner.equals("net/minecraft/class_846") && call.equals("method_3627")
+                                && args.equals("(Lnet/minecraft/class_846$class_851;Lnet/minecraft/class_6850;)V")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
+                                "rebuild","(Lnet/minecraft/class_846;"+args.substring(1),false);
+                            return;
+                        }
                         if(world && owner.equals("net/minecraft/class_846") && call.equals("method_22761") && args.equals("()V")){
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
                                 "upload","(Lnet/minecraft/class_846;)V",false);

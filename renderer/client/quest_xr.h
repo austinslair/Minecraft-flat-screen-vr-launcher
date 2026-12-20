@@ -306,6 +306,13 @@ void main(){
         XrCompositionLayerProjectionView projection[2]{};
         XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
         layer.space=space;layer.viewCount=2;layer.views=projection;
+        // Ask Quest to reconstruct the sub-native eye images in its compositor.
+        // Both eyes share the same filter and the existing projection poses.
+        XrCompositionLayerSettingsFB filter{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
+        if(superResolution){
+            filter.layerFlags=XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB;
+            layer.next=&filter;
+        }
         auto base=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer);
         XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO};
         end.displayTime=displayTime;
@@ -321,7 +328,11 @@ void main(){
             }
             if(ok){end.layerCount=1;end.layers=&base;}
         }
-        CHECK(xrEndFrame(session,&end));
+        auto outcome=xrEndFrame(session,&end);
+        if(superResolution && end.layerCount && (outcome==XR_ERROR_LAYER_INVALID || outcome==XR_ERROR_VALIDATION_FAILURE)){
+            superResolution=false;
+            INFO("%s","Quest filter rejected, retaining standard projection");
+        }else if(XR_FAILED(outcome)) return false;
         return ok && !game->ExceptionCheck();
     }
     bool loadingFrame(){

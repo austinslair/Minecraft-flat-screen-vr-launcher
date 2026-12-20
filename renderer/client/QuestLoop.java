@@ -15,6 +15,20 @@ public final class QuestLoop {
     private static boolean budgeting;
     private static int uploaded;
     private static long uploadStart;
+    // Keep the first nearby edit responsive. Route bursts of synchronous
+    // mesh builds to Minecraft's existing workers, without adding threads.
+    private static boolean rebuilt;
+    public static void rebuild(net.minecraft.class_846 builder,net.minecraft.class_846.class_851 chunk,
+                               net.minecraft.class_6850 region){
+        if(client!=null && FRAME.valid()){
+            if(rebuilt){
+                chunk.method_22777(region);
+                return;
+            }
+            rebuilt=true;
+        }
+        builder.method_3627(chunk,region);
+    }
     public static void upload(net.minecraft.class_846 chunks){
         budgeting=client!=null && FRAME.valid();
         try{chunks.method_22761();}
@@ -76,7 +90,7 @@ public final class QuestLoop {
         return takePair();
     }
     public static long[] render(int width,int height,float[] poses,float[] controls) throws Throwable {
-        uploaded=0;
+        uploaded=0;rebuilt=false;
         FRAME.locate(width,height,poses);
         QuestRenderer.ready=null;
         VRState.VR_ENABLED=true;

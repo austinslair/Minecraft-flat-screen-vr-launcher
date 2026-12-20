@@ -59,6 +59,7 @@ template<class Content> struct Session {
     PFN_xrRequestDisplayRefreshRateFB requestRate{};
     PFN_xrEnumerateDisplayRefreshRatesFB listRates{};
 
+    bool superResolution=false;
     PFN_xrSetAndroidApplicationThreadKHR setThread{};
     PFN_xrPerfSettingsSetPerformanceLevelEXT setLevel{};
     void preferGameplay(){
@@ -115,7 +116,7 @@ template<class Content> struct Session {
         XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
         android.applicationVM = app->vm;
         android.applicationActivity = app->clazz;
-        const char* extensions[5]={"XR_KHR_android_create_instance","XR_KHR_opengl_es_enable"};
+        const char* extensions[6]={"XR_KHR_android_create_instance","XR_KHR_opengl_es_enable"};
         uint32_t count=2;
         uint32_t total=0;
         CHECK(xrEnumerateInstanceExtensionProperties(nullptr,0,&total,nullptr));
@@ -129,6 +130,7 @@ template<class Content> struct Session {
             return false;
         };
         bool canRequest=enable(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
+        superResolution=existing && enable(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
         bool threads=existing && enable(XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
         bool levels=existing && enable(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO, &android};
