@@ -110,6 +110,14 @@ public final class RuntimeService extends Service {
             if(displayReady) enqueuePointer(message.what-10,message.arg1,message.arg2);
             return true;
         }
+        if(message.what==16){
+            android.view.Surface replacement=message.getData().getParcelable("output");
+            if(replacement!=null){
+                try{if(displayReady && replacement.isValid()) bindDisplay(replacement);}
+                finally{replacement.release();}
+            }
+            return true;
+        }
         Messenger ui = message.replyTo;
         if (!started) {
             started = true;
@@ -155,6 +163,8 @@ public final class RuntimeService extends Service {
             String natives=null;
             if(demo){
                 natives=installNative(root).toString();
+                if(Files.isRegularFile(Paths.get(natives,"libopenxr_loader.so")))
+                    System.load(natives+"/libopenxr_loader.so");
                 System.load(natives+"/libvoxygpu.so");
                 if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");
                 surface.release();

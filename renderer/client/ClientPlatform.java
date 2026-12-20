@@ -30,6 +30,8 @@ public final class ClientPlatform implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
         boolean backend=RENDER.equals(name);
+        if("gfj".equals(name) || "ger".equals(name) || "hob".equals(name))
+            return vrHooks(name,bytes);
         if(!backend && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
@@ -94,7 +96,52 @@ public final class ClientPlatform implements ClassFileTransformer {
         return writer.toByteArray();
     }
 
-    private static long window;
+    // The following call sites are specific to the verified 1.21.11 client.
+    private static byte[] vrHooks(String name,byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,ClassWriter.COMPUTE_MAXS);
+        String bridge="dev/voxyquest/runtime/LiveVr";
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(name.equals("gfj") && method.equals("d") && desc.equals("(Z)V")){
+                    return new MethodVisitor(Opcodes.ASM9,out){
+                        @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                            if(owner.equals("hob") && call.equals("a") && args.equals("(Lgez;Z)V")){
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,bridge,"render","(Ljava/lang/Object;Ljava/lang/Object;Z)V",false);
+                            }else super.visitMethodInsn(op,owner,call,args,iface);
+                        }
+                    };
+                }
+                if(name.equals("ger") && method.equals("a") && desc.endsWith(";ZZF)V")){
+                    return new MethodVisitor(Opcodes.ASM9,out){
+                        @Override public void visitInsn(int op){
+                            if(op==Opcodes.RETURN){
+                                super.visitVarInsn(Opcodes.ALOAD,0);
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,bridge,"camera","(Ljava/lang/Object;)V",false);
+                            }
+                            super.visitInsn(op);
+                        }
+                    };
+                }
+                if(name.equals("hob") && method.equals("b") && desc.equals("(F)Lorg/joml/Matrix4f;")){
+                    return new MethodVisitor(Opcodes.ASM9,out){
+                        @Override public void visitInsn(int op){
+                            if(op==Opcodes.ARETURN){
+                                super.visitInsn(Opcodes.DUP);
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,bridge,"projection","(Lorg/joml/Matrix4f;)V",false);
+                            }
+                            super.visitInsn(op);
+                        }
+                    };
+                }
+                return out;
+            }
+        },0);
+        return writer.toByteArray();
+    }
+
+    static long window;
     public static void dispatchPointer(){
         for(int event;(event=Gles.nextPointer())>=0;){
             int action=event>>>24;

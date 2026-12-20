@@ -88,7 +88,7 @@ template<class Content> struct Session {
         }
     }
 
-    bool open(ANativeActivity* app) {
+    bool open(ANativeActivity* app, EGLConfig existing=nullptr) {
         PFN_xrInitializeLoaderKHR init{};
         CHECK(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR",
                                     reinterpret_cast<PFN_xrVoidFunction*>(&init)));
@@ -127,11 +127,16 @@ template<class Content> struct Session {
                                     reinterpret_cast<PFN_xrVoidFunction*>(&requirements)));
         XrGraphicsRequirementsOpenGLESKHR req{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
         CHECK(requirements(instance, system, &req));
+        EGLConfig config=existing;
+        if(existing){
+            display=eglGetCurrentDisplay();
+            context=eglGetCurrentContext();
+            if(!display || !context) return false;
+        } else {
         display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if (!eglInitialize(display, nullptr, nullptr)) return false;
         EGLint attrs[] = {EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,
             EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_SAMPLES,0,EGL_NONE};
-        EGLConfig config;
         EGLint n;
         if (!eglChooseConfig(display, attrs, &config, 1, &n) || !n) return false;
         EGLint ver[] = {EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
@@ -139,6 +144,7 @@ template<class Content> struct Session {
         context = eglCreateContext(display, config, EGL_NO_CONTEXT, ver);
         surface = eglCreatePbufferSurface(display, config, dims);
         if (!context || !surface || !eglMakeCurrent(display, surface, surface, context)) return false;
+        }
         XrGraphicsBindingOpenGLESAndroidKHR binding{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
         binding.display = display;
         binding.config = config;
@@ -153,7 +159,7 @@ template<class Content> struct Session {
         return true;
     }
 
-    bool run(JNIEnv* env,jobject activity) {
+    bool makeChain(XrSwapchainCreateInfo& ci,std::vector<GLuint>& names) {
         constexpr auto stereo = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
         XrViewConfigurationView views[2]{{XR_TYPE_VIEW_CONFIGURATION_VIEW},{XR_TYPE_VIEW_CONFIGURATION_VIEW}};
         uint32_t count;
@@ -162,7 +168,7 @@ template<class Content> struct Session {
         CHECK(xrEnumerateSwapchainFormats(session, 0, &count, nullptr));
         std::vector<int64_t> formats(count);
         CHECK(xrEnumerateSwapchainFormats(session, count, &count, formats.data()));
-        XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        ci={XR_TYPE_SWAPCHAIN_CREATE_INFO};
         ci.format = std::find(formats.begin(), formats.end(), GL_RGBA8) != formats.end() ? GL_RGBA8 : GL_SRGB8_ALPHA8;
         ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
         ci.width = views[0].recommendedImageRectWidth;
@@ -173,12 +179,18 @@ template<class Content> struct Session {
         CHECK(xrEnumerateSwapchainImages(chain, 0, &count, nullptr));
         std::vector<XrSwapchainImageOpenGLESKHR> images(count, XrSwapchainImageOpenGLESKHR{XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
         CHECK(xrEnumerateSwapchainImages(chain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())));
-        std::vector<GLuint> names;
         for (auto& image : images) names.push_back(image.image);
+        return true;
+    }
+    bool run(JNIEnv* env,jobject activity) {
+        constexpr auto stereo=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        XrSwapchainCreateInfo ci{};
+        std::vector<GLuint> names;
+        if(!makeChain(ci,names)) return false;
         voxy::Stereo renderer;
         Content scene;
         if(!scene.init(env,activity,instance,session)) return false;
-        if(!renderer.attach(session,space,chain,ci.width,ci.height,names.data(),count,Content::singlePass)){
+        if(!renderer.attach(session,space,chain,ci.width,ci.height,names.data(),names.size(),Content::singlePass)){
             INFO("%s","Swapchain attachment failed");
             return false;
         }

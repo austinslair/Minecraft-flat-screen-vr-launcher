@@ -19,9 +19,16 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         try{service.send(Message.obtain(null,10+action,x,y));}
         catch(RemoteException ignored){onServiceDisconnected(null);}
     }
+    protected void progressChanged(String step){}
+    protected void restoreDisplay(android.view.Surface surface){
+        if(!bound || service==null || !surface.isValid()) return;
+        Message request=Message.obtain(null,16);
+        request.getData().putParcelable("output",surface);
+        try{service.send(request);}catch(RemoteException failure){onServiceDisconnected(null);}
+    }
     private long startedAt;
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
-        if(client()) status.setText(message.getData().getString("step"));
+        if(client()){status.setText(message.getData().getString("step"));progressChanged(message.getData().getString("step"));}
         else status.append("\n"+message.getData().getString("step"));
         if (message.what == 1) {
             release();

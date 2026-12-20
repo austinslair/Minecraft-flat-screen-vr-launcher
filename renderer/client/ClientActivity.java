@@ -8,7 +8,33 @@ import android.widget.LinearLayout;
 /** A live loading preview. The private service exits when this view is closed. */
 public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.Callback {
     private SurfaceView output;
-    private boolean running;
+    private boolean running,immersive;
+    private android.widget.Button vr;
+    @Override protected void progressChanged(String step){
+        if(vr!=null && step!=null && step.contains("Terrain rendering started"))
+            vr.setVisibility(android.view.View.VISIBLE);
+    }
+    // This activity lives with ART's runtime service so its VM and Activity
+    // reference can be given directly to the Android OpenXR loader.
+    public static final class Immersive extends android.app.Activity {
+        private native void enter();
+        private native void leave();
+        private boolean entered;
+        @Override public void onCreate(android.os.Bundle state){
+            super.onCreate(state);
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            try{enter();entered=true;}catch(UnsatisfiedLinkError missing){finish();}
+        }
+        @Override protected void onDestroy(){if(entered) leave();super.onDestroy();}
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==83){
+            immersive=false;
+            status.setText("Returned from OpenXR  ·  Minecraft 1.21.11");
+            restoreDisplay(output.getHolder().getSurface());
+        }
+    }
     @Override protected boolean client(){return true;}
     @Override protected String title(){return "VoxyQuest   /   Voxy GLES";}
     @Override protected String description(){return "Minecraft Java 1.21.11 demo in private storage. Tap menus or use a keyboard. First launch downloads game files.";}
@@ -36,6 +62,21 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,-2);
         size.gravity=android.view.Gravity.CENTER_HORIZONTAL;
         panel.addView(output,1,size);
+        android.content.Intent intent=new android.content.Intent(this,Immersive.class);
+        intent.addCategory("com.oculus.intent.category.VR");
+        if(intent.resolveActivity(getPackageManager())!=null &&
+           getPackageManager().hasSystemFeature("android.hardware.vr.headtracking")){
+            vr=new android.widget.Button(this);
+            vr.setText("Enter VR  ·  Experimental");
+            vr.setVisibility(android.view.View.GONE);
+            vr.setOnClickListener(v->{
+                if(!running || immersive) return;
+                immersive=true;
+                try{startActivityForResult(intent,83);}
+                catch(android.content.ActivityNotFoundException e){immersive=false;status.setText("VR activity unavailable");}
+            });
+            panel.addView(vr,panel.indexOfChild(start));
+        }
     }
     @Override protected void configure(Message request){
         running=true;
@@ -82,7 +123,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             held.clear();
         }
     }
-    @Override public void surfaceCreated(SurfaceHolder holder){if(!running) start.setEnabled(true);}
+    @Override public void surfaceCreated(SurfaceHolder holder){if(!running) start.setEnabled(true);else if(!immersive) restoreDisplay(holder.getSurface());}
     @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height){}
-    @Override public void surfaceDestroyed(SurfaceHolder holder){if(running) finish();}
+    @Override public void surfaceDestroyed(SurfaceHolder holder){if(running && !immersive) finish();}
 }

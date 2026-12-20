@@ -97,10 +97,31 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["java", str(check_file), "build/client/client.jar"], check=True)
 
 
-# Inspect only call signatures at the live render boundary.
-import subprocess
-for name in ['hob','gfj','ger']:
-    code=subprocess.check_output(['javap','-classpath','build/client/client.jar','-p','-c',name],text=True)
-    for line in code.splitlines():
-        if any(x in line for x in ['hob.a:(Lgez;Z)V','ger.a:(','Matrix4f;)V','(F)Lorg/joml/Matrix4f;','Perspective','ProjectionMatrix','(Lgez;Z)V','(Lgez;)V','rotationYXZ','Matrix4f.rotate:','ger.g:']):
-            print('XR binding',name,line.strip()[:145])
+
+# Exercise both callbacks in the real client after world entry without a headset.
+live = Path('renderer/client/LiveVr.java')
+source = live.read_text().replace("    private static Object renderer", """
+    public static boolean exercise;
+    private static int views, projections;
+    private static double separation;
+    private static Object renderer""")
+source = source.replace("            if(!Gles.xrFrame()){", """
+            if(exercise){
+                exercise=false;
+                for(int i=0;i<2;i++){
+                    float[] test={i==0?-.032f:.032f,0,0,0,0,0,1,-.83f,.80f,-.82f,.81f,0,0,0,0,0};
+                    if(eye(i,854,480,test)==0) throw new AssertionError("Missing eye output");
+                }
+                ClientEntry.stage("GLES stereo pair views="+views+" projections="+projections+" shift="+separation);
+                return;
+            }
+            if(!Gles.xrFrame()){""")
+source = source.replace("        Binding.place.invoke(cam,", "        views++;separation=Math.max(separation,shift.length());Binding.place.invoke(cam,")
+source = source.replace("        float l=(float)Math.tan", "        projections++;float l=(float)Math.tan")
+live.write_text(source)
+render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;dev.voxyquest.runtime.LiveVr.exercise=true;"))
+script = emulator.read_text()
+marker = '      grep -q "^GLES terrain draw " history.txt'
+emulator.write_text(script.replace(marker,marker+"""
+      grep -E '^GLES stereo pair views=[2-9][0-9]* projections=[2-9][0-9]* shift=0.06' history.txt
+"""))

@@ -79,17 +79,6 @@ if 'client' in sys.argv[3:]:
         assert not any(n.endswith(('.so','.dll','.dylib')) for n in unix.namelist())
 
 mapping = verified(version['downloads']['client_mappings']).decode()
-# Identify the signed client's stereo injection points before packaging.
-xr_classes = {'net.minecraft.client.'+name for name in ('Minecraft','renderer.GameRenderer','Camera','DeltaTracker','MouseHandler','player.LocalPlayer')}
-xr_classes.update(('com.mojang.blaze3d.pipeline.RenderTarget','net.minecraft.world.entity.Entity','net.minecraft.world.phys.Vec3','com.mojang.blaze3d.platform.Window'))
-current=None
-for line in mapping.splitlines():
-    if line.endswith(':') and not line.startswith(' ') and ' -> ' in line:
-        current = line.split(' -> ')[0]
-        if current in xr_classes: print('XR contract',line)
-    elif current in xr_classes and ' -> ' in line and any(token in line for token in (
-        ' render(', ' getRenderTarget(', ' getProjectionMatrix(', ' getCamera(', ' update(', ' getViewRotation(', ' setPos(', ' setRot(', ' setYHeadRot(', ' getX(', ' getY(', ' getZ(', ' resize(', ' getCameraPosition(', ' setPerspective(', ' getMainRenderTarget(', ' setWindowed(', ' setScreen(', ' stop(', ' disconnect(', ' renderLevel(', ' getProjectionMatrix(', ' getMainRenderTarget(', ' getMainCamera(', ' getColorTexture(', ' getInstance(', ' setup(', ' setRotation(', ' setPosition(', ' position(', ' rotation(', ' getXRot(', ' getYRot(', ' setXRot(', ' setYRot(', ' player ->', ' screen ->', ' gameRenderer ->', ' mouseHandler ->', ' isMouseGrabbed(', ' resizeDisplay(', ' getWindow(', ' setWidth(', ' setHeight(', ' runTick(', ' getFov(', ' getProjection(', ' getPosition(', ' getRotation(', ' x ->', ' y ->', ' z ->')):
-        print('XR member',line.strip())
 symbols = {}
 classes = {'net.minecraft.SharedConstants':'version',
            'net.minecraft.server.Bootstrap':'bootstrap',

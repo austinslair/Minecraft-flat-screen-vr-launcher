@@ -8,8 +8,14 @@
 #include <limits>
 
 #include <android/native_window_jni.h>
+#ifdef VOXY_XR
+#include "../quest/session.h"
+#endif
 namespace {
-// The service owns one VM and a single, immutable output surface.
+struct Context;
+thread_local Context* current=nullptr;
+std::mutex displayLock;
+ANativeWindow* replacement=nullptr;
 ANativeWindow* output=nullptr;
 std::mutex inputLock;
 std::deque<jint> events;
@@ -17,11 +23,26 @@ struct Context {
     EGLDisplay display=EGL_NO_DISPLAY;
     EGLContext context=EGL_NO_CONTEXT;
     EGLSurface surface=EGL_NO_SURFACE;
+    EGLConfig config{};
+    bool detached=false;
+    bool changeSurface(ANativeWindow* window){
+        const EGLint size[]={EGL_WIDTH,16,EGL_HEIGHT,16,EGL_NONE};
+        auto next=window ? eglCreateWindowSurface(display,config,window,nullptr)
+                         : eglCreatePbufferSurface(display,config,size);
+        if(!next) return false;
+        if(!eglMakeCurrent(display,next,next,context)){
+            eglDestroySurface(display,next);
+            return false;
+        }
+        eglDestroySurface(display,surface);
+        surface=next;
+        detached=!window;
+        return true;
+    }
     bool start(){
         display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if(!display || !eglInitialize(display,nullptr,nullptr) || !eglBindAPI(EGL_OPENGL_ES_API)) return false;
-        const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_WINDOW_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_NONE};
-        EGLConfig config;
+        const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_WINDOW_BIT|EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_NONE};
         EGLint count=0;
         if(!eglChooseConfig(display,attrs,&config,1,&count) || count!=1) return false;
         if(!output) return false;
@@ -31,6 +52,7 @@ struct Context {
         return context && surface && eglMakeCurrent(display,surface,surface,context);
     }
     ~Context(){
+        current=nullptr;
         if(!display) return;
         if(context && eglGetCurrentContext()==context)
             eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -43,7 +65,13 @@ struct Context {
 #define GPU(name) Java_dev_voxyquest_runtime_Gles_##name
 extern "C" {
 JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay(JNIEnv* env,jclass,jobject surface){
-    if(output || !surface) return false;
+    if(!surface) return false;
+    std::lock_guard<std::mutex> guard(displayLock);
+    if(output){
+        if(replacement) ANativeWindow_release(replacement);
+        replacement=ANativeWindow_fromSurface(env,surface);
+        return replacement!=nullptr;
+    }
     output=ANativeWindow_fromSurface(env,surface);
     return output!=nullptr;
 }
@@ -62,6 +90,7 @@ JNIEXPORT jint JNICALL GPU(nextPointer)(JNIEnv*,jclass){
     return event;
 }
 JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint h){
+    if(current && current->detached) return true;
     EGLDisplay display=eglGetCurrentDisplay();
     EGLSurface surface=eglGetCurrentSurface(EGL_DRAW);
     EGLint width=0,height=0;
@@ -84,6 +113,7 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
 JNIEXPORT jlong JNICALL GPU(open)(JNIEnv*,jclass){
     auto ctx=std::make_unique<Context>();
     if(!ctx->start()) return 0;
+    current=ctx.get();
     return reinterpret_cast<jlong>(ctx.release());
 }
 JNIEXPORT void JNICALL GPU(destroy)(JNIEnv*,jclass,jlong ptr){delete reinterpret_cast<Context*>(ptr);}
@@ -435,3 +465,9 @@ JNIEXPORT jint JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,
     return glGetError();
 }
 }
+
+#ifdef VOXY_XR
+#include "live_xr.h"
+#else
+extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv*,jclass){return false;}
+#endif
