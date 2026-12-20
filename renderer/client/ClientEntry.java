@@ -64,7 +64,9 @@ public final class ClientEntry {
                 names.load(input);
             }
             Files.deleteIfExists(root.resolve("client-history"));
-            String cp=System.getProperty("java.class.path");
+            // The system loader already owns bootstrap.jar. Giving Knot its manifest
+            // also imports a second copy of Fabric's entrypoint API.
+            String cp=root.resolve("client.jar").toString();
             try(var stream=ClientEntry.class.getResourceAsStream("/META-INF/MANIFEST.MF")){
                 for(String path:new java.util.jar.Manifest(stream).getMainAttributes().getValue("Class-Path").split(" "))
                     if(!path.isEmpty()) cp+=java.io.File.pathSeparator+root.resolve(path);
