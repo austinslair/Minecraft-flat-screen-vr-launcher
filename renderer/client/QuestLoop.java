@@ -6,7 +6,7 @@ import static dev.voxyquest.vivecraft.QuestProvider.FRAME;
 
 /** Wrap the outer game tick only. Vivecraft owns camera, tracking, GUI and both render passes. */
 public final class QuestLoop {
-    private static boolean inLoadingTick;
+    private static boolean inLoadingTick,enteredWorld;
     private static Object client;
     private static Method tick;
     private static boolean advance;
@@ -81,6 +81,16 @@ public final class QuestLoop {
         QuestRenderer.ready=null;
         VRState.VR_ENABLED=true;
         QuestProvider.controls(controls);
+        // Once per join, after the loading screen or demo prompt is dismissed.
+        // Opening inventory or returning from pause never renews the request.
+        var mc=(net.minecraft.class_310)client;
+        if(mc.field_1724==null){
+            if(enteredWorld) Gles.worldBoost(false);
+            enteredWorld=false;
+        }else if(!enteredWorld && mc.field_1755==null){
+            enteredWorld=true;
+            Gles.worldBoost(true);
+        }
         if(!VRState.VR_INITIALIZED){
             // Avoid building a second menu world while the integrated server starts.
             // Restore the preference immediately after Vivecraft initializes.

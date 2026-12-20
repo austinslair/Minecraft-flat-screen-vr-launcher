@@ -62,7 +62,15 @@ void main(){
     jclass bridge=nullptr;
     jmethodID render=nullptr,loadingPair=nullptr;
     XrView located[2]{};
-    XrTime displayTime=0;
+    XrTime displayTime=0,boostUntil=0;
+    void worldBoost(bool begin){
+        if(!setLevel || !active || (begin && (!focused || boostUntil))) return;
+        if(!begin && !boostUntil) return;
+        auto hint=begin?XR_PERF_SETTINGS_LEVEL_BOOST_EXT:XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
+        auto result=setLevel(session,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,hint);
+        boostUntil=(begin && result==XR_SUCCESS)?displayTime+12000000000LL:0;
+        INFO("World CPU hint %d result %d",int(hint),result);
+    }
     bool pending=false,called=false,loadingFailed=false;
     bool controls(){
         XrActionSetCreateInfo info{XR_TYPE_ACTION_SET_CREATE_INFO};
@@ -275,6 +283,7 @@ void main(){
         pollControls();
         pending=true;
         displayTime=state.predictedDisplayTime;
+        if(boostUntil && displayTime>=boostUntil) worldBoost(false);
         bool ok=true,pair=false;
         if(state.shouldRender){
             XrViewLocateInfo query{XR_TYPE_VIEW_LOCATE_INFO};
@@ -337,6 +346,7 @@ void main(){
             if(event.type!=XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) continue;
             auto state=reinterpret_cast<XrEventDataSessionStateChanged*>(&event)->state;
             focused=state==XR_SESSION_STATE_FOCUSED;
+            if(!focused && boostUntil) worldBoost(false);
             if(state==XR_SESSION_STATE_READY && !active){
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
                 begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
@@ -382,6 +392,9 @@ extern "C" JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_ClientActivity_0002
     }
 }
 extern "C" JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){exitRequested=true;}
+extern "C" JNIEXPORT void JNICALL GPU(worldBoost)(JNIEnv*,jclass,jboolean begin){
+    if(live) live->worldBoost(begin);
+}
 extern "C" JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv* env,jclass){
     return live && xrWanted && live->game==env && live->loadingFrame();
 }

@@ -739,6 +739,7 @@ JNIEXPORT jint JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,
 #ifdef VOXY_XR
 #include "quest_xr.h"
 #else
+extern "C" JNIEXPORT void JNICALL GPU(worldBoost)(JNIEnv*,jclass,jboolean){}
 extern "C" JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv*,jclass){return false;}
 extern "C" JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){}
 extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv*,jclass){return false;}

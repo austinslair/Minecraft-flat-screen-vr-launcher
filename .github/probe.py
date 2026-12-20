@@ -228,6 +228,26 @@ loop.write_text(loop.read_text().replace('if(task!=null && uploaded++==0) upload
                             throw new AssertionError("Missing Ogg header");
                     }
                     ClientEntry.stage("GLES indexed Ogg sound verified");
+                    // Use the live Minecraft loader to decode a second sound and
+                    // require a nonempty buffer in the current OpenAL context.
+                    var manager=((net.minecraft.class_310)client).method_1483();
+                    var engineField=net.minecraft.class_1144.class.getDeclaredField("field_5590");
+                    engineField.setAccessible(true);
+                    var engine=engineField.get(manager);
+                    var loaderField=engine.getClass().getDeclaredField("field_18947");
+                    loaderField.setAccessible(true);
+                    var loader=loaderField.get(engine);
+                    var load=loader.getClass().getDeclaredMethod("method_19743",net.minecraft.class_2960.class);
+                    load.setAccessible(true);
+                    var pending=(java.util.concurrent.CompletableFuture<?>)load.invoke(loader,
+                        net.minecraft.class_2960.method_60656("sounds/step/stone1.ogg"));
+                    var decoded=pending.get(25,java.util.concurrent.TimeUnit.SECONDS);
+                    var buffer=decoded.getClass().getDeclaredMethod("method_19686");
+                    buffer.setAccessible(true);
+                    int id=((java.util.OptionalInt)buffer.invoke(decoded)).orElseThrow();
+                    int bytes=org.lwjgl.openal.AL10.alGetBufferi(id,org.lwjgl.openal.AL10.AL_SIZE);
+                    if(bytes<=0) throw new AssertionError("Empty OpenAL buffer");
+                    ClientEntry.stage("GLES decoded Minecraft sound bytes "+bytes);
                 }
                 ClientEntry.stage("GLES starting VR during world join");
                 completedPairs=attempts=0;
@@ -335,6 +355,7 @@ marker='      echo "300 live frames and a terrain draw verified."'
 assert script.count(marker)==1
 emulator.write_text(script.replace(marker,marker+r"""
       grep -F 'GLES indexed Ogg sound verified' history.txt
+      grep -F 'GLES decoded Minecraft sound bytes ' history.txt
       adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > audio-engine.log
       grep -iE 'OpenAL|Sound engine|audio device|sound system|sounds.json|Failed to load sound' audio-engine.log | cut -c1-180 | head -15 || true
       grep -iF 'Sound engine started' audio-engine.log
