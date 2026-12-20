@@ -4,6 +4,7 @@
 #include <GLES3/gl3.h>
 #include <memory>
 #include <mutex>
+#include <atomic>
 #include <deque>
 #include <limits>
 
@@ -15,6 +16,7 @@ namespace {
 struct Context;
 thread_local Context* current=nullptr;
 std::mutex displayLock;
+std::atomic_int detachState{0};
 ANativeWindow* replacement=nullptr;
 ANativeWindow* output=nullptr;
 std::mutex inputLock;
@@ -64,6 +66,10 @@ struct Context {
 }
 #define GPU(name) Java_dev_voxyquest_runtime_Gles_##name
 extern "C" {
+JNIEXPORT jint JNICALL Java_dev_voxyquest_runtime_RuntimeService_detachPreview(JNIEnv*,jclass,jint command){
+    if(command) detachState.store(command>0?1:0);
+    return detachState.load();
+}
 JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay(JNIEnv* env,jclass,jobject surface){
     if(!surface) return false;
     std::lock_guard<std::mutex> guard(displayLock);
@@ -90,6 +96,9 @@ JNIEXPORT jint JNICALL GPU(nextPointer)(JNIEnv*,jclass){
     return event;
 }
 JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint h){
+    if(current && detachState.load()==1){
+        detachState.store(current->detached || current->changeSurface(nullptr)?2:-1);
+    }
     if(current && current->detached) return true;
     EGLDisplay display=eglGetCurrentDisplay();
     EGLSurface surface=eglGetCurrentSurface(EGL_DRAW);

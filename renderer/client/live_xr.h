@@ -10,8 +10,9 @@ struct LiveSession : Session<LiveSession> {
     bool active=false,focused=false;
     int w=0,h=0;
     GLuint read=0;
+    XrSpace head{};
     XrActionSet set{};
-    XrAction actions[7]{};
+    XrAction actions[8]{};
     float input[7]{};
     JNIEnv* game=nullptr;
     jclass bridge=nullptr;
@@ -22,10 +23,10 @@ struct LiveSession : Session<LiveSession> {
         strcpy(info.localizedActionSetName,"Minecraft");
         CHECK(xrCreateActionSet(instance,&info,&set));
         const char* paths[]={"left/input/thumbstick","right/input/thumbstick","right/input/trigger/value",
-            "left/input/trigger/value","right/input/a/click","right/input/b/click","left/input/x/click"};
-        const char* names[]={"move","turn","attack","use","jump","menu","inventory"};
-        XrActionSuggestedBinding bindings[7]{};
-        for(int i=0;i<7;++i){
+            "left/input/trigger/value","right/input/a/click","right/input/b/click","left/input/x/click","left/input/y/click"};
+        const char* names[]={"move","turn","attack","use","jump","menu","inventory","return_to_launcher"};
+        XrActionSuggestedBinding bindings[8]{};
+        for(int i=0;i<8;++i){
             XrActionCreateInfo action{XR_TYPE_ACTION_CREATE_INFO};
             action.actionType=i<2?XR_ACTION_TYPE_VECTOR2F_INPUT:i<4?XR_ACTION_TYPE_FLOAT_INPUT:XR_ACTION_TYPE_BOOLEAN_INPUT;
             strcpy(action.actionName,names[i]);
@@ -37,7 +38,7 @@ struct LiveSession : Session<LiveSession> {
         }
         XrInteractionProfileSuggestedBinding hints{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         CHECK(xrStringToPath(instance,"/interaction_profiles/oculus/touch_controller",&hints.interactionProfile));
-        hints.countSuggestedBindings=7;
+        hints.countSuggestedBindings=8;
         hints.suggestedBindings=bindings;
         CHECK(xrSuggestInteractionProfileBindings(instance,&hints));
         XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
@@ -53,7 +54,7 @@ struct LiveSession : Session<LiveSession> {
         sync.countActiveActionSets=1;sync.activeActionSets=&live;
         if(xrSyncActions(session,&sync)!=XR_SUCCESS) return;
         int bits=0;
-        for(int i=0;i<7;i++){
+        for(int i=0;i<8;i++){
             XrActionStateGetInfo get{XR_TYPE_ACTION_STATE_GET_INFO};
             get.action=actions[i];
             if(i<2){
@@ -75,6 +76,10 @@ struct LiveSession : Session<LiveSession> {
         ANativeActivity app{};
         app.vm=art;app.clazz=activity;
         if(!open(&app,current->config) || !controls()) return false;
+        XrReferenceSpaceCreateInfo viewSpace{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        viewSpace.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_VIEW;
+        viewSpace.poseInReferenceSpace.orientation.w=1;
+        CHECK(xrCreateReferenceSpace(session,&viewSpace,&head));
         XrSwapchainCreateInfo ci{};
         std::vector<GLuint> images;
         if(!makeChain(ci,images)) return false;
@@ -88,18 +93,22 @@ struct LiveSession : Session<LiveSession> {
         render=env->GetStaticMethodID(bridge,"eye","(III[F)J");
         return render!=nullptr;
     }
-    static bool draw(void* user,unsigned eye,const XrView& view,XrTime) noexcept{
+    static bool draw(void* user,unsigned eye,const XrView& view,XrTime time) noexcept{
         auto& s=*static_cast<LiveSession*>(user);
         auto env=s.game;
         GLint dest=0;
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&dest);
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         auto p=view.pose.position;auto q=view.pose.orientation;auto f=view.fov;
+        XrSpaceLocation center{XR_TYPE_SPACE_LOCATION};
+        if(xrLocateSpace(s.head,s.space,time,&center)!=XR_SUCCESS ||
+           !(center.locationFlags&XR_SPACE_LOCATION_POSITION_VALID_BIT)) return false;
+        auto mid=center.pose.position;
         float data[]={p.x,p.y,p.z,q.x,q.y,q.z,q.w,f.angleLeft,f.angleRight,f.angleDown,f.angleUp,
-            s.input[0],s.input[1],s.input[2],s.input[3],s.input[4]};
-        auto values=env->NewFloatArray(16);
+            s.input[0],s.input[1],s.input[2],s.input[3],s.input[4],mid.x,mid.y,mid.z};
+        auto values=env->NewFloatArray(19);
         if(!values) return false;
-        env->SetFloatArrayRegion(values,0,16,data);
+        env->SetFloatArrayRegion(values,0,19,data);
         jlong frame=env->CallStaticLongMethod(s.bridge,s.render,jint(eye),s.w,s.h,values);
         env->DeleteLocalRef(values);
         if(env->ExceptionCheck() || !frame) return false;
@@ -132,6 +141,7 @@ struct LiveSession : Session<LiveSession> {
         }
         if(!active){std::this_thread::sleep_for(std::chrono::milliseconds(8));return true;}
         pollControls();
+        if((int(input[4])&32)!=0) return false;
         bool sent=false;
         CHECK(stereo->frame(draw,this,sent));
         return !env->ExceptionCheck();
@@ -140,6 +150,7 @@ struct LiveSession : Session<LiveSession> {
         if(bridge) env->DeleteGlobalRef(bridge);
         if(read) glDeleteFramebuffers(1,&read);
         stereo.reset();
+        if(head) xrDestroySpace(head);
         if(set) xrDestroyActionSet(set);
         display=EGL_NO_DISPLAY; // borrowed EGL context belongs to Minecraft
         close();
@@ -164,6 +175,15 @@ extern "C" JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_ClientActivity_0002
 }
 extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     if(!current || (!xrWanted && !live && !current->detached)) return false;
+    if(!xrWanted && !live){
+        std::lock_guard<std::mutex> lock(displayLock);
+        if(replacement){
+            if(current->changeSurface(replacement)){ANativeWindow_release(output);output=replacement;}
+            else ANativeWindow_release(replacement);
+            replacement=nullptr;
+        }
+        return false;
+    }
     JNIEnv* androidEnv=nullptr;
     if(art->GetEnv(reinterpret_cast<void**>(&androidEnv),JNI_VERSION_1_6)!=JNI_OK &&
        art->AttachCurrentThread(&androidEnv,nullptr)!=JNI_OK) return false;
@@ -171,7 +191,7 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     ANativeWindow* window=nullptr;
     {
         std::lock_guard<std::mutex> lock(displayLock);
-        if(requested) next=androidEnv->NewLocalRef(requested);
+        if(requested && xrWanted) next=androidEnv->NewLocalRef(requested);
         else {window=replacement;replacement=nullptr;}
     }
     if(live && !androidEnv->IsSameObject(live->activity,next)){
@@ -192,6 +212,12 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     }
     if(!ok || !live->tick(env)){
         INFO("%s","Ending immersive client session");
+        if((int(live->input[4])&32)==0){
+            auto failClass=androidEnv->GetObjectClass(next);
+            auto failure=androidEnv->GetMethodID(failClass,"setResult","(I)V");
+            if(failure) androidEnv->CallVoidMethod(next,failure,jint(1));
+            androidEnv->DeleteLocalRef(failClass);
+        }
         live->shutdown(env,androidEnv);live.reset();
         auto cls=androidEnv->GetObjectClass(next);
         androidEnv->CallVoidMethod(next,androidEnv->GetMethodID(cls,"finish","()V"));

@@ -20,6 +20,12 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         catch(RemoteException ignored){onServiceDisconnected(null);}
     }
     protected void progressChanged(String step){}
+    protected void requestImmersive(){
+        if(!bound || service==null) return;
+        Message request=Message.obtain(null,17);
+        request.replyTo=progress;
+        try{service.send(request);}catch(RemoteException failure){onServiceDisconnected(null);}
+    }
     protected void restoreDisplay(android.view.Surface surface){
         if(!bound || service==null || !surface.isValid()) return;
         Message request=Message.obtain(null,16);

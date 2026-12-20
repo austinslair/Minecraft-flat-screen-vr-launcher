@@ -15,6 +15,7 @@ public final class RuntimeService extends Service {
     private boolean started;
     private volatile boolean displayReady;
     private static native void enqueuePointer(int action,int x,int y);
+    private static native int detachPreview(int command);
     private static native boolean bindDisplay(android.view.Surface surface);
     private String prefix="";
     private InputStream asset(String name) throws IOException {return getAssets().open(prefix+name);}
@@ -108,6 +109,23 @@ public final class RuntimeService extends Service {
     private final Messenger requests = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         if(message.what>=10 && message.what<=15){
             if(displayReady) enqueuePointer(message.what-10,message.arg1,message.arg2);
+            return true;
+        }
+        if(message.what==17 && displayReady){
+            Messenger reply=message.replyTo;
+            detachPreview(1);
+            Handler handler=new Handler(Looper.getMainLooper());
+            handler.post(new Runnable(){
+                int attempts;
+                public void run(){
+                    int state=detachPreview(0);
+                    if(state==2) report(reply,0,"Ready for OpenXR");
+                    else if(state<0 || ++attempts>=200){
+                        detachPreview(-1);
+                        report(reply,0,"Could not detach preview for VR");
+                    }else handler.postDelayed(this,25);
+                }
+            });
             return true;
         }
         if(message.what==16){

@@ -109,7 +109,7 @@ source = source.replace("            if(!Gles.xrFrame()){", """
             if(exercise){
                 exercise=false;
                 for(int i=0;i<2;i++){
-                    float[] test={i==0?-.032f:.032f,0,0,0,0,0,1,-.83f,.80f,-.82f,.81f,0,0,0,0,0};
+                    float[] test={i==0?-.032f:.032f,0,0,0,0,0,1,-.83f,.80f,-.82f,.81f,0,0,0,0,0,0,0,0};
                     if(eye(i,854,480,test)==0) throw new AssertionError("Missing eye output");
                 }
                 ClientEntry.stage("GLES stereo pair views="+views+" projections="+projections+" shift="+separation);
@@ -123,5 +123,5 @@ render_pass.write_text("import dev.voxyquest.runtime.LiveVr;\n" + render_pass.re
 script = emulator.read_text()
 marker = '      grep -q "^GLES terrain draw " history.txt'
 emulator.write_text(script.replace(marker,marker+"""
-      grep -E '^GLES stereo pair views=([2-9]|[1-9][0-9]+) projections=([2-9]|[1-9][0-9]+) shift=0.06' history.txt
+      grep -E '^GLES stereo pair views=([2-9]|[1-9][0-9]+) projections=([2-9]|[1-9][0-9]+) shift=0.03' history.txt
 """))

@@ -11,6 +11,20 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     private boolean running,immersive;
     private android.widget.Button vr;
     @Override protected void progressChanged(String step){
+        if("Ready for OpenXR".equals(step) && immersive){
+            try{
+                startActivityForResult(new android.content.Intent(this,Immersive.class)
+                    .addCategory("com.oculus.intent.category.VR"),83);
+            }catch(RuntimeException e){
+                immersive=false;
+                restoreDisplay(output.getHolder().getSurface());
+                status.setText("Could not open VR: "+e.getMessage());
+            }
+        }
+        if("Could not detach preview for VR".equals(step)){
+            immersive=false;
+            restoreDisplay(output.getHolder().getSurface());
+        }
         if(vr!=null && step!=null && step.contains("Terrain rendering started"))
             vr.setVisibility(android.view.View.VISIBLE);
     }
@@ -31,7 +45,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         super.onActivityResult(request,result,data);
         if(request==83){
             immersive=false;
-            status.setText("Returned from OpenXR  ·  Minecraft 1.21.11");
+            status.setText(result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft 1.21.11");
             restoreDisplay(output.getHolder().getSurface());
         }
     }
@@ -64,7 +78,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         panel.addView(output,1,size);
         android.content.Intent intent=new android.content.Intent(this,Immersive.class);
         intent.addCategory("com.oculus.intent.category.VR");
-        if(intent.resolveActivity(getPackageManager())!=null &&
+        if(getPackageManager().resolveActivity(intent,0)!=null &&
            getPackageManager().hasSystemFeature("android.hardware.vr.headtracking")){
             vr=new android.widget.Button(this);
             vr.setText("Enter VR  ·  Experimental");
@@ -72,8 +86,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             vr.setOnClickListener(v->{
                 if(!running || immersive) return;
                 immersive=true;
-                try{startActivityForResult(intent,83);}
-                catch(android.content.ActivityNotFoundException e){immersive=false;status.setText("VR activity unavailable");}
+                status.setText("Preparing OpenXR…");
+                requestImmersive();
             });
             panel.addView(vr,panel.indexOfChild(start));
         }

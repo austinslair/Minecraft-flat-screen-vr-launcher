@@ -30,7 +30,7 @@ public final class ClientPlatform implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
         boolean backend=RENDER.equals(name);
-        if("gfj".equals(name) || "ger".equals(name) || "hob".equals(name))
+        if("gfj".equals(name) || "hob".equals(name))
             return vrHooks(name,bytes);
         if(!backend && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
@@ -113,14 +113,12 @@ public final class ClientPlatform implements ClassFileTransformer {
                         }
                     };
                 }
-                if(name.equals("ger") && method.equals("a") && desc.endsWith(";ZZF)V")){
+                if(name.equals("hob") && !desc.equals("(F)Lorg/joml/Matrix4f;")){
                     return new MethodVisitor(Opcodes.ASM9,out){
-                        @Override public void visitInsn(int op){
-                            if(op==Opcodes.RETURN){
-                                super.visitVarInsn(Opcodes.ALOAD,0);
-                                super.visitMethodInsn(Opcodes.INVOKESTATIC,bridge,"camera","(Ljava/lang/Object;)V",false);
-                            }
-                            super.visitInsn(op);
+                        @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                            super.visitMethodInsn(op,owner,call,args,iface);
+                            if(owner.equals("ger") && call.equals("a") && args.equals("(Ldwo;Lcgk;ZZF)V"))
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,bridge,"camera","()V",false);
                         }
                     };
                 }

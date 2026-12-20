@@ -16,17 +16,20 @@ public final class LiveVr {
     private static float body;
     private static Vector3f origin;
     private static int held,oldWidth,oldHeight;
+    private static float cursorX,cursorY;
+    private static long cursorTime;
     private static final int[] buttons={GLFW_KEY_W,GLFW_KEY_S,GLFW_KEY_A,GLFW_KEY_D,GLFW_KEY_SPACE,
                                         GLFW_KEY_ESCAPE,GLFW_KEY_E,-1,-2};
     private static final class Binding {
         static final Object client;
-        static final Method position,rotate,place,orientation,yaw,setYaw,setPitch,target,color;
+        static final Method mainCamera,position,rotate,place,orientation,yaw,setYaw,setPitch,target,color;
         static final Field x,y,z,player,screen;
         static Field texture;
         static {
             try{
                 Class<?> mc=Class.forName("gfj"),cam=Class.forName("ger"),vec=Class.forName("ftm"),entity=Class.forName("cgk");
                 client=mc.getMethod("V").invoke(null);
+                mainCamera=Class.forName("hob").getMethod("p");
                 position=cam.getMethod("b");
                 rotate=cam.getDeclaredMethod("a",float.class,float.class);
                 place=cam.getDeclaredMethod("a",double.class,double.class,double.class);
@@ -83,7 +86,7 @@ public final class LiveVr {
             .mul(new Quaternionf(pose[3],pose[4],pose[5],pose[6]));
     }
     private static Vector3f angles(){return orientation().getEulerAnglesYXZ(new Vector3f());}
-    private static void controls(Object player) throws ReflectiveOperationException {
+    private static void controls(Object player,int width,int height) throws ReflectiveOperationException {
         if(Math.abs(pose[13])<.35f) latched=false;
         if(!latched && Math.abs(pose[13])>.75f){body+=Math.copySign(30f,pose[13]);latched=true;}
         int flags=(int)pose[15],bits=0;
@@ -95,11 +98,28 @@ public final class LiveVr {
             float previous=(float)Binding.yaw.invoke(player);
             Binding.setYaw.invoke(player,previous+(float)Math.IEEEremainder(desired-previous,360));
             Binding.setPitch.invoke(player,-degrees(a.x));
+            cursorTime=0;
+        }else{
+            long now=System.nanoTime();
+            if(cursorTime==0){cursorX=width*.5f;cursorY=height*.5f;}
+            float scale=width*Math.min(.05f,(now-cursorTime)*1e-9f);
+            cursorTime=now;
+            if(Math.abs(pose[11])>.15f) cursorX+=pose[11]*scale;
+            if(Math.abs(pose[12])>.15f) cursorY-=pose[12]*scale;
+            cursorX=Math.max(0,Math.min(width-1,cursorX));
+            cursorY=Math.max(0,Math.min(height-1,cursorY));
+            long win=ClientPlatform.window;
+            var cursor=glfwSetCursorPosCallback(win,null);
+            if(cursor!=null){
+                glfwSetCursorPosCallback(win,cursor);
+                cursor.invoke(win,cursorX,cursorY);
+            }
         }
         keys(bits|((flags&4)<<2)|((flags&8)<<2)|((flags&16)<<2)|((flags&3)<<7));
     }
-    public static void camera(Object cam) throws ReflectiveOperationException {
+    public static void camera() throws ReflectiveOperationException {
         if(pose==null || origin==null) return;
+        Object cam=Binding.mainCamera.invoke(renderer);
         var a=angles();
         Binding.rotate.invoke(cam,180f-degrees(a.y),-degrees(a.x));
         ((Quaternionf)Binding.orientation.invoke(cam)).set(orientation());
@@ -124,10 +144,10 @@ public final class LiveVr {
         pose=sample;
         try{
             if(player!=null && origin==null){
-                origin=new Vector3f(sample[0],sample[1],sample[2]);
+                origin=new Vector3f(sample[16],sample[17],sample[18]);
                 body=(float)Binding.yaw.invoke(player);
             }
-            if(index==0 && player!=null) controls(player);
+            if(index==0 && player!=null) controls(player,width,height);
             invoke();
             var texture=(GpuTexture)Binding.color.invoke(Binding.target.invoke(Binding.client));
             if(Binding.texture==null){
