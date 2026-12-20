@@ -119,9 +119,9 @@ source = source.replace("            if(!Gles.xrFrame()){", """
 source = source.replace("        Binding.place.invoke(cam,", "        views++;separation=Math.max(separation,shift.length());Binding.place.invoke(cam,")
 source = source.replace("        float l=(float)Math.tan", "        projections++;float l=(float)Math.tan")
 live.write_text(source)
-render_pass.write_text(render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;dev.voxyquest.runtime.LiveVr.exercise=true;"))
+render_pass.write_text("import dev.voxyquest.runtime.LiveVr;\n" + render_pass.read_text().replace("atlasChecked=true;", "atlasChecked=true;LiveVr.exercise=true;"))
 script = emulator.read_text()
 marker = '      grep -q "^GLES terrain draw " history.txt'
 emulator.write_text(script.replace(marker,marker+"""
-      grep -E '^GLES stereo pair views=[2-9][0-9]* projections=[2-9][0-9]* shift=0.06' history.txt
+      grep -E '^GLES stereo pair views=([2-9]|[1-9][0-9]+) projections=([2-9]|[1-9][0-9]+) shift=0.06' history.txt
 """))
