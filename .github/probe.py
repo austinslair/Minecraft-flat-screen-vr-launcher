@@ -112,10 +112,26 @@ s=p.read_text().replace('    private int fbo;', '''    private int fbo;
             }
         }
         int error=Gles.draw''').replace('check();Gles.scissor(x,y,w,h);','check();if(atlas && scissors++<3) stage("GLES atlas scissor "+x+" "+y+" "+w+" "+h);Gles.scissor(x,y,w,h);')
-p.write_text(s.replace('Gles.pipeline(id,pipeline.isCull()', 'Gles.pipeline(id,!pipeline.getLocation().toString().contains("animate_sprite") && pipeline.isCull()'))
-with zipfile.ZipFile('build/client/client.jar') as z:
-    for name in z.namelist():
-        if name.endswith(('.vsh','.fsh','.glsl')) and any(t in name for t in ('sprite','atlas','animate','blit')):
-            print('AtlasShader',name)
-            for line in z.read(name).decode().splitlines():
-                if 'sprite' in name: print('AtlasShader',line)
+s=s.replace('        if(error!=0)', '''        if(atlas && draws<=5){
+            var pix=java.nio.ByteBuffer.allocateDirect(4);
+            var tmp=Gles.texture(0x8058,1,1,1,1,false);
+            var slice=uniforms.get("SpriteAnimationInfo");
+            var data=Gles.map(encoder.buffer(slice).id,slice.offset(),slice.length(),true,false).order(java.nio.ByteOrder.nativeOrder());
+            int x=(int)data.getFloat(112)+22,y=(int)data.getFloat(116)+22;
+            Gles.unmap(encoder.buffer(slice).id);
+            for(int trial=0;trial<3;trial++){
+                if(trial>0){
+                    prepare(0);
+                    if(trial==1) Gles.uniform(programs.compile(pipeline,null).location("SpriteAnimationInfo",true),encoder.buffer(slice).id,slice.offset(),144);
+                    if(trial==2) Gles.uniform(programs.compile(pipeline,null).location("SpriteAnimationInfo",true),encoder.buffer(slice).id,slice.offset(),slice.length());
+                    Gles.draw(mode,buffer,bytes,first,count,instances);
+                }
+                Gles.blit(atlasId,tmp,0,0,x,y,0,0,1,1,false);
+                Gles.readPixel(tmp,pix);
+                stage("GLES atlas result "+draws+" trial "+trial+" "+Integer.toHexString(pix.getInt(0))+" "+x+" "+y+" indexed "+buffer+" "+bytes);
+            }
+            Gles.releaseTexture(tmp);
+        }
+        if(error!=0)''')
+s=s.replace('private boolean atlas;', 'private boolean atlas; private int atlasId;').replace('atlas=c.getLabel()', 'atlasId=c.id;atlas=c.getLabel()')
+p.write_text(s)
