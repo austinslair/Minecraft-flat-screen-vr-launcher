@@ -3,6 +3,7 @@ set -euo pipefail
 dst="$PWD/build/client"
 lib="$dst/lib/$ABI"
 mkdir -p "$lib" "$dst/assets/licenses"
+if [[ "${1:-}" != embed ]]; then python3 renderer/client/vivecraft/resolve.py "$dst"; fi
 cp "$RUNNER_TEMP/bindings-$ABI"/* "$lib/"
 cp "$RUNNER_TEMP/audio-$ABI"/{libopenal.so,OpenAL-Soft.txt} "$lib/"
 mv "$lib/"*.txt "$dst/assets/licenses"
