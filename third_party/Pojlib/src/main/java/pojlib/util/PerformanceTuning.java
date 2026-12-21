@@ -166,6 +166,32 @@ public final class PerformanceTuning {
         writeAtomically(file, GsonUtils.GLOBAL_GSON.toJson(object));
     }
 
+    /** One-time compatibility default. A player who re-enables batching keeps that choice. */
+    public static boolean stabilizeHud(File gameDir) throws IOException {
+        File cfg = new File(gameDir, "config/immediatelyfast.json");
+        File backup = new File(gameDir, "voxyquest-backups/immediatelyfast-before-hud.json");
+        if (!cfg.isFile() || backup.exists() || !new File(gameDir, "mods/Vivecraft.jar").isFile()) return false;
+        boolean minimap = false;
+        for (File jar : ModJarPatcher.modJars(gameDir)) {
+            String name = jar.getName().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]", "");
+            if (name.contains("xaero") && name.contains("minimap")) minimap = true;
+        }
+        if (!minimap) return false;
+        String original = new String(Files.readAllBytes(cfg.toPath()), StandardCharsets.UTF_8);
+        JsonElement parsed = JsonParser.parseString(original);
+        if (!parsed.isJsonObject()) return false;
+        JsonElement batching = parsed.getAsJsonObject().get("hud_batching");
+        if (batching == null || !batching.isJsonPrimitive() || !batching.getAsJsonPrimitive().isBoolean()
+                || !batching.getAsBoolean()) return false;
+        // Preserve comments, formatting and other optimization options.
+        String updated = original.replaceFirst("(?m)^(\\s*\"hud_batching\"\\s*:\\s*)true\\b", "$1false");
+        if (updated.equals(original)) return false;
+        Files.createDirectories(backup.getParentFile().toPath());
+        Files.copy(cfg.toPath(), backup.toPath());
+        writeAtomically(cfg, updated);
+        return true;
+    }
+
     static void updateSodiumBuilders(File file) throws IOException {
         if (!file.isFile()) return;
         JsonElement parsed;

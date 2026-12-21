@@ -91,8 +91,8 @@ public class JREUtils {
 
     public static void initJavaRuntime() {
         loadRuntimeLibrary("libjli.so", findInLdLibPath("libjli.so"));
-        if(!loadRuntimeLibrary("libjvm.so", "libjvm.so")){
-            loadRuntimeLibrary("libjvm.so (direct)", jvmLibraryPath+"/libjvm.so");
+        if (!loadRuntimeLibrary("libjvm.so (direct)", jvmLibraryPath + "/libjvm.so")) {
+            loadRuntimeLibrary("libjvm.so", "libjvm.so");
         }
         loadRuntimeLibrary("libverify.so", findInLdLibPath("libverify.so"));
         loadRuntimeLibrary("libjava.so", findInLdLibPath("libjava.so"));

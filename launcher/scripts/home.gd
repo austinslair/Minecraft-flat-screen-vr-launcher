@@ -983,6 +983,17 @@ func _selected_instance() -> Dictionary:
 			return instance
 	return {}
 
+func _renderer_note(selected: Dictionary) -> String:
+	if selected.is_empty() or not runtime.has_method("profile_renderer"):
+		return ""
+	var driver := str(runtime.call("profile_renderer", str(selected.get("loader", "fabric")), str(selected.get("version", ""))))
+	var label := str({"voxy": "Voxy GLES", "ltw": "LightThinWrapper", "mobileglues": "MobileGlues"}.get(driver, ""))
+	if label.is_empty():
+		return ""
+	if driver != "voxy" and runtime.get_renderer() == "voxy":
+		return "%s · Voxy GLES unavailable for this version" % label
+	return "Renderer · %s" % label
+
 func _update_play() -> void:
 	var selected := _selected_instance()
 	var vr_unavailable: bool = play_mode == "vr" and str(selected.get("loader", "fabric")) == "neoforge" and not runtime.get_neoforge_vr_versions().has(str(selected.get("version", "")))
@@ -997,7 +1008,7 @@ func _update_play() -> void:
 		var detail := "Open Instances to install Minecraft" if installed_instances.is_empty() else "Select a saved instance"
 		if not selected.is_empty():
 			detail = "%s %s  ·  Minecraft %s" % [_loader_label(selected), str(selected.get("loader_build", "")), str(selected.get("version", ""))]
-		ridge_menu.call("sync", selected_name, detail, $PlaybarCaption.text, $Play, play_mode)
+		ridge_menu.call("sync", selected_name, detail, $PlaybarCaption.text, $Play, play_mode, _renderer_note(selected))
 
 func _page_card(parent: Control, heading: String, description := "") -> VBoxContainer:
 	var panel := PanelContainer.new()
@@ -1805,7 +1816,7 @@ func _build_renderer_setting(parent: Control) -> void:
 		if RENDERERS[index][0] == current:
 			picker.select(index)
 	card.add_child(picker)
-	renderer_status = _make_label("Takes effect the next time you press Play.", 15, true)
+	renderer_status = _make_label(_renderer_note(_selected_instance()), 15, true)
 	card.add_child(renderer_status)
 	picker.item_selected.connect(_on_renderer_selected)
 	if runtime.has_method("has_voxy_preview") and runtime.has_voxy_preview():
@@ -1821,7 +1832,10 @@ func _open_voxy_preview() -> void:
 func _on_renderer_selected(index: int) -> void:
 	var saved: bool = runtime.set_renderer(str(RENDERERS[index][0]))
 	if is_instance_valid(renderer_status):
-		renderer_status.text = ("%s will be used next launch." % RENDERERS[index][1]) if saved else "Could not save the renderer choice."
+		var note := _renderer_note(_selected_instance())
+		renderer_status.text = (note if not note.is_empty() else "%s selected" % RENDERERS[index][1]) if saved else "Could not save the renderer choice."
+	if saved:
+		_update_play()
 
 func _render_settings_page() -> void:
 	_clear_workspace()

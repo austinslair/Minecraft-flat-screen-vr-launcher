@@ -189,6 +189,16 @@ open class MinecraftGameActivity : Activity() {
                     if (patched) Logger.getInstance().appendToLog(
                         "VoxyQuest launch: applied Vivecraft OpenXR compatibility fixes",
                     )
+                    if (instance.loaderId() == "fabric" && instance.versionName == "1.21.5") {
+                        runCatching {
+                            if (pojlib.util.VivecraftFrameFix.apply(gameDir, performance))
+                                Logger.getInstance().appendToLog("VoxyQuest installed OpenXR frame pairing")
+                        }.onFailure { Logger.getInstance().appendToLog("OpenXR frame guard skipped: ${it.message}") }
+                        runCatching {
+                            if (pojlib.util.PerformanceTuning.stabilizeHud(gameDir))
+                                Logger.getInstance().appendToLog("VoxyQuest disabled ImmediatelyFast HUD batching for Xaero in VR")
+                        }.onFailure { Logger.getInstance().appendToLog("HUD compatibility skipped: ${it.message}") }
+                    }
                     // Vivecraft's VR arms with Sodium 0.8 (compat/vivecraft VoxyQuestSodium).
                     val sodiumHelper = runCatching {
                         assets.open("voxyquest/compat/VoxyQuestSodium.bin").use { it.readBytes() }

@@ -117,10 +117,10 @@ func _action(key: String, caption: String, x: int, y: int, width: int, points: i
 	button.pressed.connect(callback)
 	add_child(button)
 
-func sync(title: String, detail: String, status: String, play: Button, mode: String) -> void:
+func sync(title: String, detail: String, status: String, play: Button, mode: String, renderer_note := "") -> void:
 	$Profile.text = title if not title.is_empty() else "Choose instance"
 	$Detail.text = detail
-	$Status.text = status.capitalize() if play.disabled and status != "CHOOSE AN INSTANCE" else ""
+	$Status.text = status.capitalize() if play.disabled and status != "CHOOSE AN INSTANCE" else renderer_note
 	$Play.disabled = play.disabled
 	$Play.tooltip_text = play.tooltip_text
 	for button in [$VR, $Flat]:

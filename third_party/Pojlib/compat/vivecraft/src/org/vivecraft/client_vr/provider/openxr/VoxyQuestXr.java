@@ -25,6 +25,30 @@ import org.lwjgl.system.MemoryUtil;
  * It also enables XR_KHR_visibility_mask, which VoxyQuestStencil reads the lens-hidden area from.
  */
 public final class VoxyQuestXr {
+    // The legacy provider polls and submits on the same render thread. Minecraft can
+    // render extra loading screens without another poll during a world transition.
+    private static XrSession pendingFrame;
+    private static boolean reportedExtraEnd;
+
+    public static int beginFrame(XrSession session, org.lwjgl.openxr.XrFrameBeginInfo info) {
+        int result = XR10.xrBeginFrame(session, info);
+        // XR_FRAME_DISCARDED also starts a new frame.
+        if (result >= 0) pendingFrame = session;
+        return result;
+    }
+
+    public static int endFrame(XrSession session, org.lwjgl.openxr.XrFrameEndInfo info) {
+        if (pendingFrame != session) {
+            if (!reportedExtraEnd) {
+                System.out.println("VoxyQuest OpenXR skipped an unmatched frame end");
+                reportedExtraEnd = true;
+            }
+            return XR10.XR_SUCCESS;
+        }
+        pendingFrame = null;
+        return XR10.xrEndFrame(session, info);
+    }
+
     private VoxyQuestXr() {}
 
     /** Replaces the flip() that finishes Vivecraft's list of enabled instance extensions. */

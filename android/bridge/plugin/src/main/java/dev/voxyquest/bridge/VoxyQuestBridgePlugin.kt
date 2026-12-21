@@ -446,6 +446,13 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
         return true
     }
 
+    @UsedByGodot
+    fun rendererForProfile(loader: String, version: String): String {
+        if (getRenderer() == "voxy" && loader == "fabric" &&
+            version in setOf("1.21.8", "1.21.10", "1.21.11")) return "voxy"
+        return selectedRenderer().id
+    }
+
     private fun selectedRenderer(): Renderer = Renderer.fromId(activity
         ?.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         ?.getString(KEY_RENDERER, null))
@@ -515,8 +522,8 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
             val instance = VoxyQuestInstaller.readRegistry().toArray().firstOrNull { it.instanceName == name }
                 ?: return false
             if (!VoxyQuestInstaller.isInstalled(instance)) return false
-            if (getRenderer() == "voxy" && instance.loaderId() == "fabric" &&
-                instance.versionName in setOf("1.21.8", "1.21.10", "1.21.11")) {
+            val effective = rendererForProfile(instance.loaderId(), instance.versionName)
+            if (effective == "voxy") {
                 val account = pojlib.API.currentAcc ?: return false
                 if (!account.isDemoMode && (account.expiresOn <= System.currentTimeMillis() ||
                         account.accessToken.isNullOrBlank() || account.uuid.isNullOrBlank())) return false
@@ -537,7 +544,7 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
                 host,
                 if (vr) MinecraftGameActivity::class.java else MinecraftFlatActivity::class.java,
             ).putExtra("instance_name", name)
-                .putExtra(MinecraftGameActivity.EXTRA_RENDERER, selectedRenderer().id)
+                .putExtra(MinecraftGameActivity.EXTRA_RENDERER, effective)
             host.startActivity(intent)
             // Keep the Godot host Activity alive behind Minecraft. Finishing the Godot Activity
             // tears down the process on Android, which also terminates the Minecraft Activity.

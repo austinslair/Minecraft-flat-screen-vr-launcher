@@ -283,6 +283,12 @@ func launch_minecraft_flat(instance_name: String) -> bool:
 	return _plugin_has_method(plugin, &"launchMinecraftFlat") and bool(plugin.launchMinecraftFlat(instance_name))
 
 ## Voxy selects a verified Fabric device or the saved compatibility driver.
+func profile_renderer(loader: String, version: String) -> String:
+	var plugin: Object = _refresh_plugin()
+	if _plugin_has_method(plugin, &"rendererForProfile"):
+		return str(plugin.rendererForProfile(loader, version))
+	return ""
+
 func get_renderer() -> String:
 	var plugin: Object = _refresh_plugin()
 	if not _plugin_has_method(plugin, &"getRenderer"):
