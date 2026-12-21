@@ -32,7 +32,7 @@ snapshot() {
 }
 snapshot
 adb exec-out screencap -p > phone.png
-adb shell wm size 1100x650
+adb shell wm size 640x410
 sleep 3
 snapshot
 grep -q 'text="LIBRARY"' screen.xml

@@ -164,7 +164,7 @@ public final class Home extends Activity {
             for(int i=0;i<3;i++){
                 final String v=VERSIONS[i];
                 boolean selected=version.equals(v);
-                row(rows,i*(rh+gap),listW,rh,title(v),"Fabric  ·  "+v,i,selected,()->{
+                row(rows,i*(rh+gap),listW,rh,title(v),wide?"Fabric  ·  "+v:"Fabric",i,selected,()->{
                     version=v;prefs.edit().putString("version",v).apply();update();
                 });
             }
@@ -263,7 +263,7 @@ public final class Home extends Activity {
         button(box,"Microsoft account",0,rh+gap,w,rh,size,LIME,INK,this::accountAction);
         button(box,"Export log",0,2*(rh+gap),w,rh,size,LIME,INK,this::export);
         button(box,"About VoxyQuest",0,3*(rh+gap),w,rh,size,LIME,INK,()->new AlertDialog.Builder(this)
-            .setTitle("VoxyQuest Alpha").setMessage("Voxy GLES  ·  OpenXR  ·  Java 21\n\nUse Menu or Back during desktop play to access VR controls. Each Fabric version has its own worlds and mods.")
+            .setTitle("VoxyQuest Meadow").setMessage("Voxy GLES  ·  OpenXR  ·  Java 21\n\nUse Menu or Back during desktop play to access VR controls. Each Fabric version has its own worlds and mods.")
             .setPositiveButton("Done",null).show());
     }
     @Override public void onBackPressed(){
