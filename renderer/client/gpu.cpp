@@ -6,6 +6,8 @@
 #include <memory>
 #include <mutex>
 #include <atomic>
+#include <thread>
+#include <chrono>
 #include <deque>
 #include <limits>
 
@@ -18,6 +20,8 @@ struct Context;
 thread_local Context* current=nullptr;
 std::mutex displayLock;
 std::atomic_int detachState{0};
+// Flat Android windows can disappear independently of the OpenXR activity.
+std::atomic_bool flatHidden{false},flatReplacement{false};
 std::atomic_bool vrRequest{false};
 ANativeWindow* replacement=nullptr;
 ANativeWindow* output=nullptr;
@@ -250,8 +254,15 @@ JNIEXPORT jboolean JNICALL GPU(fetchSound)(JNIEnv* game,jclass,jstring name){
     return ok;
 }
 JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay(JNIEnv* env,jclass cls,jobject surface){
-    if(!surface) return false;
     std::lock_guard<std::mutex> guard(displayLock);
+    if(!surface){
+        flatHidden=true;
+        if(replacement) ANativeWindow_release(replacement);
+        replacement=nullptr;
+        flatReplacement=false;
+        return true;
+    }
+    flatHidden=false;
     if(!serviceClass){
         env->GetJavaVM(&audioVm);
         serviceClass=static_cast<jclass>(env->NewGlobalRef(cls));
@@ -261,6 +272,7 @@ JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay
     if(output){
         if(replacement) ANativeWindow_release(replacement);
         replacement=ANativeWindow_fromSurface(env,surface);
+        flatReplacement=replacement!=nullptr;
         return replacement!=nullptr;
     }
     output=ANativeWindow_fromSurface(env,surface);
@@ -284,12 +296,38 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
     if(current && detachState.load()==1){
         detachState.store(current->detached || current->changeSurface(nullptr)?2:-1);
     }
+    // VR owns its own swapchains. Handle flat replacement only on the GL
+    // thread, before touching a potentially disconnected BufferQueue.
+    if(current && !current->detached && flatReplacement.exchange(false)){
+        std::lock_guard<std::mutex> lock(displayLock);
+        if(replacement){
+            if(replacement!=output && current->changeSurface(replacement)){
+                ANativeWindow_release(output);
+                output=replacement;
+            }else ANativeWindow_release(replacement);
+            replacement=nullptr;
+        }
+    }
     if(current && current->detached) return true;
+    if(flatHidden){
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        return true;
+    }
+    // The compositor may disconnect a surface before the Android callback.
+    // Only tolerate transient window errors, never GL errors or context loss.
+    static thread_local int missed=0;
+    auto windowLost=[](){
+        EGLint error=eglGetError();
+        if(error!=EGL_BAD_SURFACE && error!=EGL_BAD_NATIVE_WINDOW) return false;
+        if(++missed>40) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        return true;
+    };
     EGLDisplay display=eglGetCurrentDisplay();
     EGLSurface surface=eglGetCurrentSurface(EGL_DRAW);
     EGLint width=0,height=0;
     if(!eglQuerySurface(display,surface,EGL_WIDTH,&width) ||
-       !eglQuerySurface(display,surface,EGL_HEIGHT,&height)) return false;
+       !eglQuerySurface(display,surface,EGL_HEIGHT,&height)) return windowLost();
     GLint oldRead=0,oldDraw=0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&oldRead);
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&oldDraw);
@@ -302,7 +340,10 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
     if(ok) glBlitFramebuffer(0,0,w,h,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_LINEAR);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,oldRead);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw);
-    return ok && glGetError()==GL_NO_ERROR && eglSwapBuffers(display,surface);
+    if(!ok || glGetError()!=GL_NO_ERROR) return false;
+    if(!eglSwapBuffers(display,surface)) return windowLost();
+    missed=0;
+    return true;
 }
 JNIEXPORT jlong JNICALL GPU(open)(JNIEnv*,jclass){
     auto ctx=std::make_unique<Context>();

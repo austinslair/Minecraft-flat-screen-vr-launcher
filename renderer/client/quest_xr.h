@@ -62,6 +62,11 @@ void main(){
     jclass bridge=nullptr;
     jmethodID render=nullptr,loadingPair=nullptr;
     XrView located[2]{};
+    // Retain only the projection metadata. The runtime keeps the last released
+    // images until a later release, so a missed pair needs no texture copy.
+    XrCompositionLayerProjectionView lastPair[2]{};
+    XrTime lastPairTime=0;
+    bool trackedFrame=false;
     XrTime displayTime=0,boostUntil=0;
     void worldBoost(bool begin){
         if(!setLevel || !active || (begin && (!focused || boostUntil))) return;
@@ -290,6 +295,7 @@ void main(){
         if(XR_FAILED(xrBeginFrame(session,&begin))) return false;
         pollControls();
         pending=true;
+        trackedFrame=false;
         displayTime=state.predictedDisplayTime;
         if(boostUntil && displayTime>=boostUntil) worldBoost(false);
         bool ok=true,pair=false;
@@ -302,7 +308,8 @@ void main(){
             uint32_t count=0;
             constexpr auto valid=XR_VIEW_STATE_POSITION_VALID_BIT|XR_VIEW_STATE_ORIENTATION_VALID_BIT;
             ok=xrLocateViews(session,&query,&tracking,2,&count,located)==XR_SUCCESS && count==2;
-            if(ok && (tracking.viewStateFlags&valid)==valid) pair=renderPair(located,displayTime);
+            trackedFrame=ok && (tracking.viewStateFlags&valid)==valid;
+            if(trackedFrame) pair=renderPair(located,displayTime);
         }
         // A nested loading tick can consume this frame. Its successor also
         // finishes synchronously, so the outer callback must not end it again.
@@ -335,12 +342,26 @@ void main(){
                 ok=copyEye(i);
             }
             if(ok){end.layerCount=1;end.layers=&base;}
-        }
+        }else if(trackedFrame && focused && !game->ExceptionCheck() && lastPairTime>0 &&
+                 displayTime>lastPairTime && displayTime-lastPairTime<=30000000LL){
+            // Reproject with the original eye poses, keeping the image and pose together.
+            layer.views=lastPair;
+            end.layerCount=1;
+            end.layers=&base;
+        }else lastPairTime=0;
         auto outcome=xrEndFrame(session,&end);
         if(superResolution && end.layerCount && (outcome==XR_ERROR_LAYER_INVALID || outcome==XR_ERROR_VALIDATION_FAILURE)){
             superResolution=false;
             INFO("%s","Quest filter rejected, retaining standard projection");
         }else if(XR_FAILED(outcome)) return false;
+        if(pair){
+            lastPairTime=0;
+            if(ok && outcome==XR_SUCCESS){
+                lastPair[0]=projection[0];
+                lastPair[1]=projection[1];
+                lastPairTime=displayTime;
+            }
+        }
         return ok && !game->ExceptionCheck();
     }
     bool loadingFrame(){
@@ -365,6 +386,7 @@ void main(){
             if(event.type!=XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) continue;
             auto state=reinterpret_cast<XrEventDataSessionStateChanged*>(&event)->state;
             focused=state==XR_SESSION_STATE_FOCUSED;
+            if(!focused) lastPairTime=0;
             if(!focused && boostUntil) worldBoost(false);
             if(state==XR_SESSION_STATE_READY && !active){
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};

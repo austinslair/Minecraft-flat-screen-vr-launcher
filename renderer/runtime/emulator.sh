@@ -68,7 +68,7 @@ for i in {1..64}; do
         adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > client.log || adb shell run-as dev.voxyquest.client cat app_voxyclient/demo/logs/latest.log > client.log
         if grep -F "Cannot swap buffers" client.log; then exit 1; fi
       fi
-      if grep -iq "Close preview" screen.xml; then
+      if grep -iq 'content-desc="Minecraft desktop"' screen.xml; then
         adb exec-out screencap -p > welcome.png
         read -r px py < <(python3 renderer/client/tap.py)
         adb shell input tap "$px" "$py"
@@ -76,7 +76,7 @@ for i in {1..64}; do
         snapshot
       fi
       adb exec-out screencap -p > client-screen.png
-      if grep -iq "Close preview" screen.xml; then
+      if grep -iq 'content-desc="Minecraft desktop"' screen.xml; then
         read -r px py < <(python3 renderer/client/tap.py world)
         adb shell input tap "$px" "$py"
         for tick in {1..60}; do
@@ -130,8 +130,8 @@ for i in {1..64}; do
       grep -q "^GLES draw " history.txt
       grep -q "^GLES presented 60" history.txt
       grep -q "^GLES presented 300" history.txt
-      grep -qi "Close preview" screen.xml
-      grep -qi "Enter Vivecraft" screen.xml
+      grep -qi 'content-desc="Minecraft desktop"' screen.xml
+      if grep -Eiq 'text="(Close preview|Enter Vivecraft|VR Controls|Setup [0-9])' screen.xml; then exit 1; fi
       grep -q "^GLES terrain draw " history.txt
       adb shell pidof dev.voxyquest.client:openjdk >/dev/null
       adb shell run-as dev.voxyquest.client cat app_voxyclient/logs/latest.log > world.log

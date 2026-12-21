@@ -10,13 +10,16 @@ import pojlib.util.Constants
 
 /** Saves the captured launch log through Android's user-selected document location. */
 class LogExportActivity : Activity() {
+    private fun logFile(name: String): File =
+        if (name == "voxy-gles.txt") File(filesDir, name) else File(Constants.USER_HOME, name)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(TextView(this).apply { text = "Export VoxyQuest log…"; textSize = 22f })
         if (savedInstanceState == null) {
             val source = intent.getStringExtra("log_name")
-            if (source !in listOf("latestlog.txt", "previouslog.txt") ||
-                !File(Constants.USER_HOME, source!!).isFile) {
+            if (source !in listOf("latestlog.txt", "previouslog.txt", "voxy-gles.txt") ||
+                !logFile(source!!).isFile) {
                 showResult("No launch log is available yet.")
                 return
             }
@@ -39,10 +42,10 @@ class LogExportActivity : Activity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) { finish(); return }
         val sourceName = intent.getStringExtra("log_name")
-        if (sourceName !in listOf("latestlog.txt", "previouslog.txt")) { finish(); return }
+        if (sourceName !in listOf("latestlog.txt", "previouslog.txt", "voxy-gles.txt")) { finish(); return }
         Thread({
             val message = runCatching {
-                val source = File(Constants.USER_HOME, sourceName!!)
+                val source = logFile(sourceName!!)
                 check(source.isFile && source.length() > 0L) { "The launch log is empty." }
                 val target = contentResolver.openOutputStream(uri, "w")
                     ?: error("Could not write to the selected location.")

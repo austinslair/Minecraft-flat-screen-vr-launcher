@@ -149,6 +149,10 @@ public final class RuntimeService extends Service {
             });
             return true;
         }
+        if(message.what==18){
+            if(displayReady) bindDisplay(null);
+            return true;
+        }
         if(message.what==16){
             android.view.Surface replacement=message.getData().getParcelable("output");
             if(replacement!=null){

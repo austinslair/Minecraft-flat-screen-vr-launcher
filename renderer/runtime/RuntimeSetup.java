@@ -26,17 +26,53 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         request.replyTo=progress;
         try{service.send(request);}catch(RemoteException failure){onServiceDisconnected(null);}
     }
+    protected void suspendDisplay(){
+        if(!bound || service==null) return;
+        try{service.send(Message.obtain(null,18));}catch(RemoteException failure){onServiceDisconnected(null);}
+    }
     protected void restoreDisplay(android.view.Surface surface){
         if(!bound || service==null || !surface.isValid()) return;
         Message request=Message.obtain(null,16);
         request.getData().putParcelable("output",surface);
         try{service.send(request);}catch(RemoteException failure){onServiceDisconnected(null);}
     }
+    protected Path instanceDirectory;
+    private File reportFile;
     private long startedAt;
+    protected void beginReport(String version,boolean immersive){
+        reportFile=new File(getFilesDir(),"voxy-gles.txt");
+        try(FileWriter writer=new FileWriter(reportFile,false)){
+            writer.write("Voxy GLES / Fabric "+version+" / "+(instanceDirectory==null?"demo":"installed")
+                +" / "+(immersive?"VR":"desktop")+"\n");
+        }catch(IOException ignored){reportFile=null;}
+    }
+    // Only fixed milestones, exception types and method names. Never export
+    // game arguments, account fields, chat, file paths or arbitrary log lines.
+    protected void reportStage(String stage){
+        if(reportFile==null) return;
+        try(FileWriter writer=new FileWriter(reportFile,true)){
+            writer.write(stage+"\n");
+        }catch(IOException ignored){}
+    }
+    private void recordStop(String detail){
+        if(reportFile==null) return;
+        StringBuilder safe=new StringBuilder("Client stopped");
+        for(String line:detail.split("\n")){
+            String symbol=line.trim().split("[:( ]",2)[0];
+            if(line.matches("Android exit reason [0-9]+ +status -?[0-9]+")) safe.append("\n").append(line);
+            else if(symbol.matches("[a-zA-Z0-9_.$/]+(Error|Exception|Throwable)")) safe.append("\n").append(symbol);
+            else if(line.startsWith("at ") && line.contains("(")){
+                String frame=line.substring(3,line.indexOf('('));
+                if(frame.matches("[a-zA-Z0-9_.$/<>]+")) safe.append("\n  at ").append(frame);
+            }
+        }
+        reportStage(safe.toString());
+    }
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         if(client()){status.setText(message.getData().getString("step"));progressChanged(message.getData().getString("step"));}
         else status.append("\n"+message.getData().getString("step"));
         if (message.what == 1) {
+            if(client()) recordStop(String.valueOf(status.getText()));
             release();
             runtimeStopped();
             if (message.getData().getString("step").startsWith("PASS ")) {
@@ -115,7 +151,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         status.setText("Runtime stopped. Reading the last step…");
         new Thread(() -> {
             String details = failureDetails();
-            runOnUiThread(() -> status.setText(details));
+            runOnUiThread(() -> {recordStop(details);status.setText(details);});
         },"runtime-report").start();
     }
 
@@ -125,13 +161,14 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     // details, launch command or unrelated log messages on the capture screen.
     private String minecraftFailure(Path root){
         File newest=null;
-        for(String dir:new String[]{"demo/crash-reports","crash-reports"}){
-            File[] files=root.resolve(dir).toFile().listFiles();
+        Path game=instanceDirectory!=null?instanceDirectory:root.resolve("demo");
+        for(Path dir:new Path[]{game.resolve("crash-reports"),root.resolve("crash-reports")}){
+            File[] files=dir.toFile().listFiles();
             if(files==null) continue;
             for(File f:files) if(f.getName().startsWith("crash-") && f.getName().endsWith(".txt")
                     && f.lastModified()>=startedAt && (newest==null || f.lastModified()>newest.lastModified())) newest=f;
         }
-        for(File f:new File[]{newest,root.resolve("logs/latest.log").toFile(),root.resolve("demo/logs/latest.log").toFile()}){
+        for(File f:new File[]{newest,game.resolve("logs/latest.log").toFile(),root.resolve("logs/latest.log").toFile()}){
             if(f==null || f.lastModified()<startedAt) continue;
             try(RandomAccessFile in=new RandomAccessFile(f,"r")){
                 byte[] chunk=new byte[(int)Math.min(98304L,in.length())];

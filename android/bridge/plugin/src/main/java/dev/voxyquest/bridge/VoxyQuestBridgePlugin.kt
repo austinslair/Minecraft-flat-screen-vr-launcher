@@ -181,12 +181,17 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
         val previous = File(Constants.USER_HOME, "previouslog.txt")
         // Logger rotates the last game session when the launcher starts. An
         // empty/new launcher log should not hide the captured game log.
+        val voxy = activity?.let { File(it.filesDir, "voxy-gles.txt") }
         val candidates = listOf(latest, previous).filter { it.isFile && it.length() > 0L }
-        return candidates.firstOrNull { it.name == "latestlog.txt" &&
+        val compatibility = candidates.firstOrNull { it.name == "latestlog.txt" &&
             runCatching { it.useLines { lines -> lines.any { line -> line.contains("VoxyQuest launch: game activity created") } } }
                 .getOrDefault(false) }
             ?: candidates.firstOrNull { it.name == "previouslog.txt" }
             ?: candidates.firstOrNull()
+        if (voxy != null && voxy.isFile && voxy.length() > 0L &&
+            (compatibility == null || voxy.lastModified() >= compatibility.lastModified() ||
+             runCatching { compatibility.useLines { lines -> lines.none { it.contains("VoxyQuest launch: game activity created") } } }.getOrDefault(false))) return voxy
+        return compatibility
     }
 
     @UsedByGodot

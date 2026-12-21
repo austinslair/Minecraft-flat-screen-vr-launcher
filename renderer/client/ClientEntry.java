@@ -88,7 +88,7 @@ public final class ClientEntry {
                 // Select the official Vivecraft build in memory. Leave the launcher's
                 // legacy Vivecraft and all user archives untouched on disk.
                 System.setProperty("fabric.modsFolder",Files.createDirectories(root.resolve("managed-mods")).toString());
-                try(var jars=Files.list(game.resolve("mods"))){
+                try(var jars=Files.list(Files.createDirectories(game.resolve("mods")))){
                     for(Path jar:jars.sorted().toList()){
                         String name=jar.getFileName().toString();
                         if(name.startsWith(".") || !name.endsWith(".jar") || name.equalsIgnoreCase("Vivecraft.jar")

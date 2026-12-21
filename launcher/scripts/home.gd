@@ -1890,7 +1890,7 @@ func _render_settings_page() -> void:
 	settings_log_status = _make_label("", 15, true)
 	if bool(log_info.get("available", false)):
 		settings_log_status.text = "%s · %s KB available" % [
-			"Latest session" if str(log_info.get("name", "")) == "latestlog.txt" else "Previous session",
+			"Voxy GLES session" if log_info.get("name", "") == "voxy-gles.txt" else ("Latest session" if log_info.get("name", "") == "latestlog.txt" else "Previous session"),
 			str(ceili(float(log_info.get("bytes", 0)) / 1024.0))]
 	else:
 		settings_log_status.text = "No log yet. Launch Minecraft once to capture one."

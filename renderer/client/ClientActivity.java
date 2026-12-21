@@ -34,6 +34,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         if(id!=null){
             session=consume(id);
             if(session!=null){
+                instanceDirectory=new java.io.File(session[0]).toPath();
                 version=session[1];
                 autoPlay=true;
                 autoVr=getIntent().getBooleanExtra("immersive",false);
@@ -135,6 +136,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         }
         if("OpenXR unavailable in this build".equals(step) || "Could not detach preview for VR".equals(step))
             android.widget.Toast.makeText(this,step,android.widget.Toast.LENGTH_LONG).show();
+        if(step.startsWith("Setup ") || step.contains("Terrain rendering started") || step.equals("Ready for OpenXR"))
+            reportStage(step);
         if(autoVr && step.startsWith("Setup ")){
             autoVr=false;
             launchVr();
@@ -186,6 +189,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
         if(request==83 && running){
+            reportStage("OpenXR returned with result "+result);
             immersive=false;
             vr.setEnabled(true);
             status.setText(result==2?"Vivecraft could not load the native OpenXR bridge.":result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft "+version);
@@ -214,6 +218,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                 return true;
             }
         };
+        output.setContentDescription("Minecraft desktop");
         output.getHolder().addCallback(this);
         output.getHolder().setFixedSize(854,480);
         start.setEnabled(false);
@@ -351,6 +356,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         });
     }
     @Override protected void configure(Message request){
+        beginReport(version,autoVr);
         running=true;
         overlay.setVisibility(android.view.View.GONE);
         loading.setVisibility(android.view.View.VISIBLE);
@@ -413,5 +419,5 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         if(autoPlay){autoPlay=false;start.performClick();}
     }else if(!immersive) restoreDisplay(holder.getSurface());}
     @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height){}
-    @Override public void surfaceDestroyed(SurfaceHolder holder){if(running && !immersive) finish();}
+    @Override public void surfaceDestroyed(SurfaceHolder holder){if(running && !immersive && !isFinishing()) suspendDisplay();}
 }
