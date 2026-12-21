@@ -1,20 +1,31 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.voxyquest.client"
-    android:versionCode="4" android:versionName="0.4">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.voxyquest.fresh"
+    android:versionCode="1" android:versionName="Alpha">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
-    <!-- Match the ARM64 OpenJDK distribution's host for this diagnostic only. -->
-    <application android:debuggable="true" android:allowNativeHeapPointerTagging="false"
-        android:label="VoxyQuest Client Lab" android:allowBackup="false"
-        android:usesCleartextTraffic="false" android:extractNativeLibs="true"
+    <uses-feature android:glEsVersion="0x00030001" android:required="true"/>
+    <uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="false"/>
+    <application android:allowNativeHeapPointerTagging="false" android:label="VoxyQuest Alpha"
+        android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
-        <activity android:name="dev.voxyquest.runtime.ClientActivity" android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+        <activity android:name="dev.voxyquest.runtime.Home" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name="dev.voxyquest.runtime.ClientActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"/>
+        <activity android:name="dev.voxyquest.runtime.ClientActivity$Immersive" android:process=":openjdk"
+            android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="com.oculus.intent.category.VR"/>
+            </intent-filter>
+        </activity>
         <service android:name="dev.voxyquest.runtime.RuntimeService" android:exported="false" android:process=":openjdk"/>
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s"/>
     </application>
 </manifest>

@@ -1,15 +1,14 @@
-name: Android client startup
+name: VoxyQuest Alpha
 on:
   push:
-    branches: [renderer/native-stereo]
-    paths: ['renderer/client/**', 'renderer/runtime/**', '.github/workflows/client.yml']
+    branches: [main, renderer/native-stereo, fresh/voxy]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   client:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -52,6 +51,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bindings-$ABI"
           bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
       - name: Compile native bindings and package client
+        env:
+          VQ_KEYSTORE_B64: ${{ secrets.VQ_KEYSTORE_B64 }}
+          VQ_STORE_PASSWORD: ${{ secrets.VQ_STORE_PASSWORD }}
         run: bash renderer/client/build.sh
       - name: Verify real Minecraft window, GLES draw and 300 live swaps
         if: matrix.target == 'x86_64'
@@ -61,6 +63,7 @@ jobs:
         with:
           name: client-screen
           path: |
+            home.png
             client-screen.png
             welcome.png
             world.png
@@ -70,6 +73,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'aarch64'
         with:
-          name: VoxyQuest-Client
-          path: build/client/VoxyQuest-Client.apk
+          name: VoxyQuest-Alpha
+          path: build/client/VoxyQuest-Alpha.apk
           if-no-files-found: error

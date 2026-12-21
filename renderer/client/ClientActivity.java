@@ -23,6 +23,10 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             new android.os.Handler(host.getMainLooper()).postDelayed(()->consume(id),30000);
         }catch(RuntimeException failure){consume(id);throw failure;}
     }
+    static void demo(android.app.Activity host,String version,boolean vr){
+        host.startActivity(new android.content.Intent(host,ClientActivity.class)
+            .putExtra("demoVersion",version).putExtra("immersive",vr));
+    }
     private static synchronized String[] consume(String id){
         if(!id.equals(ticket)) return null;
         String[] data=pending;
@@ -40,40 +44,18 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                 autoVr=getIntent().getBooleanExtra("immersive",false);
             }
         }
+        if(id==null && getIntent().hasExtra("demoVersion")){
+            version=getIntent().getStringExtra("demoVersion");
+            autoPlay=true;
+            autoVr=getIntent().getBooleanExtra("immersive",false);
+        }
         super.onCreate(state);
         if(id!=null && session==null) finish();
     }
     private SurfaceView output;
     private String version="1.21.11";
-    private android.widget.Button versions;
     @Override protected String storage(){
         return "1.21.11".equals(version)?"voxyclient":"voxyclient-"+version;
-    }
-    private void addProfiles(LinearLayout actions){
-        java.util.List<String> profiles=new java.util.ArrayList<>();
-        profiles.add("1.21.11");
-        for(String candidate:new String[]{"1.21.10","1.21.8"}){
-            try(java.io.InputStream stream=getAssets().open("voxyclient/"+candidate+"/bootstrap.jar")){
-                profiles.add(candidate);
-            }catch(java.io.IOException missing){ /* Only packaged versions are selectable. */ }
-        }
-        if(profiles.size()==1) return;
-        String requested=getIntent().getStringExtra("voxyVersion");
-        if(profiles.contains(requested)) version=requested;
-        versions=new android.widget.Button(this);
-        versions.setText("Fabric "+version);
-        status.setText(description());
-        versions.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
-            .setTitle("Voxy GLES • Fabric demo • Separate saves")
-            .setSingleChoiceItems(profiles.toArray(new String[0]),profiles.indexOf(version),(dialog,index)->{
-                if(!running){
-                    version=profiles.get(index);
-                    versions.setText("Fabric "+version);
-                    status.setText(description());
-                }
-                dialog.dismiss();
-            }).show());
-        actions.addView(versions,new LinearLayout.LayoutParams(0,-2,1));
     }
     private boolean running,immersive;
     private android.widget.ScrollView overlay;
@@ -198,8 +180,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         }
     }
     @Override protected boolean client(){return true;}
-    @Override protected String title(){return "VoxyQuest   /   Voxy GLES";}
-    @Override protected String description(){return session!=null?"Fabric "+version+" · Preparing your instance":"Minecraft Java "+version+" demo in private storage. Tap menus or use a keyboard. First launch downloads game files, Fabric and Vivecraft 1.3.19.";}
+    @Override protected String title(){return "VoxyQuest";}
+    @Override protected String description(){return "Preparing Minecraft "+version;}
     @Override protected void preview(){}
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
@@ -229,7 +211,6 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         panel.removeView(start);
         panel.addView(actions,new LinearLayout.LayoutParams(-1,-2));
         actions.addView(start,new LinearLayout.LayoutParams(0,-2,1));
-        if(session==null) addProfiles(actions); else start.setText("Starting Minecraft…");
         vr=new android.widget.Button(this);
         vr.setText("Enter Vivecraft");
         vr.setVisibility(android.view.View.GONE);
@@ -365,10 +346,9 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             request.getData().putStringArray("instanceSession",session);
             session=null;
         }
-        if(versions!=null) versions.setVisibility(android.view.View.GONE);
         vr.setVisibility(android.view.View.VISIBLE);
         request.getData().putParcelable("output",output.getHolder().getSurface());
-        start.setText(getIntent().hasExtra("launchId")?"Close Minecraft":"Close preview");
+        start.setText("Close Minecraft");
         start.setEnabled(true);
         start.setOnClickListener(view -> finish());
     }

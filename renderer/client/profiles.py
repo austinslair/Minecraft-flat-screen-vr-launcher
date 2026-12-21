@@ -77,36 +77,3 @@ subprocess.run(['java','-Dvoxy.checkOnly=true','--add-exports=java.base/jdk.inte
     '-cp','check.jar:loader/*:../client.jar:../libraries/*','dev.voxyquest.runtime.FabricCheck',str((vr/'vivecraft.jar').resolve()),
     str((dst/'assets/voxyxr.jar').resolve()),version],cwd=vr,check=True)
 print('Fabric link check',version,flush=True)
-# NeoForge's patched 1.21.8 client uses Mojang class names, not Fabric intermediary.
-# Verify the named backend against a locally remapped copy. Never ship that client.
-if version=='1.21.8':
-    neo=dst/'neoforge'
-    neo.mkdir(exist_ok=True)
-    def named(source,target,*deps):
-        target.unlink(missing_ok=True)
-        run('java','-jar',vr/'remap.jar',source,target,dst/'client.map','target','source',*deps)
-    named(dst/'client.jar',neo/'client.jar')
-    named(classes/'device',neo/'device.jar',dst/'client.jar')
-    import zipfile
-    with zipfile.ZipFile(neo/'client.jar') as jar:
-        jar.getinfo('net/minecraft/client/Minecraft.class')
-    with zipfile.ZipFile(neo/'device.jar') as jar:
-        assert b'com/mojang/blaze3d/platform/NativeImage' in jar.read('Transfers.class')
-    print('Mapped NeoForge GPU device',version,flush=True)
-
-    # Resolve the Mojang names for the named loader from this game's mappings.
-    # Exercise the same constructor rewrites as Fabric without launching a JVM
-    # agent into a signed-in profile or distributing patched Minecraft classes.
-    owners={}
-    for row in (dst/'client.map').read_text().splitlines():
-        if row.endswith(':') and ' -> ' in row and not row.startswith(' '):
-            name,obf=row[:-1].split(' -> ')
-            owners[obf.replace('.','/')]=name.replace('.','/')
-    table={parts[2]:parts[1] for parts in
-           (row.split('\t') for row in (vr/'map.tiny').read_text().splitlines()) if parts[0]=='c'}
-    window='com/mojang/blaze3d/platform/Window'
-    device=owners[table['net/minecraft/class_10865']]
-    exports='--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED'
-    classpath=f'{neo}/device.jar:{neo}/client.jar:{classes}:{dst}/libraries/*'
-    run('javac',exports,'-proc:none','-cp',classpath,'-d',neo/'hooks',src/'NamedCheck.java')
-    run('java',exports,'-cp',f'{neo}/hooks:{classpath}','dev.voxyquest.runtime.NamedCheck',window,device)

@@ -49,5 +49,11 @@ jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ -DVOXY_CLIENT_ONLY \
     renderer/runtime/host.cpp -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxyhost.so"
-if [[ "${1:-}" != embed ]]; then bash renderer/runtime/package.sh "$dst" client; fi
-
+if [[ "$TARGET" == aarch64 ]]; then
+    for version in 1.21.8 1.21.10; do
+        python3 renderer/client/profiles.py "$version" "$ABI"
+        mkdir -p "$dst/assets/$version"
+        cp "build/gles-$version/assets/"{bootstrap.jar,client.txt,index.txt,objects.txt,libraries.txt,voxyxr.jar,fabric.txt} "$dst/assets/$version/"
+    done
+fi
+bash renderer/runtime/package.sh "$dst"

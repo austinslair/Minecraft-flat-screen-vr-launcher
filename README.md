@@ -1,65 +1,19 @@
-<div align="center">
+# VoxyQuest Alpha
 
-<img src="assets/voxyquest-banner.svg" alt="VoxyQuest banner" width="100%">
+Standalone Android launcher for Minecraft Java Edition on Quest. Voxy GLES renders desktop Minecraft and OpenXR stereo views with official Vivecraft 1.3.19 and Fabric Loader 0.18.1.
 
-# VoxyQuest
+## Play
 
-**A VR-native Minecraft launcher for standalone headsets, with VR and flat-screen play modes.**
+Choose Minecraft 1.21.11, 1.21.10 or 1.21.8. Each version has a separate game folder. Select desktop or VR, sign in with a Microsoft account that owns Java Edition, or play the separate demo. Use Back or Menu for VR controls and exit. Game files are downloaded from their respective providers on first launch.
 
-### Download
+This build installs as `dev.voxyquest.fresh`. It does not import existing accounts, mods or worlds. Uninstalling clears the new app's private data.
 
-[![Download VoxyQuest APK](https://img.shields.io/badge/Download-VoxyQuest%20APK-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest/download/VoxyQuest-Quest.apk)
+## Build
 
-[Latest release](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest) · [All releases](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases)
+Run the VoxyQuest Alpha workflow. The ARM64 artifact is the Quest APK. An x86 emulator exercises demo startup and world entry. The native launcher lives in `launcher/`. The Java 21 runtime, Fabric adapter, graphics backend, OpenXR session and build scripts live in `renderer/`. No Minecraft client JAR is included.
 
-**Current test release:** `v0.1.0-alpha.25` · Meta Quest APK
+Set repository secrets `VQ_KEYSTORE_B64` (single-key keystore) and `VQ_STORE_PASSWORD` (matching key and store password) before distributing updateable builds. Without these the workflow uses a temporary test key and subsequent builds cannot upgrade in place. Keep signing keys outside source control.
 
-</div>
+Microsoft device authorization uses the project's public client registration. A different registration must support personal accounts and device authorization and be approved for Minecraft services. The app encrypts the refresh token with Android Keystore and passes the short-lived game token to the private game process.
 
-VoxyQuest is being built as a headset-native launcher instead of a normal desktop-style launcher window. The launcher shell is now based on **Godot 4.7.2 + OpenXR**. Minecraft runtime work is kept behind an Android bridge so the UI can evolve without becoming coupled to launcher internals.
-
-## Current architecture
-
-```text
-Godot / OpenXR launcher shell
-        |
-        v
-VoxyQuest Android bridge
-        |
-        v
-Pojlib host adapter
-        |
-        v
-Minecraft Java runtime + Vivecraft / flat-screen mode
-```
-
-The Godot project lives in `launcher/`. The Android bridge source lives in `android/bridge/`. Pojlib remains pinned under `third_party/Pojlib`.
-
-## Current status
-
-The repository now contains a bootable Godot XR project skeleton, a Godot Android plugin bridge, an Android/OpenXR export preset, and CI that checks the bridge build and Godot project import.
-
-Pojlib is **not directly engine-neutral yet**: its current upstream code still references `UnityPlayerActivity`. VoxyQuest therefore treats Pojlib as the runtime core behind a host adapter instead of letting the Godot UI call Pojlib directly. See `docs/GODOT_INTEGRATION.md`.
-
-## Development targets
-
-- VR-native launcher UI in Godot
-- Meta Quest / Android arm64 OpenXR startup
-- controller and headset tracking
-- Minecraft VR launch through Vivecraft/OpenXR
-- flat-screen Minecraft rendered as a VR panel later
-- instance, mod-loader, and settings management
-
-## Repository layout
-
-```text
-.
-├── launcher/              # Godot XR launcher project
-├── android/bridge/        # Godot Android plugin / runtime bridge
-├── third_party/Pojlib/    # pinned Minecraft launcher core
-├── docs/
-├── assets/
-└── .github/workflows/
-```
-
-Use Godot **4.7.2 stable** for the launcher project. The project uses the Mobile renderer and OpenXR.
+Unofficial project. Minecraft belongs to Mojang and Microsoft. Native dependency notices are packaged under assets/voxyclient/licenses.
