@@ -5,7 +5,7 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.widget.LinearLayout;
 
-/** A live loading preview. The private service exits when this view is closed. */
+/** Desktop Minecraft window and Vivecraft handoff. The private service exits when this view is closed. */
 public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.Callback {
     // The launcher and this non-exported Activity share a process. Only a
     // single-use opaque ID crosses ActivityManager. Never persist credentials.
@@ -75,10 +75,49 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         actions.addView(versions,new LinearLayout.LayoutParams(0,-2,1));
     }
     private boolean running,immersive;
+    private android.widget.ScrollView overlay;
+    private android.widget.TextView loading;
+
+    @Override protected void showPanel(LinearLayout panel){
+        // Keep a single surface attached throughout startup, play and OpenXR return.
+        android.widget.FrameLayout root=new android.widget.FrameLayout(this);
+        root.setBackgroundColor(android.graphics.Color.BLACK);
+        root.addView(output,new android.widget.FrameLayout.LayoutParams(-1,-1,android.view.Gravity.CENTER));
+        loading=new android.widget.TextView(this);
+        loading.setGravity(android.view.Gravity.CENTER);
+        loading.setTextColor(android.graphics.Color.WHITE);
+        loading.setTextSize(17);
+        loading.setText("Starting Minecraft…");
+        root.addView(loading,new android.widget.FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
+        overlay=new android.widget.ScrollView(this);
+        overlay.addView(panel);
+        overlay.setVisibility(autoPlay?android.view.View.GONE:android.view.View.VISIBLE);
+        loading.setVisibility(autoPlay?android.view.View.VISIBLE:android.view.View.GONE);
+        root.addView(overlay,new android.widget.FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
+        setContentView(root);
+    }
+
+    @Override public void onBackPressed(){
+        if(!running || immersive){super.onBackPressed();return;}
+        new android.app.AlertDialog.Builder(this)
+            .setItems(new String[]{"Resume","Enter Vivecraft","VR Controls","Close Minecraft"},
+                (dialog,which)->{
+                    if(which==1) launchVr();
+                    else if(which==2) showControls();
+                    else if(which==3) finish();
+                }).show();
+    }
+
+    private void showFailure(){
+        loading.setVisibility(android.view.View.GONE);
+        overlay.setVisibility(android.view.View.VISIBLE);
+    }
+
     private android.widget.Button vr;
     @Override protected void runtimeStopped(){
         running=false;
         immersive=false;
+        showFailure();
         vr.setVisibility(android.view.View.GONE);
     }
     private void launchVr(){
@@ -89,6 +128,13 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         requestImmersive();
     }
     @Override protected void progressChanged(String step){
+        if(loading.getVisibility()==android.view.View.VISIBLE){
+            if(step.startsWith("Setup ") || step.startsWith("Loading Minecraft resources") ||
+               step.contains("Terrain rendering started")) loading.setVisibility(android.view.View.GONE);
+            else loading.setText(step);
+        }
+        if("OpenXR unavailable in this build".equals(step) || "Could not detach preview for VR".equals(step))
+            android.widget.Toast.makeText(this,step,android.widget.Toast.LENGTH_LONG).show();
         if(autoVr && step.startsWith("Setup ")){
             autoVr=false;
             launchVr();
@@ -114,6 +160,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                 vr.setEnabled(true);
                 restoreDisplay(output.getHolder().getSurface());
                 status.setText("Could not open VR: "+e.getMessage());
+                android.widget.Toast.makeText(this,status.getText(),android.widget.Toast.LENGTH_LONG).show();
             }
         }
         if("Could not detach preview for VR".equals(step)){
@@ -142,6 +189,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             immersive=false;
             vr.setEnabled(true);
             status.setText(result==2?"Vivecraft could not load the native OpenXR bridge.":result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft "+version);
+            if(result==1 || result==2) android.widget.Toast.makeText(this,status.getText(),android.widget.Toast.LENGTH_LONG).show();
             restoreDisplay(output.getHolder().getSurface());
         }
     }
@@ -152,8 +200,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
             @Override protected void onMeasure(int widthSpec,int heightSpec){
-                int width=Math.min(MeasureSpec.getSize(widthSpec),getResources().getDisplayMetrics().heightPixels*3/4*854/480);
-                setMeasuredDimension(width,Math.max(1,width*480/854));
+                int width=Math.min(MeasureSpec.getSize(widthSpec),MeasureSpec.getSize(heightSpec)*854/480);
+                setMeasuredDimension(Math.max(1,width),Math.max(1,width*480/854));
             }
             @Override public boolean onTouchEvent(android.view.MotionEvent event){
                 if(!running) return false;
@@ -169,9 +217,6 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         output.getHolder().addCallback(this);
         output.getHolder().setFixedSize(854,480);
         start.setEnabled(false);
-        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,-2);
-        size.gravity=android.view.Gravity.CENTER_HORIZONTAL;
-        panel.addView(output,1,size);
         // This is an explicit, private activity. A package-manager query or
         // optional headtracking feature is not a reliable OpenXR capability test.
         LinearLayout actions=new LinearLayout(this);
@@ -307,6 +352,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     }
     @Override protected void configure(Message request){
         running=true;
+        overlay.setVisibility(android.view.View.GONE);
+        loading.setVisibility(android.view.View.VISIBLE);
         request.getData().putString("voxyVersion",version);
         if(session!=null){
             request.getData().putStringArray("instanceSession",session);
@@ -342,6 +389,10 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         }
     }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        if(running && !immersive && event.getKeyCode()==android.view.KeyEvent.KEYCODE_MENU){
+            if(event.getAction()==android.view.KeyEvent.ACTION_UP && !event.isCanceled()) onBackPressed();
+            return true;
+        }
         int code=key(event.getKeyCode());
         int action=event.getAction();
         if(!running || code<0 || action>1) return super.dispatchKeyEvent(event);

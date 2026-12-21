@@ -1193,6 +1193,10 @@ public class GLFW
     public static void internalWindowSizeChanged(long window, int w, int h) {
         try {
             internalChangeMonitorSize(w, h);
+            // Android resize callbacks may arrive without a GLFW handle while
+            // the flat surface transfers to OpenXR. Never resize a dead window.
+            if (window == 0 && mGLFWWindowMap.size() == 1) window = mGLFWWindowMap.keyAt(0);
+            if (window == 0 || mGLFWWindowMap.get(window) == null) return;
             glfwSetWindowSize(window, mGLFWWindowWidth, mGLFWWindowHeight);
         }catch (Exception e) {
             e.printStackTrace();

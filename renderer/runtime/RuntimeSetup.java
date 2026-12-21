@@ -38,6 +38,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         else status.append("\n"+message.getData().getString("step"));
         if (message.what == 1) {
             release();
+            runtimeStopped();
             if (message.getData().getString("step").startsWith("PASS ")) {
                 try { preview(); }
                 catch (Exception error) { status.setText("Preview failed: "+error); }
@@ -79,10 +80,18 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
             start.setEnabled(false);
             status.setText("Starting isolated runtime…");
             bound = bindService(new Intent(this,RuntimeService.class),this,BIND_AUTO_CREATE);
-            if (!bound) status.append("\nCould not start the Android service.");
+            if (!bound) {
+                status.append("\nCould not start the Android service.");
+                release();
+                runtimeStopped();
+            }
         });
         panel.addView(start);
         preparePanel(panel);
+        showPanel(panel);
+    }
+
+    protected void showPanel(LinearLayout panel) {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);
