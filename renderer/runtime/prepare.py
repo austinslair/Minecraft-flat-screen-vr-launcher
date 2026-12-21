@@ -39,11 +39,11 @@ with ZipFile(assets/'runtime.zip','w',ZIP_DEFLATED) as z:
         if path.is_file():
             z.write(path, path.relative_to(jre))
 
-target = sys.argv[4] if len(sys.argv)>4 and sys.argv[3]=='client' else '1.21.11'
-if target not in ('1.21.11','1.21.10','1.21.8'):
-    raise ValueError('Unsupported GPU profile '+target)
+mc_version = sys.argv[4] if len(sys.argv)>4 and sys.argv[3]=='client' else '1.21.11'
+if mc_version not in ('1.21.11','1.21.10','1.21.8'):
+    raise ValueError('Unsupported GPU profile '+mc_version)
 manifest = json.loads(get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'))
-entry = next(v for v in manifest['versions'] if v['id']==target)
+entry = next(v for v in manifest['versions'] if v['id']==mc_version)
 def verified(info):
     data = get(info['url'])
     if hashlib.sha1(data).hexdigest()!=info['sha1']:
@@ -62,7 +62,7 @@ libraries = root/'libraries'
 libraries.mkdir(exist_ok=True)
 def resolve(lib):
     # Fabric supplies its own matching ASM set. Knot rejects duplicate classes.
-    if target!="1.21.11" and lib["name"].startswith("org.ow2.asm:"): return None
+    if mc_version!="1.21.11" and lib["name"].startswith("org.ow2.asm:"): return None
     item = lib.get('downloads',{}).get('artifact')
     # Unix-common contains the Java interfaces used even by the local server.
     # Exclude classified transports carrying desktop JNI implementations.
@@ -78,7 +78,7 @@ with ThreadPoolExecutor(6) as pool:
     lines = list(filter(None,pool.map(resolve,version['libraries'])))
 (assets/'libraries.txt').write_text('\n'.join(lines)+'\n')
 print('Java dependencies',len(lines))
-if 'client' in sys.argv[3:] and target=='1.21.11':
+if 'client' in sys.argv[3:] and mc_version=='1.21.11':
     with ZipFile(next(libraries.glob('netty-transport-native-unix-common-*.jar'))) as unix:
         assert 'io/netty/channel/unix/UnixChannel.class' in unix.namelist()
         assert not any(n.endswith(('.so','.dll','.dylib')) for n in unix.namelist())
@@ -119,9 +119,9 @@ for line in mapping.splitlines():
         key = name.split('.')[-1]
         if key in types and name.startswith('net.minecraft.'):
             symbols[key] = target
-if target=='1.21.11':
+if mc_version=='1.21.11':
     assert types <= symbols.keys()
-symbols['minecraftVersion']=target
+symbols['minecraftVersion']=mc_version
 if 'client' in sys.argv[3:]:
     index=version['assetIndex']
     data=verified(index)
