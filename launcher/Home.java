@@ -103,11 +103,11 @@ public final class Home extends Activity {
         else message.setText("Use the Microsoft account that owns Minecraft Java Edition.");
     }
     private void update(){
-        account.setText(busy?"Cancel sign-in":player!=null?player.name+"   ·   Sign out":
-            auth.remembered()?"Reconnect or switch account":"Sign in with Microsoft");
+        account.setVisibility(busy || player!=null || auth.remembered()?View.VISIBLE:View.GONE);
+        account.setText(busy?"Cancel sign-in":player!=null?player.name+"   ·   Sign out":"Reconnect or switch account");
         profile.setText("Fabric   "+version+"     ▾");
         mode.setText(vr?"Mode    /    Vivecraft VR   ↔":"Mode    /    Desktop   ↔");
-        launch.setText(busy?"Connecting…":player==null?"Sign in to play":vr?"Play in VR":"Play Minecraft");
+        launch.setText(busy?"Connecting…":player==null?"Sign in with Microsoft":vr?"Play in VR":"Play Minecraft");
         launch.setEnabled(!busy&&!opening);
     }
     private void chooseVersion(){
@@ -142,8 +142,8 @@ public final class Home extends Activity {
         message.setText(restore?"Checking your Minecraft account…":"Requesting a Microsoft code…");
         pending=worker.submit(()->{
             try{
-                Microsoft.Player result=restore?auth.restore():auth.login(code->runOnUiThread(()->{
-                    if(ticket==generation) showCode(code);
+                Microsoft.Player result=restore?auth.restore():auth.login((code,address)->runOnUiThread(()->{
+                    if(ticket==generation) showCode(code,address);
                 }));
                 runOnUiThread(()->{
                     if(ticket!=generation)return;
@@ -163,8 +163,8 @@ public final class Home extends Activity {
             }
         });
     }
-    private void showCode(String code){
-        TextView t=label("Go to microsoft.com/link and enter\n\n"+code+"\n\nReturn here after signing in.",18,0xfff3fffc,true);
+    private void showCode(String code,String address){
+        TextView t=label("Go to "+address+" and enter\n\n"+code+"\n\nReturn here after signing in.",18,0xfff3fffc,true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(20),dp(18),dp(20),dp(18));
         t.setBackgroundColor(0xff132c38);
@@ -179,8 +179,8 @@ public final class Home extends Activity {
             getSystemService(ClipboardManager.class).setPrimaryClip(data);
         });
         prompt.getButton(-1).setOnClickListener(v->{
-            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.microsoft.com/link")));}
-            catch(ActivityNotFoundException missing){Toast.makeText(this,"Use microsoft.com/link on another device.",Toast.LENGTH_LONG).show();}
+            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(address)));}
+            catch(ActivityNotFoundException missing){Toast.makeText(this,"Use "+address+" on another device.",Toast.LENGTH_LONG).show();}
         });
     }
     private void play(boolean demo){
@@ -189,12 +189,12 @@ public final class Home extends Activity {
         if(!demo && (player==null||!player.active())){
             connect(auth.remembered(),true);return;
         }
-        File dir=new File(getFilesDir(),(demo?"trial/":"instances/")+version);
+        if(demo){opening=true;update();ClientActivity.demo(this,version,vr);return;}
+        File dir=new File(getFilesDir(),"instances/"+version);
         File mods=new File(dir,"mods");
         if(!mods.isDirectory()&&!mods.mkdirs()){message.setText("Cannot create game folder. Check free space.");return;}
         opening=true;update();
-        if(demo)ClientActivity.demo(this,version,vr);
-        else ClientActivity.play(this,new String[]{dir.getPath(),version,player.name,player.id,player.token,"false"},vr);
+        ClientActivity.play(this,new String[]{dir.getPath(),version,player.name,player.id,player.token,"false"},vr);
     }
     @Override protected void onResume(){super.onResume();opening=false;if(launch!=null)update();}
     @Override protected void onDestroy(){

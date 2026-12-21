@@ -47,7 +47,7 @@ fi
     -landroid -lEGL -lGLESv3 -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxygpu.so"
 jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$dst" client.properties
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
-    -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ -DVOXY_CLIENT_ONLY \
+    -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ \
     renderer/runtime/host.cpp -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxyhost.so"
 if [[ "$TARGET" == aarch64 ]]; then
     for version in 1.21.8 1.21.10; do

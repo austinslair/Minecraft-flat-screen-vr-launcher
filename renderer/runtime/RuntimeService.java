@@ -18,7 +18,7 @@ public final class RuntimeService extends Service {
     private static native void enqueuePointer(int action,int x,int y);
     private static native int detachPreview(int command);
     private static native boolean bindDisplay(android.view.Surface surface);
-    private String prefix="";
+    private static final String prefix="voxyclient/";
     private String profile="";
     private InputStream asset(String name) throws IOException {
         boolean shared=name.startsWith("native/") || name.equals("runtime.zip");
@@ -130,7 +130,7 @@ public final class RuntimeService extends Service {
         }
         if(message.what==17){
             if(!displayReady || !hasOpenXR){
-                report(message.replyTo,0,displayReady?"OpenXR unavailable in this build":"Could not detach preview for VR");
+                report(message.replyTo,0,displayReady?"OpenXR unavailable in this build":"Could not switch to VR");
                 return true;
             }
             Messenger reply=message.replyTo;
@@ -143,7 +143,7 @@ public final class RuntimeService extends Service {
                     if(state==2) report(reply,0,"Ready for OpenXR");
                     else if(state<0 || ++attempts>=200){
                         detachPreview(-1);
-                        report(reply,0,"Could not detach preview for VR");
+                        report(reply,0,"Could not switch to VR");
                     }else handler.postDelayed(this,25);
                 }
             });
@@ -163,13 +163,13 @@ public final class RuntimeService extends Service {
         }
         Messenger ui = message.replyTo;
         if (!started) {
+            if(message.what!=2){report(ui,1,"Unknown launch request");return true;}
             started = true;
-            boolean demo=message.what==2;
             String version=message.getData().getString("voxyVersion");
-            if(demo && ("1.21.8".equals(version) || "1.21.10".equals(version))) profile=version+"/";
+            if("1.21.8".equals(version) || "1.21.10".equals(version)) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");
             String[] session=message.getData().getStringArray("instanceSession");
-            new Thread(() -> check(ui,demo,surface,session),"runtime-check").start();
+            new Thread(() -> check(ui,surface,session),"runtime-check").start();
         } else {
             report(ui,1,"A check is already running.");
         }
@@ -191,35 +191,29 @@ public final class RuntimeService extends Service {
         try { ui.send(event); } catch (RemoteException ignored) {}
     }
 
-    private void check(Messenger ui,boolean demo,android.view.Surface surface,String[] session) {
+    private void check(Messenger ui,android.view.Surface surface,String[] session) {
         try {
-            if(demo) prefix="voxyclient/";
             String folder=profile.isEmpty()?"voxyclient":"voxyclient-"+profile.substring(0,profile.length()-1);
-            Path root = demo?getDir(folder,MODE_PRIVATE).toPath():getFilesDir().toPath();
+            Path root = getDir(folder,MODE_PRIVATE).toPath();
             Files.deleteIfExists(root.resolve("stage"));
-            if(demo){
-                Files.deleteIfExists(root.resolve("client-stage"));
-                Files.deleteIfExists(root.resolve("client-history"));
-            }
+            Files.deleteIfExists(root.resolve("client-stage"));
+            Files.deleteIfExists(root.resolve("client-history"));
             Files.deleteIfExists(root.resolve("hotspot.log"));
             long begin=SystemClock.elapsedRealtime();
-            prepare(root,demo,ui);
+            prepare(root,ui);
             long ready=SystemClock.elapsedRealtime()-begin;
             android.util.Log.i("VoxySetup","Verified files and Java ready in "+ready+" ms");
-            report(ui,0,demo?"Starting Java 21":"Generating 48 × 48 Overworld columns");
-            String natives=null;
-            if(demo){
-                natives=installNative(root).toString();
-                hasOpenXR=Files.isRegularFile(Paths.get(natives,"libopenxr_loader.so"));
-                if(hasOpenXR)
-                    System.load(natives+"/libopenxr_loader.so");
-                System.load(natives+"/libvoxygpu.so");
-                if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");
-                surface.release();
-                displayReady=true;
-                System.load(natives+"/libvoxyhost.so");
-                monitor(root,ui,begin,ready);
-            }else System.loadLibrary("voxyhost");
+            report(ui,0,"Starting Java 21");
+            String natives=installNative(root).toString();
+            hasOpenXR=Files.isRegularFile(Paths.get(natives,"libopenxr_loader.so"));
+            if(hasOpenXR)
+                System.load(natives+"/libopenxr_loader.so");
+            System.load(natives+"/libvoxygpu.so");
+            if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");
+            surface.release();
+            displayReady=true;
+            System.load(natives+"/libvoxyhost.so");
+            monitor(root,ui,begin,ready);
             String outcome=startVM(root.toString(),natives,session);
             monitoring=false;
             report(ui,1,outcome);
@@ -282,33 +276,29 @@ public final class RuntimeService extends Service {
 
     // Share four workers across both manifests. Extraction uses the existing
     // setup thread and never writes into any of the downloaded file paths.
-    private void prepare(Path root,boolean demo,Messenger ui) throws Exception {
+    private void prepare(Path root,Messenger ui) throws Exception {
         report(ui,0,"Preparing Java and verifying Minecraft");
         ExecutorService workers=Executors.newFixedThreadPool(4);
         CompletionService<Void> completed=new ExecutorCompletionService<>(workers);
         try {
             completed.submit(() -> { client(root); return null; });
             int total=1;
-            if(demo){
-                completed.submit(() -> {
-                    Path indices=Files.createDirectories(root.resolve("assets/indexes"));
-                    try(BufferedReader index=new BufferedReader(new InputStreamReader(asset("index.txt")))){
-                        Path file=indices.resolve(index.readLine()+".json");
-                        download(file,new URL(index.readLine()),index.readLine());
-                        soundRoot=root.resolve("assets/objects");
-                        soundIndex=file;
-                    }
-                    return null;
-                });
-                total++;
-            }
-            total+=queue(completed,root.resolve("libraries"),"libraries.txt");
-            if(demo){
-                total+=queue(completed,root.resolve("assets/objects"),"objects.txt");
-                total+=queue(completed,root,"fabric.txt");
-                try(InputStream mod=asset("voxyxr.jar")){
-                    Files.copy(mod,root.resolve("voxyxr.jar"),StandardCopyOption.REPLACE_EXISTING);
+            completed.submit(() -> {
+                Path indices=Files.createDirectories(root.resolve("assets/indexes"));
+                try(BufferedReader index=new BufferedReader(new InputStreamReader(asset("index.txt")))){
+                    Path file=indices.resolve(index.readLine()+".json");
+                    download(file,new URL(index.readLine()),index.readLine());
+                    soundRoot=root.resolve("assets/objects");
+                    soundIndex=file;
                 }
+                return null;
+            });
+            total++;
+            total+=queue(completed,root.resolve("libraries"),"libraries.txt");
+            total+=queue(completed,root.resolve("assets/objects"),"objects.txt");
+            total+=queue(completed,root,"fabric.txt");
+            try(InputStream mod=asset("voxyxr.jar")){
+                Files.copy(mod,root.resolve("voxyxr.jar"),StandardCopyOption.REPLACE_EXISTING);
             }
             install(root);
             long lastUpdate=0;

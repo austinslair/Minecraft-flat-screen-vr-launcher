@@ -43,7 +43,7 @@ final class Microsoft {
     static final class Problem extends Exception {
         Problem(String message){super(message);}
     }
-    interface Prompt { void show(String code); }
+    interface Prompt { void show(String code,String address); }
 
     boolean remembered(){return store.contains("refresh");}
     synchronized void forget(){store.edit().clear().commit();}
@@ -127,7 +127,13 @@ final class Microsoft {
         String code=device.getString("device_code");
         long interval=Math.max(5,device.optInt("interval",5))*1000L;
         long end=SystemClock.elapsedRealtime()+device.getLong("expires_in")*1000L;
-        prompt.show(device.getString("user_code"));
+        URI link=URI.create(device.getString("verification_uri"));
+        if(!"https".equalsIgnoreCase(link.getScheme()) ||
+           !("www.microsoft.com".equalsIgnoreCase(link.getHost()) ||
+             "microsoft.com".equalsIgnoreCase(link.getHost()) ||
+             "login.microsoftonline.com".equalsIgnoreCase(link.getHost())))
+            throw new Problem("Microsoft returned an unexpected sign-in address.");
+        prompt.show(device.getString("user_code"),link.toASCIIString());
         while(SystemClock.elapsedRealtime()+interval<end){
             Thread.sleep(interval);
             JSONObject response=form("token","grant_type","urn:ietf:params:oauth:grant-type:device_code","device_code",code);

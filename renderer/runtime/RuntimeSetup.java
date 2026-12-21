@@ -69,16 +69,13 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         reportStage(safe.toString());
     }
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
-        if(client()){status.setText(message.getData().getString("step"));progressChanged(message.getData().getString("step"));}
-        else status.append("\n"+message.getData().getString("step"));
+        String step=message.getData().getString("step","Minecraft stopped");
+        status.setText(step);
+        progressChanged(step);
         if (message.what == 1) {
-            if(client()) recordStop(String.valueOf(status.getText()));
+            recordStop(String.valueOf(status.getText()));
             release();
             runtimeStopped();
-            if (message.getData().getString("step").startsWith("PASS ")) {
-                try { preview(); }
-                catch (Exception error) { status.setText("Preview failed: "+error); }
-            }
         }
         return true;
     }));
@@ -86,10 +83,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     protected void preparePanel(LinearLayout panel){}
     protected void configure(Message request){}
     protected String storage(){return "voxyclient";}
-    protected boolean client(){return false;}
-    protected abstract void preview() throws IOException;
-    protected String title(){ return "VoxyQuest   /   Java 21   ·   0.4"; }
-    protected String description(){ return "Preview Minecraft 1.21.11 Overworld terrain. First use downloads the client and libraries from Mojang. Your saves and mods stay untouched."; }
+    protected abstract String description();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -97,11 +91,11 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         panel.setOrientation(LinearLayout.VERTICAL);
         int pad = (int)(24*getResources().getDisplayMetrics().density);
         panel.setPadding(pad,pad,pad,pad);
-        panel.setBackgroundColor(0xff062421);
+        panel.setBackgroundColor(0xff0b1b27);
         TextView title = new TextView(this);
-        title.setText(title());
+        title.setText("VoxyQuest");
         title.setTextSize(26);
-        title.setTextColor(0xffffedc3);
+        title.setTextColor(0xff8ff7ce);
         panel.addView(title);
         status = new TextView(this);
         status.setTextSize(17);
@@ -110,7 +104,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         status.setText(description());
         panel.addView(status);
         start = new Button(this);
-        start.setText(client()?"Start demo client":"Generate terrain");
+        start.setText("Starting Minecraft…");
         start.setOnClickListener(view -> {
             startedAt = System.currentTimeMillis();
             start.setEnabled(false);
@@ -136,7 +130,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     @Override public void onServiceConnected(ComponentName name, IBinder binder) {
         if (!bound) return;
         Message request = Message.obtain();
-        request.what=client()?2:0;
+        request.what=2;
         request.replyTo = progress;
         configure(request);
         service=new Messenger(binder);
@@ -199,34 +193,32 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     }
 
     private String failureDetails() {
-        Path root = client()?getDir(storage(),MODE_PRIVATE).toPath():getFilesDir().toPath();
+        Path root = getDir(storage(),MODE_PRIVATE).toPath();
         String step = "Android host startup";
         try (BufferedReader input = Files.newBufferedReader(root.resolve("stage"))) {
             step = input.readLine();
         } catch (IOException ignored) {}
         StringBuilder result = new StringBuilder("Stopped during ").append(step);
-        if(client()){
-            String failure=minecraftFailure(root);
-            if(!failure.isEmpty()) result=new StringBuilder("Minecraft stopped\n").append(failure);
-            try(BufferedReader latest=Files.newBufferedReader(root.resolve("client-stage"))){
-                String last=latest.readLine();
-                if(last!=null) result.append("\nLast step ").append(last,0,Math.min(200,last.length()));
-            }catch(IOException ignored){}
-            if(failure.isEmpty()) try(BufferedReader history=Files.newBufferedReader(root.resolve("client-history"))){
-                String line;
-                while((line=history.readLine())!=null){
-                    if(line.startsWith("Minecraft texture verified ") || line.startsWith("GLES linked ") ||
-                       line.startsWith("GLES presented ") || line.startsWith("GLES draw ") || line.startsWith("Pipeline ") || line.startsWith("Render pass: "))
-                        result.append("\n").append(line,0,Math.min(line.length(),160));
-                    if(result.length()>540) break;
-                }
-            }catch(IOException ignored){}
-        }
+        String failure=minecraftFailure(root);
+        if(!failure.isEmpty()) result=new StringBuilder("Minecraft stopped\n").append(failure);
+        try(BufferedReader latest=Files.newBufferedReader(root.resolve("client-stage"))){
+            String last=latest.readLine();
+            if(last!=null) result.append("\nLast step ").append(last,0,Math.min(200,last.length()));
+        }catch(IOException ignored){}
+        if(failure.isEmpty()) try(BufferedReader history=Files.newBufferedReader(root.resolve("client-history"))){
+            String line;
+            while((line=history.readLine())!=null){
+                if(line.startsWith("Minecraft texture verified ") || line.startsWith("GLES linked ") ||
+                   line.startsWith("GLES presented ") || line.startsWith("GLES draw ") || line.startsWith("Pipeline ") || line.startsWith("Render pass: "))
+                    result.append("\n").append(line,0,Math.min(line.length(),160));
+                if(result.length()>540) break;
+            }
+        }catch(IOException ignored){}
         if (Build.VERSION.SDK_INT >= 30) {
             try {
                 ActivityManager manager = getSystemService(ActivityManager.class);
                 for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(null,0,8)) {
-                    if (!(info.getProcessName().equals(getPackageName()+":openjdk") || info.getProcessName().equals(getPackageName()+":voxyclient")) ||
+                    if (!info.getProcessName().equals(getPackageName()+":openjdk") ||
                             info.getTimestamp() < startedAt) continue;
                     result.append("\nAndroid exit reason ").append(info.getReason())
                           .append("   status ").append(info.getStatus());

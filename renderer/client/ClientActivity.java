@@ -96,17 +96,14 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         overlay.setVisibility(android.view.View.VISIBLE);
     }
 
-    private android.widget.Button vr;
     @Override protected void runtimeStopped(){
         running=false;
         immersive=false;
         showFailure();
-        vr.setVisibility(android.view.View.GONE);
     }
     private void launchVr(){
         if(!running || immersive) return;
         immersive=true;
-        vr.setEnabled(false);
         status.setText("Preparing Vivecraft 1.3.19…");
         requestImmersive();
     }
@@ -116,7 +113,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                step.contains("Terrain rendering started")) loading.setVisibility(android.view.View.GONE);
             else loading.setText(step);
         }
-        if("OpenXR unavailable in this build".equals(step) || "Could not detach preview for VR".equals(step))
+        if("OpenXR unavailable in this build".equals(step) || "Could not switch to VR".equals(step))
             android.widget.Toast.makeText(this,step,android.widget.Toast.LENGTH_LONG).show();
         if(step.startsWith("Setup ") || step.contains("Terrain rendering started") || step.equals("Ready for OpenXR"))
             reportStage(step);
@@ -132,7 +129,6 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         }
         if("OpenXR unavailable in this build".equals(step)){
             immersive=false;
-            vr.setEnabled(true);
             return;
         }
         if("Ready for OpenXR".equals(step) && immersive){
@@ -142,15 +138,13 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                     .addCategory("com.oculus.intent.category.VR"),83);
             }catch(RuntimeException e){
                 immersive=false;
-                vr.setEnabled(true);
                 restoreDisplay(output.getHolder().getSurface());
                 status.setText("Could not open VR: "+e.getMessage());
                 android.widget.Toast.makeText(this,status.getText(),android.widget.Toast.LENGTH_LONG).show();
             }
         }
-        if("Could not detach preview for VR".equals(step)){
+        if("Could not switch to VR".equals(step)){
             immersive=false;
-            vr.setEnabled(true);
             restoreDisplay(output.getHolder().getSurface());
         }
 
@@ -173,16 +167,12 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         if(request==83 && running){
             reportStage("OpenXR returned with result "+result);
             immersive=false;
-            vr.setEnabled(true);
             status.setText(result==2?"Vivecraft could not load the native OpenXR bridge.":result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft "+version);
             if(result==1 || result==2) android.widget.Toast.makeText(this,status.getText(),android.widget.Toast.LENGTH_LONG).show();
             restoreDisplay(output.getHolder().getSurface());
         }
     }
-    @Override protected boolean client(){return true;}
-    @Override protected String title(){return "VoxyQuest";}
     @Override protected String description(){return "Preparing Minecraft "+version;}
-    @Override protected void preview(){}
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
             @Override protected void onMeasure(int widthSpec,int heightSpec){
@@ -204,22 +194,6 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         output.getHolder().addCallback(this);
         output.getHolder().setFixedSize(854,480);
         start.setEnabled(false);
-        // This is an explicit, private activity. A package-manager query or
-        // optional headtracking feature is not a reliable OpenXR capability test.
-        LinearLayout actions=new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        panel.removeView(start);
-        panel.addView(actions,new LinearLayout.LayoutParams(-1,-2));
-        actions.addView(start,new LinearLayout.LayoutParams(0,-2,1));
-        vr=new android.widget.Button(this);
-        vr.setText("Enter Vivecraft");
-        vr.setVisibility(android.view.View.GONE);
-        vr.setOnClickListener(view->launchVr());
-        actions.addView(vr,new LinearLayout.LayoutParams(0,-2,1));
-        android.widget.Button controls=new android.widget.Button(this);
-        controls.setText("VR Controls");
-        controls.setOnClickListener(view->showControls());
-        actions.addView(controls,new LinearLayout.LayoutParams(0,-2,1));
     }
     // Wire IDs match TouchInput and LiveSession. Save one complete permutation
     // so moving a binding never loses the action on its previous button.
@@ -346,7 +320,6 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             request.getData().putStringArray("instanceSession",session);
             session=null;
         }
-        vr.setVisibility(android.view.View.VISIBLE);
         request.getData().putParcelable("output",output.getHolder().getSurface());
         start.setText("Close Minecraft");
         start.setEnabled(true);
