@@ -16,8 +16,12 @@ public final class ClientPlatform implements ClassFileTransformer {
     private static final String PLATFORM="dev/voxyquest/runtime/ClientPlatform";
     private static final String RENDER="com/mojang/blaze3d/systems/RenderSystem";
     private static final String DEVICE="(JIZLjava/lang/Object;Z)Lcom/mojang/blaze3d/systems/GpuDevice;";
-    private final String windowClass;
-    private ClientPlatform(String name){windowClass=name.replace('.','/');}
+    private final String windowClass,deviceClass;
+    ClientPlatform(String window,String device){
+        windowClass=window.replace('.','/');
+        deviceClass=device.replace('.','/');
+    }
+    private ClientPlatform(String name){this(name,"net/minecraft/class_10865");}
 
     public static void premain(String ignored,Instrumentation vm) throws Exception {
         Properties names=new Properties();
@@ -75,7 +79,7 @@ public final class ClientPlatform implements ClassFileTransformer {
                     return new MethodVisitor(Opcodes.ASM9,target){
                         boolean allocating,dup;
                         @Override public void visitTypeInsn(int op,String type){
-                            if(op==Opcodes.NEW && type.equals("net/minecraft/class_10865")){
+                            if(op==Opcodes.NEW && type.equals(deviceClass)){
                                 allocating=dup=true;
                             }else super.visitTypeInsn(op,type);
                         }
@@ -84,7 +88,7 @@ public final class ClientPlatform implements ClassFileTransformer {
                             super.visitInsn(op);
                         }
                         @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
-                            if(allocating && !dup && op==Opcodes.INVOKESPECIAL && owner.equals("net/minecraft/class_10865")
+                            if(allocating && !dup && op==Opcodes.INVOKESPECIAL && owner.equals(deviceClass)
                                 && call.equals("<init>") && descriptor.equals(desc)){
                                 allocating=false;
                                 redirects++;

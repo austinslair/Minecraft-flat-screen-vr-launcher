@@ -512,7 +512,11 @@ TAP
   done
   tail -25 profile.log | cut -c1-240
   adb shell run-as dev.voxyquest.client cat "$root/logs/latest.log" | grep -E 'Caused by|Exception|ERROR|joined the game|Pipeline .*failed' | tail -18 |cut -c1-200 || true
-  grep -Fxq "GLES profile stereo verified" profile.log
+  if ! grep -Fxq "GLES profile stereo verified" profile.log; then
+    adb shell run-as dev.voxyquest.client cat "$root/logs/latest.log" | tail -60 | cut -c1-240 || true
+    adb exec-out screencap -p > world.png
+    exit 1
+  fi
   echo "Fabric $mc world stereo verified"
 done
 adb shell am force-stop dev.voxyquest.client

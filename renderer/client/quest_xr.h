@@ -7,7 +7,7 @@ jobject requested=nullptr;
 struct LiveSession : Session<LiveSession> {
     XrSwapchain eyes[2]{};
     std::vector<GLuint> images[2];
-    GLuint dest=0;
+    std::vector<GLuint> destinations[2];
     jobject activity=nullptr;
     bool active=false,focused=false;
     int w=0,h=0;
@@ -172,8 +172,8 @@ void main(){
             if(!makeChain(ci,images[i],&eyes[i])) return false;
         }
         w=ci.width;h=ci.height;
-        glGenFramebuffers(1,&dest);
-        if(!dest || !initColor(env)) return false;
+        for(unsigned i=0;i<2;i++) destinations[i].resize(images[i].size(),0);
+        if(!initColor(env)) return false;
         auto cls=env->FindClass("dev/voxyquest/runtime/QuestLoop");
         if(!cls) return false;
         bridge=static_cast<jclass>(env->NewGlobalRef(cls));
@@ -241,9 +241,17 @@ void main(){
         bool ok=index<images[eye].size();
         if(ok){
             jlong frame=textures[eye];
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dest);
-            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,images[eye][index],0);
-            ok=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+            // Image indices are local to a swapchain. Attach only while acquired.
+            auto& dest=destinations[eye][index];
+            if(!dest){
+                glGenFramebuffers(1,&dest);
+                if(!dest) ok=false;
+                else{
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dest);
+                    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,images[eye][index],0);
+                    ok=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+                }
+            }else glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dest);
             if(ok){
                 if(eye==0) current->state={};
                 glDisable(GL_SCISSOR_TEST);
@@ -264,10 +272,10 @@ void main(){
                 glBindVertexArray(0);
                 glUseProgram(0);
             }
-            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
             glBindFramebuffer(GL_FRAMEBUFFER,0);
             glFlush();
-            ok=ok && glGetError()==GL_NO_ERROR;
+            ok=glGetError()==GL_NO_ERROR && ok;
+            if(!ok && dest){glDeleteFramebuffers(1,&dest);dest=0;}
         }
         CHECK(xrReleaseSwapchainImage(swap,nullptr));
         if(!ok) INFO("Eye %u copy failed",eye);
@@ -375,7 +383,7 @@ void main(){
         if(colorProgram) glDeleteProgram(colorProgram);
         if(colorSampler) glDeleteSamplers(1,&colorSampler);
         if(colorVao) glDeleteVertexArrays(1,&colorVao);
-        if(dest) glDeleteFramebuffers(1,&dest);
+        for(auto& pool:destinations) if(!pool.empty()) glDeleteFramebuffers(static_cast<GLsizei>(pool.size()),pool.data());
         for(auto eye:eyes) if(eye) xrDestroySwapchain(eye);
         for(auto aim:poses) if(aim) xrDestroySpace(aim);
         if(head) xrDestroySpace(head);
