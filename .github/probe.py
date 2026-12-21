@@ -55,6 +55,7 @@ try:
         subprocess.run(["python3","renderer/client/profiles.py",mc,os.environ["ABI"]],check=True)
 finally:
     older.write_text(original)
+subprocess.run(['python3','.github/named_vr.py'],check=True)
 
 # Run before binding terrain textures. Scratch copies change the active texture
 # binding, so this must precede the regular sampler loop. No shader overrides.

@@ -1,7 +1,7 @@
 extends SceneTree
 
 class FakeRuntime extends RefCounted:
-	var renderer := "ltw"
+	var renderer := "voxy"
 	var snapshot := {"available": true, "instances": [], "error": ""}
 	var auth := {"configured": true, "state": "idle", "signed_in": false, "device_code": "", "profile_name": ""}
 	var renamed := false
@@ -395,12 +395,17 @@ func run_checks() -> void:
 	assert(ui.workspace_title.text == "Settings")
 	var renderer_picker: OptionButton = ui.find_child("RendererPicker", true, false)
 	assert(renderer_picker != null and renderer_picker.selected == 0)
+	assert(renderer_picker.get_item_text(0).begins_with("Voxy GLES"))
 	renderer_picker.item_selected.emit(1)
+	assert(fake.renderer == "ltw")
+	renderer_picker.item_selected.emit(2)
 	assert(fake.renderer == "mobileglues")
 	assert(ui.renderer_status.text.contains("MobileGlues"))
 	ui._render_settings_page()
-	assert(ui.find_child("RendererPicker", true, false).selected == 1)
-	fake.renderer = "ltw"
+	assert(ui.find_child("RendererPicker", true, false).selected == 2)
+	ui.find_child("RendererPicker", true, false).item_selected.emit(0)
+	assert(fake.renderer == "voxy")
+	assert(ui.renderer_status.text.contains("Voxy GLES"))
 	assert(not ui.settings_log_export_button.disabled)
 	ui.settings_log_export_button.pressed.emit()
 	assert(fake.log_exported)
