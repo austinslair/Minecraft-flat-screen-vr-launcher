@@ -19,7 +19,11 @@ public final class RuntimeService extends Service {
     private static native int detachPreview(int command);
     private static native boolean bindDisplay(android.view.Surface surface);
     private String prefix="";
-    private InputStream asset(String name) throws IOException {return getAssets().open(prefix+name);}
+    private String profile="";
+    private InputStream asset(String name) throws IOException {
+        boolean shared=name.startsWith("native/") || name.equals("runtime.zip");
+        return getAssets().open(prefix+(shared?"":profile)+name);
+    }
     // Invalidate the extracted JNI bundle whenever this launcher is updated.
     private Path installNative(Path root) throws Exception {
         Path dir=Files.createDirectories(root.resolve("native"));
@@ -65,7 +69,7 @@ public final class RuntimeService extends Service {
                     String stage=in.readLine();
                     if(stage!=null){
                         if(stage.startsWith("GLES terrain draw") || stage.startsWith("GLES terrain passes")){
-                            if(monitoring) report(ui,0,"Minecraft 1.21.11  ·  Terrain rendering started");
+                            if(monitoring) report(ui,0,"Minecraft  ·  Terrain rendering started");
                             terrain=true;
                             continue;
                         }
@@ -157,6 +161,8 @@ public final class RuntimeService extends Service {
         if (!started) {
             started = true;
             boolean demo=message.what==2;
+            String version=message.getData().getString("voxyVersion");
+            if(demo && ("1.21.8".equals(version) || "1.21.10".equals(version))) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");
             new Thread(() -> check(ui,demo,surface),"runtime-check").start();
         } else {
@@ -183,7 +189,8 @@ public final class RuntimeService extends Service {
     private void check(Messenger ui,boolean demo,android.view.Surface surface) {
         try {
             if(demo) prefix="voxyclient/";
-            Path root = demo?getDir("voxyclient",MODE_PRIVATE).toPath():getFilesDir().toPath();
+            String folder=profile.isEmpty()?"voxyclient":"voxyclient-"+profile.substring(0,profile.length()-1);
+            Path root = demo?getDir(folder,MODE_PRIVATE).toPath():getFilesDir().toPath();
             Files.deleteIfExists(root.resolve("stage"));
             if(demo){
                 Files.deleteIfExists(root.resolve("client-stage"));

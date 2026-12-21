@@ -8,6 +8,37 @@ import android.widget.LinearLayout;
 /** A live loading preview. The private service exits when this view is closed. */
 public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.Callback {
     private SurfaceView output;
+    private String version="1.21.11";
+    private android.widget.Button versions;
+    @Override protected String storage(){
+        return "1.21.11".equals(version)?"voxyclient":"voxyclient-"+version;
+    }
+    private void addProfiles(LinearLayout actions){
+        java.util.List<String> profiles=new java.util.ArrayList<>();
+        profiles.add("1.21.11");
+        for(String candidate:new String[]{"1.21.10","1.21.8"}){
+            try(java.io.InputStream stream=getAssets().open("voxyclient/"+candidate+"/bootstrap.jar")){
+                profiles.add(candidate);
+            }catch(java.io.IOException missing){ /* Only packaged versions are selectable. */ }
+        }
+        if(profiles.size()==1) return;
+        String requested=getIntent().getStringExtra("voxyVersion");
+        if(profiles.contains(requested)) version=requested;
+        versions=new android.widget.Button(this);
+        versions.setText("Fabric "+version);
+        status.setText(description());
+        versions.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+            .setTitle("Voxy GLES • Fabric demo • Separate saves")
+            .setSingleChoiceItems(profiles.toArray(new String[0]),profiles.indexOf(version),(dialog,index)->{
+                if(!running){
+                    version=profiles.get(index);
+                    versions.setText("Fabric "+version);
+                    status.setText(description());
+                }
+                dialog.dismiss();
+            }).show());
+        actions.addView(versions,new LinearLayout.LayoutParams(0,-2,1));
+    }
     private boolean running,immersive;
     private android.widget.Button vr;
     @Override protected void runtimeStopped(){
@@ -70,13 +101,13 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         if(request==83 && running){
             immersive=false;
             vr.setEnabled(true);
-            status.setText(result==2?"Vivecraft could not load the native OpenXR bridge.":result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft 1.21.11");
+            status.setText(result==2?"Vivecraft could not load the native OpenXR bridge.":result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft "+version);
             restoreDisplay(output.getHolder().getSurface());
         }
     }
     @Override protected boolean client(){return true;}
     @Override protected String title(){return "VoxyQuest   /   Voxy GLES";}
-    @Override protected String description(){return "Minecraft Java 1.21.11 demo in private storage. Tap menus or use a keyboard. First launch downloads game files, Fabric and Vivecraft 1.3.19.";}
+    @Override protected String description(){return "Minecraft Java "+version+" demo in private storage. Tap menus or use a keyboard. First launch downloads game files, Fabric and Vivecraft 1.3.19.";}
     @Override protected void preview(){}
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
@@ -108,6 +139,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         panel.removeView(start);
         panel.addView(actions,new LinearLayout.LayoutParams(-1,-2));
         actions.addView(start,new LinearLayout.LayoutParams(0,-2,1));
+        addProfiles(actions);
         vr=new android.widget.Button(this);
         vr.setText("Enter Vivecraft");
         vr.setVisibility(android.view.View.GONE);
@@ -149,7 +181,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         "A","B","X","Y","Right stick click","Left stick click","","","","","☰  Menu"};
     private void showControls(){
         android.util.AtomicFile file=new android.util.AtomicFile(
-            new java.io.File(getDir("voxyclient",MODE_PRIVATE),"touch.properties"));
+            new java.io.File(getDir(storage(),MODE_PRIVATE),"touch.properties"));
         java.util.Properties saved=new java.util.Properties();
         int[] assigned=DEFAULTS.clone();
         try(java.io.InputStream input=file.openRead()){
@@ -235,6 +267,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     }
     @Override protected void configure(Message request){
         running=true;
+        request.getData().putString("voxyVersion",version);
+        if(versions!=null) versions.setVisibility(android.view.View.GONE);
         vr.setVisibility(android.view.View.VISIBLE);
         request.getData().putParcelable("output",output.getHolder().getSurface());
         start.setText("Close preview");

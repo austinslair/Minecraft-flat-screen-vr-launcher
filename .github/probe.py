@@ -408,3 +408,47 @@ tap=Path("renderer/client/tap.py")
 tap.write_text(tap.read_text().replace('if "continue" in sys.argv:', '''if "save" in sys.argv:
     print((x+r)//2,y+int((b-y)*.72))
 elif "continue" in sys.argv:'''))
+# Smoke-test the other profiles in the same clean emulator, with separate roots.
+# Do not allow a previous profile's frame counter to satisfy a new launch.
+import shutil
+for mc in ('1.21.8','1.21.10'):
+    base=Path('build')/('gles-'+mc)/'assets'
+    dst=Path('build/client/assets')/mc
+    dst.mkdir(exist_ok=True)
+    for name in ('bootstrap.jar','client.txt','index.txt','objects.txt','libraries.txt','voxyxr.jar','fabric.txt'):
+        shutil.copyfile(base/name,dst/name)
+profile_smoke=r"""
+for mc in 1.21.8 1.21.10; do
+  adb shell am force-stop dev.voxyquest.client
+  adb shell am start -W -n dev.voxyquest.client/dev.voxyquest.runtime.ClientActivity --es voxyVersion "$mc"
+  sleep 3
+  snapshot
+  read -r sx sy < <(python3 - <<'TAP'
+import re
+from xml.etree import ElementTree
+node=ElementTree.parse('screen.xml').find(".//node[@class='android.widget.Button']")
+x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+print((x+r)//2,(y+b)//2)
+TAP
+)
+  adb shell input tap "$sx" "$sy"
+  root=app_voxyclient-$mc
+  for tick in {1..70}; do
+    sleep 2
+    adb shell run-as dev.voxyquest.client cat "$root/client-history" > profile.log 2>/dev/null || true
+    grep -qx 'GLES presented 300' profile.log && break
+    if (( tick>5 )) && ! adb shell pidof dev.voxyquest.client:openjdk >/dev/null; then break; fi
+  done
+  tail -20 profile.log | cut -c1-240
+  adb shell run-as dev.voxyquest.client cat "$root/logs/latest.log" | grep -E 'Caused by|Exception|ERROR|GLES|OpenAL' | tail -15 |cut -c1-200 || true
+  grep -Fxq "Starting Minecraft $mc demo" profile.log
+  grep -Fxq "GLES presented 300" profile.log
+  echo "Fabric $mc GLES menu verified"
+done
+adb shell am force-stop dev.voxyquest.client
+"""
+body=emulator.read_text()
+anchor='  adb shell am start -W -n dev.voxyquest.client/dev.voxyquest.runtime.ClientActivity'
+assert body.count(anchor)==1
+body=body.replace(anchor,"")
+emulator.write_text(body.replace("\nsnapshot\ncat screen.xml","\n"+profile_smoke+anchor+"\nsnapshot\ncat screen.xml"))

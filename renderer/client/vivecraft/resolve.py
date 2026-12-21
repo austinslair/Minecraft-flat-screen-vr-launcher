@@ -20,11 +20,11 @@ if mc not in ('1.21.8','1.21.10','1.21.11'): raise ValueError(mc)
 tag=mc+'-1.3.19'
 filename='vivecraft-'+tag+'-fabric.jar'
 mod_url=f'https://github.com/Vivecraft/VivecraftMod/releases/download/{tag}/{filename}'
-mod_hash='b2e941b0f3c43a882e7f21d723242fec2ad0835886b70f3aef47c54a6ab6d1c6'
-if mc!='1.21.11':
-    release=json.loads(fetch('https://api.github.com/repos/Vivecraft/VivecraftMod/releases/tags/'+tag))
-    asset=next(v for v in release['assets'] if v['name']==filename)
-    mod_hash=asset['digest'].removeprefix('sha256:')
+mod_hash,mapping_hash={
+    '1.21.8':('90e71dc53282a82ee7eeea53485e133497300941d18150b0c3aab147e29955e4','28c5e58cc82093327498edc7c62561b22421c8e80f51f3f90edb156b9b60262d'),
+    '1.21.10':('14fc267aa525569f206a9dddec5101fe79a486160deaafc259ccfc1b24bddf17','3e62afb37aded204166ffdc23ec2eea86f5e9119f11c89d670fa7dd44e00369e'),
+    '1.21.11':('b2e941b0f3c43a882e7f21d723242fec2ad0835886b70f3aef47c54a6ab6d1c6','f45b9530d0becae596fd48743e3ee1733cc2cdc69128cdb7d8d3571de163ab87')
+}[mc]
 data=fetch(mod_url)
 if hashlib.sha256(data).hexdigest()!=mod_hash:
     raise ValueError('Unexpected Vivecraft release')
@@ -39,10 +39,7 @@ with zipfile.ZipFile(mod) as z:
         z.getinfo('org/vivecraft/client_vr/'+cls+'.class')
 url=f'https://maven.fabricmc.net/net/fabricmc/intermediary/{mc}/intermediary-{mc}-v2.jar'
 data=fetch(url)
-if mc=='1.21.11':
-    if hashlib.sha256(data).hexdigest()!='f45b9530d0becae596fd48743e3ee1733cc2cdc69128cdb7d8d3571de163ab87':
-        raise ValueError('Unexpected intermediary mappings')
-elif hashlib.sha1(data).hexdigest()!=fetch(url+'.sha1').decode().strip().split()[0]:
+if hashlib.sha256(data).hexdigest()!=mapping_hash:
     raise ValueError('Unexpected intermediary mappings')
 print('Fabric mappings',mc,hashlib.sha256(data).hexdigest(),flush=True)
 (root/'mapping.jar').write_bytes(data)

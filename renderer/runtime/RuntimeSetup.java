@@ -48,6 +48,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
 
     protected void preparePanel(LinearLayout panel){}
     protected void configure(Message request){}
+    protected String storage(){return "voxyclient";}
     protected boolean client(){return false;}
     protected abstract void preview() throws IOException;
     protected String title(){ return "VoxyQuest   /   Java 21   ·   0.4"; }
@@ -152,7 +153,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     }
 
     private String failureDetails() {
-        Path root = client()?getDir("voxyclient",MODE_PRIVATE).toPath():getFilesDir().toPath();
+        Path root = client()?getDir(storage(),MODE_PRIVATE).toPath():getFilesDir().toPath();
         String step = "Android host startup";
         try (BufferedReader input = Files.newBufferedReader(root.resolve("stage"))) {
             step = input.readLine();

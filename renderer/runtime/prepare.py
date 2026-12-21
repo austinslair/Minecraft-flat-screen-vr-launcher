@@ -61,6 +61,8 @@ from concurrent.futures import ThreadPoolExecutor
 libraries = root/'libraries'
 libraries.mkdir(exist_ok=True)
 def resolve(lib):
+    # Fabric supplies its own matching ASM set. Knot rejects duplicate classes.
+    if target!="1.21.11" and lib["name"].startswith("org.ow2.asm:"): return None
     item = lib.get('downloads',{}).get('artifact')
     # Unix-common contains the Java interfaces used even by the local server.
     # Exclude classified transports carrying desktop JNI implementations.
