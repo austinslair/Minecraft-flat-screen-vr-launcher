@@ -1,9 +1,60 @@
 """Verify real block-atlas pixels in the pinned 1.21.11 Android demo only."""
 from pathlib import Path
 import os,subprocess
-for mc in ("1.21.10","1.21.8"):
-    subprocess.run(["python3","renderer/client/profiles.py",mc,os.environ["ABI"]],check=True)
-
+# Exercise Vivecraft on the earlier game APIs before enabling their profiles.
+older=Path("renderer/client/QuestLoop.java")
+original=older.read_text()
+stereo="""
+            if(java.nio.file.Files.exists(java.nio.file.Path.of("profile-stereo"))){
+                float[] poses=new float[61];
+                poses[1]=1.62f;poses[6]=1;
+                for(int i=0;i<2;i++){
+                    int o=7+i*11;
+                    poses[o]=(i==0?-.032f:.032f);poses[o+1]=1.62f;poses[o+6]=1;
+                    poses[o+7]=-.8f;poses[o+8]=.8f;poses[o+9]=-.8f;poses[o+10]=.8f;
+                    int k=29+i*8;
+                    poses[k]=1;poses[k+1]=i==0?.24f:-.24f;
+                    poses[k+2]=1.2f;poses[k+3]=-.3f;poses[k+7]=1;
+                }
+                if(!FRAME.valid()) ClientEntry.stage("Starting Vivecraft stereo check");
+                long[] pair;
+                float[] controls=new float[16];
+                controls[0]=1;
+                try{pair=render(384,384,poses,controls);}
+                catch(Throwable err){
+                    ClientEntry.stage("GLES Vivecraft test failure "+err);
+                    for(var at:err.getStackTrace()) ClientEntry.stage("GLES at "+at);
+                    throw err;
+                }
+                if(((net.minecraft.class_310)client).field_1724==null || ++worldFrames<20) return;
+                if(pair==null || pair[0]>>>32==0 || pair[1]>>>32==0 || pair[0]>>>32==pair[1]>>>32)
+                    throw new AssertionError("Invalid Vivecraft stereo pair");
+                int sample=Gles.texture(0x8058,1,1,1,1,false);
+                var pixel=java.nio.ByteBuffer.allocateDirect(4);
+                try{
+                    for(long packed:pair){
+                        int nonBlack=0;
+                        for(int y=64;y<384;y+=64) for(int x=64;x<384;x+=64){
+                            if(!Gles.blit((int)(packed>>>32),sample,0,0,x,y,0,0,1,1,false) ||
+                               !Gles.readPixel(sample,pixel)) throw new AssertionError("Eye readback failed");
+                            if((pixel.get(0)|pixel.get(1)|pixel.get(2))!=0) nonBlack++;
+                        }
+                        ClientEntry.stage("GLES eye pixels "+nonBlack+"/25");
+                        if(nonBlack==0) throw new AssertionError("Black Vivecraft eye");
+                    }
+                }finally{Gles.releaseTexture(sample);}
+                ClientEntry.stage("GLES profile stereo verified");
+                java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("profile-stereo"));
+                return;
+            }
+"""
+try:
+    older.write_text(original.replace('private static boolean advance;', 'private static boolean advance; private static int worldFrames;')
+        .replace('            if(!Gles.xrFrame()){',stereo+'            if(!Gles.xrFrame()){'))
+    for mc in ("1.21.10","1.21.8"):
+        subprocess.run(["python3","renderer/client/profiles.py",mc,os.environ["ABI"]],check=True)
+finally:
+    older.write_text(original)
 
 # Run before binding terrain textures. Scratch copies change the active texture
 # binding, so this must precede the regular sampler loop. No shader overrides.
@@ -444,6 +495,25 @@ TAP
   grep -Fxq "Starting Minecraft $mc demo" profile.log
   grep -Fxq "GLES presented 300" profile.log
   echo "Fabric $mc GLES menu verified"
+  sleep 5
+  snapshot
+  read -r ax ay < <(python3 renderer/client/tap.py)
+  adb shell input tap "$ax" "$ay"
+  sleep 7
+  snapshot
+  read -r ax ay < <(python3 renderer/client/tap.py world)
+  adb shell input tap "$ax" "$ay"
+  adb shell run-as dev.voxyquest.client touch "$root/profile-stereo"
+  for tick in {1..65}; do
+    sleep 2
+    adb shell run-as dev.voxyquest.client cat "$root/client-history" > profile.log
+    grep -qx 'GLES profile stereo verified' profile.log && break
+    adb shell pidof dev.voxyquest.client:openjdk >/dev/null || break
+  done
+  tail -25 profile.log | cut -c1-240
+  adb shell run-as dev.voxyquest.client cat "$root/logs/latest.log" | grep -E 'Caused by|Exception|ERROR|joined the game|Pipeline .*failed' | tail -18 |cut -c1-200 || true
+  grep -Fxq "GLES profile stereo verified" profile.log
+  echo "Fabric $mc world stereo verified"
 done
 adb shell am force-stop dev.voxyquest.client
 """

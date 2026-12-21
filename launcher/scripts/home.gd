@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 21643)
+Total output lines: 2000
+
 extends Control
 ## VoxyQuest launcher shell: flat Godot UI backed by the Android/Pojlib runtime.
 signal navigation_requested(section: String)
@@ -999,146 +1002,7 @@ func _update_play() -> void:
 			detail = "%s %s  ·  Minecraft %s" % [_loader_label(selected), str(selected.get("loader_build", "")), str(selected.get("version", ""))]
 		ridge_menu.call("sync", selected_name, detail, $PlaybarCaption.text, $Play, play_mode)
 
-func _page_card(parent: Control, heading: String, description := "") -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", preload("res://scripts/ui_theme.gd").surface(Color("092627e8"), Color("59706975")))
-	parent.add_child(panel)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
-	panel.add_child(body)
-	var title := _make_label(heading, 22)
-	title.add_theme_font_override("font", preload("res://assets/fonts/Ridge.ttf"))
-	body.add_child(title)
-	if not description.is_empty():
-		body.add_child(_make_label(description, 16, true))
-	return body
-
-func _field(parent: Control, caption: String, control: Control) -> void:
-	var field := VBoxContainer.new()
-	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	field.add_theme_constant_override("separation", 8)
-	parent.add_child(field)
-	field.add_child(_make_label(caption, 15, true))
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	field.add_child(control)
-
-func _detail_row(parent: Control, caption: String, value: String) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 24)
-	parent.add_child(row)
-	var label := _make_label(caption, 17, true)
-	label.custom_minimum_size.x = 260
-	row.add_child(label)
-	var detail := _make_label(value, 17)
-	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(detail)
-
-func _render_instances_page() -> void:
-	_clear_workspace()
-	workspace_title.text = "Manage instances"
-	workspace_subtitle.text = "Create a Fabric or NeoForge instance, or choose one to edit."
-	_refresh_instances()
-
-	var top_actions := HBoxContainer.new()
-	top_actions.add_theme_constant_override("separation", 12)
-	workspace_body.add_child(top_actions)
-	top_actions.add_child(_make_button("+  Add instance", func():
-		if is_instance_valid(install_name):
-			install_name.grab_focus()
-	, true))
-	top_actions.add_child(_make_button("Refresh library", _refresh_instances_page))
-
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 24)
-	workspace_body.add_child(columns)
-	var library := _page_card(columns, "Your instances", "Select a tile to manage or launch that Minecraft version.")
-	library.custom_minimum_size.x = 634
-	library.add_theme_constant_override("separation", 12)
-	loader_caption = _make_label("Choose an instance to change its loader.", 17)
-	library.add_child(loader_caption)
-	var builds := HBoxContainer.new()
-	library.add_child(builds)
-	edit_build = BuildPicker.new()
-	edit_build.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	builds.add_child(edit_build)
-	apply_build = _make_button("Apply build", _apply_loader_build)
-	builds.add_child(apply_build)
-	library.add_child(_make_label("Auto checks daily at launch. Pick a build to pin it. Mods may require a specific version.", 15, true))
-	var tools := VBoxContainer.new()
-	tools.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tools.add_theme_constant_override("separation", 16)
-	columns.add_child(tools)
-	var editor := _page_card(tools, "Selected instance", "Edit your profile or repair its runtime.")
-	instance_empty_hint = _make_label("No instances yet. Install one below.", 16, true)
-	library.add_child(instance_empty_hint)
-
-	instance_list = ItemList.new()
-	instance_list.custom_minimum_size = Vector2(0, 346)
-	instance_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	instance_list.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	instance_list.mouse_filter = Control.MOUSE_FILTER_STOP
-	instance_list.focus_mode = Control.FOCUS_ALL
-	instance_list.add_theme_font_size_override("font_size", 15)
-	instance_list.icon_mode = ItemList.ICON_MODE_TOP
-	instance_list.fixed_icon_size = Vector2i(156, 88)
-	instance_list.fixed_column_width = 176
-	instance_list.max_columns = 3
-	instance_list.same_column_width = true
-	instance_list.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	instance_list.add_theme_stylebox_override("panel", style_box(Color("123538"), Color("486564")))
-	instance_list.item_selected.connect(_on_instance_selected)
-	library.add_child(instance_list)
-
-	var edit_row := HBoxContainer.new()
-	edit_row.add_theme_constant_override("separation", 8)
-	editor.add_child(edit_row)
-	instance_rename = LineEdit.new()
-	instance_rename.placeholder_text = "Select an instance to rename"
-	instance_rename.max_length = 48
-	instance_rename.custom_minimum_size = Vector2(300, 46)
-	instance_rename.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	instance_rename.add_theme_font_size_override("font_size", 17)
-	_field(editor, "Instance name", instance_rename)
-	editor.move_child(edit_row, editor.get_child_count() - 1)
-	instance_rename_button = _make_button("Rename", _rename_selected_instance, true)
-	instance_rename_button.custom_minimum_size.x = 125
-	instance_rename_button.size_flags_vertical = Control.SIZE_SHRINK_END
-	edit_row.add_child(instance_rename_button)
-	instance_remove_button = _make_button("Remove", _request_remove_selected, false, true)
-	instance_remove_button.custom_minimum_size.x = 125
-	instance_remove_button.size_flags_vertical = Control.SIZE_SHRINK_END
-	edit_row.add_child(instance_remove_button)
-	var refresh := _make_button("Refresh", _refresh_instances_page)
-	refresh.custom_minimum_size.x = 125
-	refresh.size_flags_vertical = Control.SIZE_SHRINK_END
-	edit_row.add_child(refresh)
-
-	var action_row := VBoxContainer.new()
-	action_row.add_theme_constant_override("separation", 8)
-	editor.add_child(action_row)
-	var repair := _make_button("Repair / resume selected", _repair_selected_instance)
-	repair.custom_minimum_size.x = 260
-	action_row.add_child(repair)
-	instance_status = _make_label(instance_notice, 15, true)
-	instance_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	instance_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	action_row.add_child(instance_status)
-
-	var installer := _page_card(tools, "Create an instance", "Choose Fabric or NeoForge. VR availability follows the packaged OpenXR build for each version.")
-
-	var install_row := VBoxContainer.new()
-	install_row.add_theme_constant_override("separation", 8)
-	installer.add_child(install_row)
-	install_name = LineEdit.new()
-	install_name.placeholder_text = "Optional — automatic name"
-	install_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	install_name.max_length = 48
-	install_name.custom_minimum_size = Vector2(260, 46)
-	install_name.add_theme_font_size_override("font_size", 17)
-	_field(install_row, "New instance name", install_name)
-	install_loader = OptionButton.new()
-	install_loader.custom_minimum_size = Vector2(250, 46)
+func…1643 tokens truncated….custom_minimum_size = Vector2(250, 46)
 	install_loader.add_theme_font_size_override("font_size", 17)
 	install_loader.add_item("Fabric")
 	install_loader.add_item("NeoForge")
@@ -1812,7 +1676,7 @@ func _build_renderer_setting(parent: Control) -> void:
 		var preview := _make_button("Test Voxy GLES", _open_voxy_preview)
 		preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		card.add_child(preview)
-		card.add_child(_make_label("1.21.11 demo startup only. Your Play settings stay unchanged.", 15, true))
+		card.add_child(_make_label("Fabric demos • 1.21.8, 1.21.10, 1.21.11 • Separate saves. Play keeps your selected renderer.", 15, true))
 
 func _open_voxy_preview() -> void:
 	if not runtime.open_voxy_preview():
