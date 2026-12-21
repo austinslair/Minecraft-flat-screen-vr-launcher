@@ -64,6 +64,7 @@ jobs:
           name: client-screen
           path: |
             home.png
+            phone.png
             client-screen.png
             welcome.png
             world.png

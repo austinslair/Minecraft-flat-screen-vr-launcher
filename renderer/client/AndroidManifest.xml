@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-feature android:glEsVersion="0x00030001" android:required="true"/>
     <uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="false"/>
-    <application android:allowNativeHeapPointerTagging="false" android:label="VoxyQuest Alpha"
+    <application android:allowNativeHeapPointerTagging="false" android:label="VoxyQuest Meadow"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name="dev.voxyquest.runtime.Home" android:exported="true" android:launchMode="singleTop"

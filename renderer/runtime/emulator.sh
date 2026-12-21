@@ -31,8 +31,36 @@ snapshot() {
   return 1
 }
 snapshot
-cat screen.xml
+adb exec-out screencap -p > phone.png
+adb shell wm size 1100x650
+sleep 3
+snapshot
+grep -q 'text="LIBRARY"' screen.xml
 adb exec-out screencap -p > home.png
+tap_label() {
+  local x y
+  read -r x y < <(python3 - "$1" <<'PY'
+import re,sys
+from xml.etree import ElementTree
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('text')==sys.argv[1])
+a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
+print((a+c)//2,(b+d)//2)
+PY
+)
+  adb shell input tap "$x" "$y"
+  snapshot
+}
+tap_label MANAGE
+grep -q 'Rename selected profile' screen.xml
+tap_label MODS
+grep -q 'Voxy XR' screen.xml
+tap_label SETTINGS
+grep -q 'Export log' screen.xml
+tap_label LIBRARY
+adb shell wm size reset
+sleep 3
+snapshot
+cat screen.xml
 read -r x y < <(python3 - <<'PY'
 import re
 from xml.etree import ElementTree
