@@ -11,7 +11,7 @@ import java.util.zip.*;
 import java.util.concurrent.*;
 
 public final class RuntimeService extends Service {
-    private static native String startVM(String directory,String nativePath);
+    private static native String startVM(String directory,String nativePath,String[] session);
     private boolean started;
     private volatile boolean displayReady,hasOpenXR;
     private static native boolean takeVrRequest();
@@ -164,7 +164,8 @@ public final class RuntimeService extends Service {
             String version=message.getData().getString("voxyVersion");
             if(demo && ("1.21.8".equals(version) || "1.21.10".equals(version))) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");
-            new Thread(() -> check(ui,demo,surface),"runtime-check").start();
+            String[] session=message.getData().getStringArray("instanceSession");
+            new Thread(() -> check(ui,demo,surface,session),"runtime-check").start();
         } else {
             report(ui,1,"A check is already running.");
         }
@@ -186,7 +187,7 @@ public final class RuntimeService extends Service {
         try { ui.send(event); } catch (RemoteException ignored) {}
     }
 
-    private void check(Messenger ui,boolean demo,android.view.Surface surface) {
+    private void check(Messenger ui,boolean demo,android.view.Surface surface,String[] session) {
         try {
             if(demo) prefix="voxyclient/";
             String folder=profile.isEmpty()?"voxyclient":"voxyclient-"+profile.substring(0,profile.length()-1);
@@ -215,7 +216,7 @@ public final class RuntimeService extends Service {
                 System.load(natives+"/libvoxyhost.so");
                 monitor(root,ui,begin,ready);
             }else System.loadLibrary("voxyhost");
-            String outcome=startVM(root.toString(),natives);
+            String outcome=startVM(root.toString(),natives,session);
             monitoring=false;
             report(ui,1,outcome);
         } catch (Exception | LinkageError failure) {
@@ -278,7 +279,7 @@ public final class RuntimeService extends Service {
     // Share four workers across both manifests. Extraction uses the existing
     // setup thread and never writes into any of the downloaded file paths.
     private void prepare(Path root,boolean demo,Messenger ui) throws Exception {
-        report(ui,0,"Preparing Java and verifying Minecraft 1.21.11");
+        report(ui,0,"Preparing Java and verifying Minecraft");
         ExecutorService workers=Executors.newFixedThreadPool(4);
         CompletionService<Void> completed=new ExecutorCompletionService<>(workers);
         try {

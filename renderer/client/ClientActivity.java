@@ -7,6 +7,41 @@ import android.widget.LinearLayout;
 
 /** A live loading preview. The private service exits when this view is closed. */
 public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.Callback {
+    // The launcher and this non-exported Activity share a process. Only a
+    // single-use opaque ID crosses ActivityManager. Never persist credentials.
+    private static String ticket;
+    private static String[] pending;
+    private String[] session;
+    private boolean autoVr,autoPlay;
+    public static synchronized void play(android.app.Activity host,String[] data,boolean vr){
+        String id=java.util.UUID.randomUUID().toString();
+        ticket=id;
+        pending=data;
+        try{
+            host.startActivity(new android.content.Intent(host,ClientActivity.class)
+                .putExtra("launchId",id).putExtra("immersive",vr));
+            new android.os.Handler(host.getMainLooper()).postDelayed(()->consume(id),30000);
+        }catch(RuntimeException failure){consume(id);throw failure;}
+    }
+    private static synchronized String[] consume(String id){
+        if(!id.equals(ticket)) return null;
+        String[] data=pending;
+        pending=null;ticket=null;
+        return data;
+    }
+    @Override public void onCreate(android.os.Bundle state){
+        String id=getIntent().getStringExtra("launchId");
+        if(id!=null){
+            session=consume(id);
+            if(session!=null){
+                version=session[1];
+                autoPlay=true;
+                autoVr=getIntent().getBooleanExtra("immersive",false);
+            }
+        }
+        super.onCreate(state);
+        if(id!=null && session==null) finish();
+    }
     private SurfaceView output;
     private String version="1.21.11";
     private android.widget.Button versions;
@@ -54,6 +89,11 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         requestImmersive();
     }
     @Override protected void progressChanged(String step){
+        if(autoVr && step.startsWith("Setup ")){
+            autoVr=false;
+            launchVr();
+            return;
+        }
         if("Vivecraft requested OpenXR".equals(step)){
             android.util.Log.i("VoxyWindow","Vivecraft settings requested immersive activity");
             launchVr();
@@ -107,7 +147,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     }
     @Override protected boolean client(){return true;}
     @Override protected String title(){return "VoxyQuest   /   Voxy GLES";}
-    @Override protected String description(){return "Minecraft Java "+version+" demo in private storage. Tap menus or use a keyboard. First launch downloads game files, Fabric and Vivecraft 1.3.19.";}
+    @Override protected String description(){return session!=null?"Fabric "+version+" · Preparing your instance":"Minecraft Java "+version+" demo in private storage. Tap menus or use a keyboard. First launch downloads game files, Fabric and Vivecraft 1.3.19.";}
     @Override protected void preview(){}
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
@@ -139,7 +179,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         panel.removeView(start);
         panel.addView(actions,new LinearLayout.LayoutParams(-1,-2));
         actions.addView(start,new LinearLayout.LayoutParams(0,-2,1));
-        addProfiles(actions);
+        if(session==null) addProfiles(actions); else start.setText("Starting Minecraft…");
         vr=new android.widget.Button(this);
         vr.setText("Enter Vivecraft");
         vr.setVisibility(android.view.View.GONE);
@@ -268,10 +308,14 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     @Override protected void configure(Message request){
         running=true;
         request.getData().putString("voxyVersion",version);
+        if(session!=null){
+            request.getData().putStringArray("instanceSession",session);
+            session=null;
+        }
         if(versions!=null) versions.setVisibility(android.view.View.GONE);
         vr.setVisibility(android.view.View.VISIBLE);
         request.getData().putParcelable("output",output.getHolder().getSurface());
-        start.setText("Close preview");
+        start.setText(getIntent().hasExtra("launchId")?"Close Minecraft":"Close preview");
         start.setEnabled(true);
         start.setOnClickListener(view -> finish());
     }
@@ -313,7 +357,10 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             held.clear();
         }
     }
-    @Override public void surfaceCreated(SurfaceHolder holder){if(!running) start.setEnabled(true);else if(!immersive) restoreDisplay(holder.getSurface());}
+    @Override public void surfaceCreated(SurfaceHolder holder){if(!running){
+        start.setEnabled(true);
+        if(autoPlay){autoPlay=false;start.performClick();}
+    }else if(!immersive) restoreDisplay(holder.getSurface());}
     @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height){}
     @Override public void surfaceDestroyed(SurfaceHolder holder){if(running && !immersive) finish();}
 }

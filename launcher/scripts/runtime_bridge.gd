@@ -282,7 +282,7 @@ func launch_minecraft_flat(instance_name: String) -> bool:
 	var plugin: Object = _refresh_plugin()
 	return _plugin_has_method(plugin, &"launchMinecraftFlat") and bool(plugin.launchMinecraftFlat(instance_name))
 
-## Renderer for VR and Flatscreen launches: "ltw" (default) or "mobileglues".
+## Voxy selects a verified Fabric device or the saved compatibility driver.
 func get_renderer() -> String:
 	var plugin: Object = _refresh_plugin()
 	if not _plugin_has_method(plugin, &"getRenderer"):

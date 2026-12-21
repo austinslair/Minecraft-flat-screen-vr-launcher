@@ -24,7 +24,7 @@ var mode_preferences := ConfigFile.new()
 const MODES_FILE := "user://play_modes.cfg"
 var selected_name := ""
 var play_mode := "vr"
-const RENDERERS := [["ltw", "LightThinWrapper (default)"], ["mobileglues", "MobileGlues"]]
+const RENDERERS := [["voxy", "Voxy GLES (automatic)"], ["ltw", "LightThinWrapper (compatibility)"], ["mobileglues", "MobileGlues (compatibility)"]]
 var installed_instances: Array = []
 var instance_read_error := ""
 var signed_in := false
@@ -1792,7 +1792,7 @@ func _cancel_account_login() -> void:
 
 func _build_renderer_setting(parent: Control) -> void:
 	var card := _page_card(parent, "Renderer",
-		"Applies to VR and Flatscreen. LightThinWrapper is the original VoxyQuest renderer.")
+		"Voxy GLES runs Fabric 1.21.8, 1.21.10 and 1.21.11 with Loader 0.18.1. Other versions use your compatibility renderer.")
 	var picker := OptionButton.new()
 	picker.name = "RendererPicker"
 	picker.custom_minimum_size = Vector2(360, 46)
@@ -1808,11 +1808,11 @@ func _build_renderer_setting(parent: Control) -> void:
 	renderer_status = _make_label("Takes effect the next time you press Play.", 15, true)
 	card.add_child(renderer_status)
 	picker.item_selected.connect(_on_renderer_selected)
-	if runtime.has_voxy_preview():
-		var preview := _make_button("Test Voxy GLES", _open_voxy_preview)
+	if runtime.has_method("has_voxy_preview") and runtime.has_voxy_preview():
+		var preview := _make_button("Open separate demo", _open_voxy_preview)
 		preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		card.add_child(preview)
-		card.add_child(_make_label("Fabric demos • 1.21.8, 1.21.10, 1.21.11 • Separate saves. Play keeps your selected renderer.", 15, true))
+		card.add_child(_make_label("Use Play for your installed worlds and mods. The demo uses separate saves.", 15, true))
 
 func _open_voxy_preview() -> void:
 	if not runtime.open_voxy_preview():

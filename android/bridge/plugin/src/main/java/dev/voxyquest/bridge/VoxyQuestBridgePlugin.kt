@@ -424,17 +424,25 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot
     fun launchMinecraftFlat(name: String): Boolean = launchMinecraft(name, false)
 
-    /** Renderer id for VR and Flatscreen launches: "ltw" (default) or "mobileglues". */
+    /** Keep the last compatible driver separately for profiles without a Voxy device. */
     @UsedByGodot
-    fun getRenderer(): String = selectedRenderer().id
+    fun getRenderer(): String {
+        val prefs = activity?.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        return if (prefs?.getBoolean("voxy_auto", true) == true && hasVoxyPreview()) "voxy" else selectedRenderer().id
+    }
 
     @UsedByGodot
     fun setRenderer(id: String): Boolean {
         val host = activity ?: return false
+        if (id == "voxy") {
+            if (!hasVoxyPreview()) return false
+            host.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean("voxy_auto", true).apply()
+            return true
+        }
         val renderer = Renderer.fromId(id)
         if (renderer.id != id) return false
         host.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
-            .putString(KEY_RENDERER, renderer.id).apply()
+            .putBoolean("voxy_auto", false).putString(KEY_RENDERER, renderer.id).apply()
         return true
     }
 
@@ -507,6 +515,22 @@ class VoxyQuestBridgePlugin(godot: Godot) : GodotPlugin(godot) {
             val instance = VoxyQuestInstaller.readRegistry().toArray().firstOrNull { it.instanceName == name }
                 ?: return false
             if (!VoxyQuestInstaller.isInstalled(instance)) return false
+            if (getRenderer() == "voxy" && instance.loaderId() == "fabric" &&
+                instance.versionName in setOf("1.21.8", "1.21.10", "1.21.11")) {
+                val account = pojlib.API.currentAcc ?: return false
+                if (!account.isDemoMode && (account.expiresOn <= System.currentTimeMillis() ||
+                        account.accessToken.isNullOrBlank() || account.uuid.isNullOrBlank())) return false
+                val parent = File(Constants.USER_HOME, "instances").canonicalFile
+                val game = File(instance.gameDir).canonicalFile
+                if (!game.isDirectory || game == parent || !game.toPath().startsWith(parent.toPath())) return false
+                val session = arrayOf(game.path, instance.versionName, account.username.orEmpty(),
+                    account.uuid.orEmpty().replace("-", ""), account.accessToken.orEmpty(), account.isDemoMode.toString())
+                // Preview classes are only staged in builds with the embedded runtime.
+                Class.forName("dev.voxyquest.runtime.ClientActivity")
+                    .getMethod("play", android.app.Activity::class.java, Array<String>::class.java, java.lang.Boolean.TYPE)
+                    .invoke(null, host, session, vr)
+                return true
+            }
             if (vr && instance.loaderId() == "neoforge" &&
                 !VoxyQuestInstaller.supportsNeoForgeVr(instance.versionName)) return false
             val intent = Intent(

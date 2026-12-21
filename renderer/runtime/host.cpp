@@ -3,6 +3,7 @@
 #include "../menu.h"
 #endif
 #include <string>
+#include <utility>
 #include <vector>
 #include <jni.h>
 #include <EGL/egl.h>
@@ -112,7 +113,7 @@ void JNICALL draw(JNIEnv* env,jclass,jstring vertex,jstring fragment) {
 }
 
 #endif
-string launch(const string& root,const string& home,const string& natives={}) {
+string launch(const string& root,const string& home,const string& natives={},std::vector<string> session={}) {
     stageFile=root+"/stage";
     // Dedicated process. Keep relative Log4j and game paths in private storage.
     if(chdir(root.c_str())!=0) return "Cannot enter private game directory";
@@ -177,9 +178,23 @@ string launch(const string& root,const string& home,const string& natives={}) {
     if(cls && !client) ready=!env->RegisterNatives(cls,&method,1);
 #endif
     if(ready) {
-        auto run=env->GetStaticMethodID(cls,"run","()Ljava/lang/String;");
+        jobjectArray fields=nullptr;
+        if(!session.empty()){
+            if(!client || session.size()!=6) return "Invalid instance request";
+            auto type=env->FindClass("java/lang/String");
+            if(!type || !(fields=env->NewObjectArray(6,type,nullptr))) return "Cannot prepare instance";
+            for(int i=0;i<6;i++){
+                auto item=env->NewStringUTF(session[i].c_str());
+                if(!item) return "Cannot prepare instance field";
+                env->SetObjectArrayElement(fields,i,item);
+                env->DeleteLocalRef(item);
+                session[i].clear();
+                if(env->ExceptionCheck()) return "Invalid instance field";
+            }
+        }
+        auto run=env->GetStaticMethodID(cls,"run",client?"([Ljava/lang/String;)Ljava/lang/String;":"()Ljava/lang/String;");
         stage("Minecraft startup");
-        auto text=run?static_cast<jstring>(env->CallStaticObjectMethod(cls,run)):nullptr;
+        auto text=run?static_cast<jstring>(client?env->CallStaticObjectMethod(cls,run,fields):env->CallStaticObjectMethod(cls,run)):nullptr;
         if(text && !env->ExceptionCheck()) {
             if(auto value=env->GetStringUTFChars(text,nullptr)) {
                 result=value;
@@ -196,7 +211,7 @@ string launch(const string& root,const string& home,const string& natives={}) {
 
 #ifdef __ANDROID__
 extern "C" JNIEXPORT jstring JNICALL
-Java_dev_voxyquest_runtime_RuntimeService_startVM(JNIEnv* art,jclass,jstring path,jstring nativePath) {
+Java_dev_voxyquest_runtime_RuntimeService_startVM(JNIEnv* art,jclass,jstring path,jstring nativePath,jobjectArray fields) {
     auto chars=art->GetStringUTFChars(path,nullptr);
     if(!chars) return nullptr;
     string root(chars),result;
@@ -209,7 +224,20 @@ Java_dev_voxyquest_runtime_RuntimeService_startVM(JNIEnv* art,jclass,jstring pat
         art->ReleaseStringUTFChars(nativePath,dir);
     }
     // Never pass ART's JNIEnv or references to HotSpot.
-    std::thread worker([&]{result=launch(root,root+"/jre",natives);});
+    std::vector<string> session;
+    if(fields){
+        if(art->GetArrayLength(fields)!=6) return art->NewStringUTF("Invalid instance request");
+        for(int i=0;i<6;i++){
+            auto item=static_cast<jstring>(art->GetObjectArrayElement(fields,i));
+            if(!item) return art->NewStringUTF("Incomplete instance request");
+            auto value=art->GetStringUTFChars(item,nullptr);
+            if(!value) return nullptr;
+            session.emplace_back(value);
+            art->ReleaseStringUTFChars(item,value);
+            art->DeleteLocalRef(item);
+        }
+    }
+    std::thread worker([&]{result=launch(root,root+"/jre",natives,std::move(session));});
     worker.join();
     return art->NewStringUTF(result.c_str());
 }

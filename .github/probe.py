@@ -468,6 +468,20 @@ for mc in ('1.21.8','1.21.10'):
     dst.mkdir(exist_ok=True)
     for name in ('bootstrap.jar','client.txt','index.txt','objects.txt','libraries.txt','voxyxr.jar','fabric.txt'):
         shutil.copyfile(base/name,dst/name)
+# Exercise the same Messenger -> ART -> HotSpot path as Play using a disposable
+# demo identity. A dummy legacy Vivecraft archive must never reach Knot.
+activity=Path("renderer/client/ClientActivity.java")
+point='        if(session!=null){\n            request.getData().putStringArray("instanceSession",session);'
+assert point in activity.read_text()
+activity.write_text(activity.read_text().replace(point,'''        if(!version.equals("1.21.11")){
+            java.io.File instance=new java.io.File(getDir(storage(),MODE_PRIVATE),"fixture instance");
+            java.io.File mods=new java.io.File(instance,"mods");
+            mods.mkdirs();
+            try{new java.io.File(mods,"Vivecraft.jar").createNewFile();}
+            catch(java.io.IOException failure){throw new IllegalStateException(failure);}
+            session=new String[]{instance.getPath(),version,"VoxyTest","00000000000000000000000000000001","0","true"};
+        }
+''' + point))
 profile_smoke=r"""
 for mc in 1.21.8 1.21.10; do
   adb shell am force-stop dev.voxyquest.client
@@ -517,7 +531,9 @@ TAP
     adb exec-out screencap -p > world.png
     exit 1
   fi
-  echo "Fabric $mc world stereo verified"
+  adb shell "run-as dev.voxyquest.client ls -d '$root/fixture instance/saves'"
+  adb shell "run-as dev.voxyquest.client ls -l '$root/fixture instance/mods/Vivecraft.jar'"
+  echo "Fabric $mc world stereo verified in instance storage"
 done
 adb shell am force-stop dev.voxyquest.client
 """

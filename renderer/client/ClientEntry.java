@@ -6,7 +6,7 @@ import java.util.Properties;
 import static org.lwjgl.glfw.GLFW.*;
 import org.lwjgl.glfw.GLFWWindowSizeCallback;
 
-/** OpenJDK process only. Use an isolated official demo profile until account integration. */
+/** OpenJDK process only. The account and game directory come only from the private launcher service. */
 public final class ClientEntry {
     public static void stage(String value) throws Exception {
         Files.writeString(Path.of("client-stage"),value);
@@ -55,10 +55,17 @@ public final class ClientEntry {
             verifyEvents();
 
     }
-    public static String run(){
+    public static String run(String[] session){
         try {
             var root=Path.of(System.getProperty("user.dir"));
-            var game=Files.createDirectories(root.resolve("demo"));
+            Path game;
+            if(session==null) game=Files.createDirectories(root.resolve("demo"));
+            else{
+                if(session.length!=6 || !("true".equals(session[5]) || "false".equals(session[5])))
+                    throw new IllegalArgumentException("Invalid launcher session");
+                game=Path.of(session[0]).toRealPath();
+                if(!Files.isDirectory(game)) throw new IllegalArgumentException("Missing instance");
+            }
             var assets=Files.createDirectories(root.resolve("assets"));
             var names=new Properties();
             try(var input=ClientEntry.class.getResourceAsStream("/client.properties")){
@@ -73,23 +80,50 @@ public final class ClientEntry {
                     if(!path.isEmpty()) cp.append(java.io.File.pathSeparator).append(root.resolve(path));
             }
             System.setProperty("java.class.path",cp.toString());
-            System.setProperty("fabric.addMods",root.resolve("vivecraft.jar")+java.io.File.pathSeparator+root.resolve("voxyxr.jar"));
+            String version=names.getProperty("minecraftVersion","1.21.11");
+            var mods=new java.util.StringJoiner(java.io.File.pathSeparator);
+            mods.add(root.resolve("vivecraft.jar").toString()).add(root.resolve("voxyxr.jar").toString());
+            if(session!=null){
+                if(!version.equals(session[1])) throw new IllegalArgumentException("Wrong instance version");
+                // Select the official Vivecraft build in memory. Leave the launcher's
+                // legacy Vivecraft and all user archives untouched on disk.
+                System.setProperty("fabric.modsFolder",Files.createDirectories(root.resolve("managed-mods")).toString());
+                try(var jars=Files.list(game.resolve("mods"))){
+                    for(Path jar:jars.sorted().toList()){
+                        String name=jar.getFileName().toString();
+                        if(name.startsWith(".") || !name.endsWith(".jar") || name.equalsIgnoreCase("Vivecraft.jar")
+                           || !Files.isRegularFile(jar)) continue;
+                        if(jar.toString().contains(java.io.File.pathSeparator)) throw new IllegalArgumentException("Unsupported mod path");
+                        mods.add(jar.toString());
+                    }
+                }
+            }
+            System.setProperty("fabric.addMods",mods.toString());
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
             stage("Starting Fabric Loader with Vivecraft 1.3.19");
             var main=Class.forName("net.fabricmc.loader.impl.launch.knot.KnotClient").getMethod("main",String[].class);
-            String version=names.getProperty("minecraftVersion","1.21.11");
-            String[] args={"--demo","--version",version,"--username","VoxyTest","--accessToken","0",
-                "--gameDir",game.toString(),"--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex")};
+            boolean demo=session==null || Boolean.parseBoolean(session[5]);
+            var args=new java.util.ArrayList<String>();
+            if(demo) args.add("--demo");
+            java.util.Collections.addAll(args,"--version",version,"--gameDir",game.toString(),
+                "--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex"));
+            if(session==null) java.util.Collections.addAll(args,"--username","VoxyTest","--accessToken","0");
+            else{
+                if(!demo && (session[2].isBlank() || !session[3].matches("[0-9a-fA-F]{32}") || session[4].isBlank()))
+                    throw new IllegalStateException("Sign in again");
+                java.util.Collections.addAll(args,"--username",session[2],"--uuid",session[3],
+                    "--accessToken",session[4],"--userType","msa","--versionType","release");
+            }
             if(version.equals("1.21.11")) Class.forName("io.netty.channel.unix.UnixChannel",false,ClientEntry.class.getClassLoader());
-            stage("Starting Minecraft "+version+" demo");
-            main.invoke(null,(Object)args);
+            stage("Starting Minecraft "+version+(demo?" demo":" instance"));
+            main.invoke(null,(Object)args.toArray(String[]::new));
             stage("Minecraft client returned");
             return "Minecraft client returned";
         } catch(Throwable failure){
-            failure.printStackTrace();
+            if(session==null) failure.printStackTrace();
             Throwable cause=failure;
             while(cause.getCause()!=null && cause.getCause()!=cause) cause=cause.getCause();
-            String error=cause.toString();
+            String error=session==null?cause.toString():cause.getClass().getName()+" while launching instance";
             for(var frame:cause.getStackTrace()){
                 if(frame.getClassName().startsWith("java.")) continue;
                 try{ stage("Frame "+frame.getClassName()+"."+frame.getMethodName()); }
