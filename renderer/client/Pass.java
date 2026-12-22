@@ -142,13 +142,15 @@ final class Pass implements RenderPass {
             default -> throw new UnsupportedOperationException(e.name());
         };
     }
-    private void prepare(int base){
+    /** Returns false when this device cannot run the pipeline's shader. */
+    private boolean prepare(int base){
         check();
         // Upload first. Binding a buffer and then changing it can leave the
         // driver drawing from the old contents.
         encoder.flushUploads();
         var program=programs.compile(pipeline,null);
         int id=program.id;
+        if(id==0) return false;
         if(pipeline!=applied){
             configure(id);
             applied=pipeline;
@@ -156,9 +158,13 @@ final class Pass implements RenderPass {
         }
         bindResources(program);
         vertices(base);
+        return true;
     }
     private void configure(int id){
-        mode=primitive();
+        mode=primitive(pipeline);
+        configure(id,pipeline);
+    }
+    static void configure(int id,RenderPipeline pipeline){
         var blend=pipeline.getBlendFunction().orElse(null);
         int depth=switch(pipeline.getDepthTestFunction()){
             case NO_DEPTH_TEST -> 0;
@@ -242,7 +248,7 @@ final class Pass implements RenderPass {
         }
         return packed;
     }
-    private int primitive(){
+    private static int primitive(RenderPipeline pipeline){
         return switch(pipeline.getVertexFormatMode().name()){
             case "TRIANGLES","QUADS","LINES" -> 4;
             case "TRIANGLE_STRIP","LINE_STRIP" -> 5;
@@ -280,11 +286,11 @@ final class Pass implements RenderPass {
             reported=true;
         }
     }
-    public void draw(int first,int count){prepare(0);submit(0,0,first,count,1);}
+    public void draw(int first,int count){if(prepare(0)) submit(0,0,first,count,1);}
     public void drawIndexed(int base,int first,int count,int instances){
         if(first<0 || count<0 || ((long)first+count)*indexType.c>index.size())
             throw new IllegalArgumentException("Index buffer range");
-        if(batch==null) prepare(base);
+        if(batch==null){if(!prepare(base)) return;}
         else if(vertex!=batchVertex){
             // drawMultipleIndexed always uses base zero and one pipeline.
             // Reuse its layout and preserve draw order across VBO changes.
@@ -300,6 +306,7 @@ final class Pass implements RenderPass {
         // External setup before a multi-draw may have changed GL state.
         applied=null;
         boundFormat=null;
+        if(programs.compile(pipeline,null).id==0) return;
         try{
             for(var d:list){
                 if(d.a()!=0) throw new UnsupportedOperationException("Multiple vertex streams");

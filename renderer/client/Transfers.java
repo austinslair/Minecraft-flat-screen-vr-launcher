@@ -1,5 +1,6 @@
 import dev.voxyquest.runtime.ClientEntry;
 import dev.voxyquest.runtime.ClientPlatform;
+import dev.voxyquest.runtime.GlBridge;
 import com.mojang.blaze3d.buffers.*;
 import com.mojang.blaze3d.systems.*;
 import com.mojang.blaze3d.textures.*;
@@ -11,7 +12,7 @@ import java.util.function.Supplier;
 import org.lwjgl.system.MemoryUtil;
 
 /** GLES 3 transfers for Minecraft 1.21.11. All native work runs on the owning thread. */
-final class Transfers implements CommandEncoder {
+final class Transfers implements CommandEncoder, GlBridge.Encoder {
     private final Gles gl;
     final IdentityHashMap<com.mojang.blaze3d.vertex.VertexFormat,int[]> layouts=new IdentityHashMap<>();
     // The x86 emulator exercises the GPU round trip. Never stall the headset
@@ -195,6 +196,17 @@ final class Transfers implements CommandEncoder {
     public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z,int x,int y,int w,int h){
         if(!Gles.clear(attachment(t),color,attachment(depth),(float)z,x,y,w,h))
             throw new IllegalStateException("Framebuffer clear failed");
+    }
+    // A mod is about to draw into this target with its own OpenGL calls.
+    public void foreignTarget(Object color,Object depth){
+        var c=texture((GpuTexture)color);
+        flushUploads();
+        if(Gles.beginPass(attachment(c),attachment((GpuTexture)depth),0,0,c.getWidth(0),c.getHeight(0),false,0,false,1)==0)
+            throw new IllegalStateException("Incomplete framebuffer");
+    }
+    public void foreignPipeline(Object pipeline){
+        flushUploads();
+        Pass.configure(0,(com.mojang.blaze3d.pipeline.RenderPipeline)pipeline);
     }
     // Fail at the first missing feature instead of placing blank frames in the swapchain.
     public RenderPass createRenderPass(Supplier<String> name,GpuTextureView color,OptionalInt clear){

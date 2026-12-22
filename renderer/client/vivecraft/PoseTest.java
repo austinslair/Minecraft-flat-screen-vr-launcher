@@ -29,6 +29,18 @@ public class PoseTest {
         assert Math.abs(a.mul(b,new Matrix4f()).m32()-.032f)<1e-5;
         assert hands[0].m30()==2.25f && Math.abs(hands[0].m11())<1e-5;
         assert Math.abs(hands[0].mul(frame.tip(0),new Matrix4f()).m11()-1)<1e-5;
+        assert Math.abs(frame.handle(0)-90)<1e-3;
+        assert Math.abs(hands[0].mul(frame.tip(0),new Matrix4f()).transformPosition(new org.joml.Vector3f(0,0,QuestFrame.FIST)).x-2.25f)<1e-5;
+        // The held pixel is in the fist and the stick points along the handle.
+        for(int angle=0;angle<90;angle+=15) for(boolean torch:new boolean[]{false,true}){
+            float px=torch?8:4,py=torch?3:4;
+            var turn=QuestItems.turn(torch,angle);
+            var at=QuestItems.offset(px,py,turn);
+            var held=turn.transform(QuestItems.sprite(px,py).mul(.7f)).add(at);
+            assert held.distance(QuestItems.FIST)<1e-5;
+            var end=turn.transform(QuestItems.sprite(torch?8:12,torch?10:12).mul(.7f)).add(at).sub(held).normalize();
+            assert Math.abs(end.x)<1e-5 && Math.abs(Math.toDegrees(Math.atan2(end.y,-end.z))-angle)<1e-2:angle+" "+end;
+        }
         d[7]=Float.NaN;
         try{frame.locate(1,1,d);throw new AssertionError();}catch(IllegalArgumentException expected){}
         assert !frame.valid();

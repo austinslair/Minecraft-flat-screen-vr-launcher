@@ -137,7 +137,8 @@ public final class VoxyDevice implements GpuDevice {
             throw new IllegalArgumentException("Invalid texture view");
         return new View(texture,base,levels);
     }
-    final class Sampler extends fzf {
+    final class Sampler extends fzf implements Gles.Resource {
+        @Override public int voxyTexture(){return id;}
         private final AddressMode u,v;
         private final FilterMode min,mag;
         private final int anisotropy;

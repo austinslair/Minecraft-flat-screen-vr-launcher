@@ -1,0 +1,35 @@
+package dev.voxyquest.runtime;
+
+import org.lwjgl.opengl.GL;
+
+/** Lets mods call desktop OpenGL through LWJGL. glbridge.cpp supplies the functions. */
+public final class GlBridge {
+    /** What a mod may ask of the renderer. Transfers implements it on every version. */
+    public interface Encoder {
+        void foreignTarget(Object color,Object depth);
+        void foreignPipeline(Object pipeline);
+    }
+    static {System.setProperty("org.lwjgl.opengl.explicitInit","true");}
+    static void open(){
+        GL.create(new org.lwjgl.system.FunctionProvider(){
+            @Override public long getFunctionAddress(java.nio.ByteBuffer name){
+                return Gles.glProc(org.lwjgl.system.MemoryUtil.memASCII(org.lwjgl.system.MemoryUtil.memAddress(name)));
+            }
+        });
+        GL.createCapabilities();
+    }
+
+    // Sodium reaches into Minecraft's desktop classes in these places. SodiumHooks
+    // points each call here, with the same arguments on the stack.
+    private static Encoder encoder(Object value){return (Encoder)value;}
+    public static int framebuffer(Object color,Object access,Object depth){
+        encoder(((com.mojang.blaze3d.systems.GpuDevice)access).createCommandEncoder()).foreignTarget(color,depth);
+        return 0;
+    }
+    public static Object self(Object value){return value;}
+    public static void bindFramebuffer(int target,int id){} // foreignTarget has already bound it.
+    public static void viewport(int x,int y,int width,int height){}
+    public static void pipeline(Object encoder,Object pipeline){encoder(encoder).foreignPipeline(pipeline);}
+    public static void lastProgram(Object encoder,Object program){}
+    public static int id(Object resource){return ((Gles.Resource)resource).voxyTexture();}
+}

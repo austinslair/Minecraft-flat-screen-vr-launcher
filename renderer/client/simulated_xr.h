@@ -48,10 +48,13 @@ JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass loop){
         pose(eye,i?.032f:-.032f,1.62f,0,q);
         eye[7]=i?-.7f:-.8f;eye[8]=i?.8f:.7f;eye[9]=-.85f;eye[10]=.75f; // Uneven, like a Quest.
     }
-    const float level[]={0,0,0,1};
+    // The hands stay in front of the body, with the handles 45 degrees above the aim.
+    const float level[]={0,sy,0,cy},handle[]={cy*.3827f,sy*.9239f,-sy*.3827f,cy*.9239f};
     for(int i=0;i<4;i++){
         data[29+i*8]=1;
-        pose(data+30+i*8,i%2?-.2f:.2f,1.25f,-.35f,level);
+        pose(data+30+i*8,i%2?-.2f:.2f,1.25f,0,i<2?level:handle);
+        data[30+i*8]-=.35f*std::sin(2*yaw*rad);
+        data[32+i*8]-=.35f*std::cos(2*yaw*rad);
     }
     float input[16]={1};
     auto cls=env->FindClass("dev/voxyquest/runtime/QuestLoop");

@@ -24,7 +24,8 @@ public final class VivecraftHooks implements ClassFileTransformer {
         boolean renderer=name.equals(VR+"provider/VRRenderer");
         boolean input=name.equals(VR+"provider/openvr_lwjgl/VRInputAction");
         boolean mirror=name.equals(VR+"render/helpers/ShaderHelper");
-        if(!world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
+        boolean items=name.equals(VR+"render/VivecraftItemRendering");
+        if(!items && !world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
@@ -49,8 +50,26 @@ public final class VivecraftHooks implements ClassFileTransformer {
                     out.visitEnd();
                     return null;
                 }
+                String type=VR+"render/VivecraftItemRendering$VivecraftItemTransformType;";
+                boolean held=items && method.equals("applyFirstPersonItemTransforms");
+                if(held && !desc.equals("(Lnet/minecraft/class_4587;L"+type+"ZLnet/minecraft/class_742;FFLnet/minecraft/class_1799;Lnet/minecraft/class_1268;)V"))
+                    throw new IllegalStateException("Unsupported Vivecraft item transform");
                 return new MethodVisitor(Opcodes.ASM9,out){
                     boolean uploads;
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        if(!held) return;
+                        var original=new Label();
+                        super.visitVarInsn(Opcodes.ALOAD,0);
+                        super.visitVarInsn(Opcodes.ALOAD,1);
+                        super.visitVarInsn(Opcodes.ALOAD,6);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestItems","apply",
+                            "(Lnet/minecraft/class_4587;L"+type+"Lnet/minecraft/class_1799;)Z",false);
+                        super.visitJumpInsn(Opcodes.IFEQ,original);
+                        super.visitInsn(Opcodes.RETURN);
+                        super.visitLabel(original);
+                        super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                    }
                     @Override public void visitFieldInsn(int op,String owner,String field,String descriptor){
                         uploads=chunks && method.equals("method_22761") && op==Opcodes.GETFIELD &&
                             owner.equals(name) && field.equals("field_4443");

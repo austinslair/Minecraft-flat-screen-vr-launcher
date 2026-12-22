@@ -41,6 +41,13 @@ public final class Gles implements AutoCloseable {
                 binaries=Files.createDirectories(Path.of(System.getProperty("user.dir"),"gles-programs-v1"));
             }catch(IOException ignored){}
             ClientEntry.stage("GLES ready "+version+" "+renderer);
+            if(Boolean.getBoolean(ModHooks.ACTIVE)) try{
+                setConverter(loadConverter()?converter():0);
+                GlBridge.open();
+                ClientEntry.stage("OpenGL for mods ready");
+            }catch(Throwable e){ // Mods without their own OpenGL still work.
+                ClientEntry.stage("OpenGL for mods failed: "+e);
+            }
         }catch(Throwable e){close();throw e;}
     }
     public void check(){
@@ -85,7 +92,7 @@ public final class Gles implements AutoCloseable {
             update(hash,vendor);update(hash,renderer);update(hash,version);
             // Key the original inputs so hits skip desktop shader conversion.
             // Bump this revision whenever Programs.es or define insertion changes.
-            update(hash,translate==null?"raw":"es-9layers-v1");
+            update(hash,translate==null?"raw":"es-v2");
             update(hash,defines);
             update(hash,vertex);update(hash,fragment);
             for(String name:attributes) update(hash,name);
@@ -106,11 +113,15 @@ public final class Gles implements AutoCloseable {
                 }
             }
         }catch(IOException | java.security.NoSuchAlgorithmException ignored){}
-        if(translate!=null){
-            vertex=translate.apply(vertex,defines);
-            fragment=translate.apply(fragment,defines);
+        int id;
+        if(translate==null) id=link(vertex,fragment,attributes);
+        else try{
+            id=link(translate.apply(vertex,defines),translate.apply(fragment,defines),attributes);
+        }catch(IllegalStateException first){
+            if(!loadConverter()) throw first;
+            try{id=link(convert(vertex,defines,false),convert(fragment,defines,true),attributes);}
+            catch(IllegalStateException second){first.addSuppressed(second);throw first;}
         }
-        int id=link(vertex,fragment,attributes);
         compiled++;
         if(id!=0 && entry!=null) try{
             byte[] data=storeProgram(id);
@@ -126,6 +137,27 @@ public final class Gles implements AutoCloseable {
         }catch(IOException | java.security.NoSuchAlgorithmException ignored){}
         return id;
     }
+    // Handles any desktop shader that the quick text translation cannot, for example
+    // from a mod or resource pack. Loaded only when one appears. See glsl.cpp.
+    private static Boolean converterReady;
+    private static boolean loadConverter(){
+        if(converterReady==null) try{
+            System.loadLibrary("voxyglsl");
+            converterReady=true;
+        }catch(UnsatisfiedLinkError e){converterReady=false;}
+        return converterReady;
+    }
+    private static String convert(String source,String defines,boolean fragment){
+        int line=source.indexOf("#version");
+        int at=line<0?0:source.indexOf('\n',line)+1;
+        String out=convert(source.substring(0,at)+defines+"\n"+source.substring(at),fragment);
+        if(out.startsWith("!")) throw new IllegalStateException(out.substring(1));
+        return out;
+    }
+    private static native String convert(String source,boolean fragment);
+    private static native long converter();
+    private static native void setConverter(long function);
+    static native long glProc(String name);
     public static native int link(String vertex,String fragment,String[] attributes);
     public static native void releaseProgram(int program);
     public static native void swapInterval(int frames);

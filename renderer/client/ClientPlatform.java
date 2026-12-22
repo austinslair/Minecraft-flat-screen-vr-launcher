@@ -29,6 +29,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             names.load(in);
         }
         vm.addTransformer(new VivecraftHooks());
+        vm.addTransformer(new ModHooks());
         vm.addTransformer(new ClientPlatform(names.getProperty("window")));
     }
 
@@ -99,7 +100,7 @@ public final class ClientPlatform implements ClassFileTransformer {
                         }
                     };
                 }
-                if(!method.equals("<init>")) return target;
+                // Mods such as Sodium move this call out of the constructor.
                 return new MethodVisitor(Opcodes.ASM9,target){
                     @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
                         if(op==Opcodes.INVOKESTATIC && owner.equals("org/lwjgl/glfw/GLFW") &&
@@ -112,7 +113,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             }
         };
         reader.accept(visitor,0);
-        if(visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
+        if(visitor.redirects<1 || (backend || indexed) && visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
         return writer.toByteArray();
     }
 

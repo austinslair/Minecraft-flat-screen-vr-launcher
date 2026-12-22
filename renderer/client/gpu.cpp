@@ -15,6 +15,8 @@
 #ifdef VOXY_XR
 #include "../quest/session.h"
 #endif
+// Set by glbridge.cpp when a mod changed OpenGL state behind DrawState's back.
+extern bool foreignState;
 namespace {
 struct Context;
 thread_local Context* current=nullptr;
@@ -243,6 +245,24 @@ struct Context {
         context=eglCreateContext(display,config,EGL_NO_CONTEXT,version);
         return context && surface && eglMakeCurrent(display,surface,surface,context);
     }
+    // Put back everything a mod may have changed and DrawState does not track.
+    void settle(){
+        if(!foreignState) return;
+        foreignState=false;
+        while(glGetError()!=GL_NO_ERROR){} // Not ours to report.
+        glDisable(GL_STENCIL_TEST);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisable(GL_RASTERIZER_DISCARD);
+        glFrontFace(GL_CCW);
+        glCullFace(GL_BACK);
+        glBlendEquation(GL_FUNC_ADD);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+        for(GLenum name:{GL_UNPACK_ROW_LENGTH,GL_UNPACK_SKIP_ROWS,GL_UNPACK_SKIP_PIXELS,GL_UNPACK_IMAGE_HEIGHT,GL_UNPACK_SKIP_IMAGES,
+            GL_PACK_ROW_LENGTH,GL_PACK_SKIP_ROWS,GL_PACK_SKIP_PIXELS}) glPixelStorei(name,0);
+        glBindVertexArray(stream.vao);
+        state={};
+    }
     ~Context(){
         current=nullptr;
         if(!display) return;
@@ -383,6 +403,7 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
     if(!eglQuerySurface(display,surface,EGL_WIDTH,&width) ||
        !eglQuerySurface(display,surface,EGL_HEIGHT,&height)) return windowLost();
     if(!current) return false;
+    current->settle();
     auto& state=current->state;
     if(!current->bindTarget(GL_READ_FRAMEBUFFER,texture,0,0,0)) return false;
     state.framebuffer(GL_DRAW_FRAMEBUFFER,0);
@@ -426,6 +447,7 @@ JNIEXPORT jint JNICALL GPU(buffer)(JNIEnv* env,jclass,jlong bytes,jobject data){
     if(bytes<=0 || bytes>std::numeric_limits<GLsizeiptr>::max()) return 0;
     auto src=data?env->GetDirectBufferAddress(data):nullptr;
     if(data && (!src || env->GetDirectBufferCapacity(data)<bytes)) return 0;
+    if(current) current->settle();
     GLuint id=0;
     glGenBuffers(1,&id);
     glBindBuffer(GL_COPY_WRITE_BUFFER,id);
@@ -441,6 +463,7 @@ JNIEXPORT void JNICALL GPU(releaseBuffer)(JNIEnv*,jclass,jint id){
     glDeleteBuffers(1,&name);
 }
 JNIEXPORT jint JNICALL GPU(texture)(JNIEnv*,jclass,jint format,jint width,jint height,jint layers,jint levels,jboolean cube){
+    if(current) current->settle();
     GLuint name=0;
     GLenum target=cube?GL_TEXTURE_CUBE_MAP:layers>1?GL_TEXTURE_2D_ARRAY:GL_TEXTURE_2D;
     glGenTextures(1,&name);
@@ -468,6 +491,7 @@ JNIEXPORT void JNICALL GPU(releaseTexture)(JNIEnv*,jclass,jint id){
 // Only on 16/17-unit devices using Vivecraft improved transparency.
 // GPU-local copies before resource binding, with no pixel readback.
 JNIEXPORT jboolean JNICALL GPU(packLayers)(JNIEnv*,jclass,jint array,jint w,jint h,jint a,jint b,jint c){
+    if(current) current->settle();
     current->state.scratch();
     glBindTexture(GL_TEXTURE_2D_ARRAY,array);
     const jint ids[]={a,b,c};
@@ -505,6 +529,7 @@ JNIEXPORT jboolean JNICALL GPU(upload)(JNIEnv* env,jclass,jint id,jint layer,jin
     auto ptr=env->GetDirectBufferAddress(data);
     if(!ptr || bytes/channels < jlong(h-1)*stride+w) return false;
     GLenum target=cube?GL_TEXTURE_CUBE_MAP:layers>1?GL_TEXTURE_2D_ARRAY:GL_TEXTURE_2D;
+    if(current) current->settle();
     GLenum format=channels==4?GL_RGBA:GL_RED;
     current->state.scratch();
     glBindTexture(target,id);
@@ -523,6 +548,7 @@ JNIEXPORT jboolean JNICALL GPU(write)(JNIEnv* env,jclass,jint id,jlong offset,jo
     auto ptr=env->GetDirectBufferAddress(data);
     auto size=env->GetDirectBufferCapacity(data);
     if(!ptr || size<=0) return false;
+    if(current) current->settle();
     glBindBuffer(GL_COPY_WRITE_BUFFER,id);
     glBufferSubData(GL_COPY_WRITE_BUFFER,offset,size,ptr);
     // The driver may move changed contents, so bind their ranges again.
@@ -535,6 +561,7 @@ JNIEXPORT jint JNICALL GPU(refill)(JNIEnv* env,jclass,jint old,jlong bytes,jobje
     auto ptr=data?env->GetDirectBufferAddress(data):nullptr;
     auto size=data?env->GetDirectBufferCapacity(data):0;
     if(!current || !ptr || size<=0 || size>bytes) return 0;
+    if(current) current->settle();
     GLuint id=0,name=old;
     glGenBuffers(1,&id);
     glBindBuffer(GL_COPY_WRITE_BUFFER,id);
@@ -547,6 +574,7 @@ JNIEXPORT jint JNICALL GPU(refill)(JNIEnv* env,jclass,jint old,jlong bytes,jobje
     return id;
 }
 JNIEXPORT jboolean JNICALL GPU(copy)(JNIEnv*,jclass,jint src,jlong from,jint dst,jlong to,jlong bytes){
+    if(current) current->settle();
     glBindBuffer(GL_COPY_READ_BUFFER,src);
     glBindBuffer(GL_COPY_WRITE_BUFFER,dst);
     glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,from,to,bytes);
@@ -572,6 +600,7 @@ JNIEXPORT jboolean JNICALL GPU(unmap)(JNIEnv*,jclass,jint id){
 }
 JNIEXPORT jboolean JNICALL GPU(readback)(JNIEnv*,jclass,jint texture,jint level,jint buffer,jlong offset,
                                          jint x,jint y,jint width,jint height){
+    if(current) current->settle();
     GLint pack=0,alignment=0,row=0;
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&pack);
     glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);
@@ -592,6 +621,7 @@ JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject des
     constexpr int w=1,h=1;
     auto ptr=env->GetDirectBufferAddress(dest);
     if(!ptr || w<1 || h<1 || env->GetDirectBufferCapacity(dest)/4<static_cast<jlong>(w)*h) return false;
+    if(current) current->settle();
     bool ok=current && current->bindTarget(GL_READ_FRAMEBUFFER,id,0,0,0);
     if(ok) glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,ptr);
     return ok && glGetError()==GL_NO_ERROR;
@@ -599,6 +629,7 @@ JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject des
 JNIEXPORT jboolean JNICALL GPU(clear)(JNIEnv*,jclass,jint color,jint rgba,jint depth,jfloat value,
                                        jint x,jint y,jint width,jint height){
     if(!current) return false;
+    current->settle();
     auto& state=current->state;
     if(!current->bindTarget(GL_DRAW_FRAMEBUFFER,color,depth,0,0)) return false;
     // A negative width clears everything, which lets tiled GPUs skip the load.
@@ -711,6 +742,7 @@ JNIEXPORT void JNICALL GPU(deleteFence)(JNIEnv*,jclass,jlong sync){
 JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLevel,jint dstLevel,jint sx,jint sy,
                                       jint dx,jint dy,jint w,jint h,jboolean depth){
     if(!current) return false;
+    current->settle();
     if(!current->bindTarget(GL_READ_FRAMEBUFFER,depth?0:src,depth?src:0,depth?0:srcLevel,depth?srcLevel:0) ||
        !current->bindTarget(GL_DRAW_FRAMEBUFFER,depth?0:dst,depth?dst:0,depth?0:dstLevel,depth?dstLevel:0)) return false;
     current->state.unclip();
@@ -723,6 +755,7 @@ JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLe
 extern "C" {
 JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint cm,jint dm,jint w,jint h,jboolean clear,jint rgba,jboolean clearDepth,jfloat z){
     if(!current) return 0;
+    current->settle();
     GLuint fb=current->bindTarget(GL_DRAW_FRAMEBUFFER,color,depth,cm,dm);
     if(!fb) return 0;
     auto& state=current->state;

@@ -41,6 +41,11 @@ public final class QuestProvider extends MCVR {
         FRAME.copy(hmdPose,hmdPoseLeftEye,hmdPoseRightEye,controllerPose,controllerTracking);
         if(dh.vrSettings.reverseHands) FRAME.copyHands(controllerPose,controllerTracking,true);
         headIsTracking=true;
+        // Vivecraft tilts held items by the angle between the pointer and the handle.
+        // Its own provider measures it once. Keep the last one while a hand is lost.
+        int hand=dh.vrSettings.reverseHands?1:0;
+        if(FRAME.handle(hand)>0) gunAngle=FRAME.handle(hand);
+        gunStyle=gunAngle>10;
     }
     @Override public void poll(long index){
         if(!initialized || !FRAME.valid()){headIsTracking=false;return;}

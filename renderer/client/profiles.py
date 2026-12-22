@@ -55,13 +55,13 @@ def run(*args):
 cp=f'{dst}/client.jar:{dst}/libraries/*'
 classes=dst/'classes'
 run('javac','--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED','-proc:none','-cp',cp,'-d',classes,
-    *(src/(name+'.java') for name in ('ClientEntry','ClientPlatform','VivecraftHooks','Gles')))
+    *(src/(name+'.java') for name in ('ClientEntry','ClientPlatform','VivecraftHooks','ModHooks','GlBridge','Gles')))
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{cp}','-d',classes/'device',*gen.glob('*.java'))
 print('Compiled Voxy GLES for',version,flush=True)
 run(sys.executable,src/'vivecraft/resolve.py',dst,version)
 vr=dst/'vivecraft'
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{dst}/libraries/*','-d',vr/'classes',
-    *(src/'vivecraft'/(name+'.java') for name in ('QuestStartup','QuestGraphics','QuestFrame','QuestProvider','TouchInput','QuestRenderer')),src/'QuestLoop.java')
+    *(src/'vivecraft'/(name+'.java') for name in ('QuestStartup','QuestGraphics','QuestFrame','QuestProvider','QuestItems','TouchInput','QuestRenderer')),src/'QuestLoop.java')
 print('Compiled Vivecraft bindings',version,flush=True)
 import shutil
 (vr/'classes/fabric.mod.json').write_text('{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","entrypoints":{"preLaunch":["dev.voxyquest.vivecraft.QuestStartup"]},"depends":{"vivecraft":"*"}}')

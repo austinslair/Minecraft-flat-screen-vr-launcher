@@ -66,6 +66,8 @@ final class Programs {
                     "(\\bdepth_layers\\s*\\[\\s*"+n+"\\s*\\]\\s*=\\s*float\\s*\\[\\s*\\]\\s*\\()\\s*0(?:\\s*,\\s*0){"+(n-1)+"}\\s*\\)",
                     "$1 0.0"+", 0.0".repeat(n-1)+")");
         }
+        // Whole numbers times a named constant, as in Vivecraft's End portal.
+        source=source.replaceAll("(?<![\\w.])(\\d+)(?=\\s*[*]\\s*PI\\b)","$1.0");
         // The pinned desktop shaders rely on implicit int-to-float promotion.
         // Change only the mixed expressions, preserving integer texel addressing.
         source=source.replaceAll("/\\s*TextureSize\\b","/ vec2(TextureSize)");
@@ -226,8 +228,11 @@ final class Programs {
         }catch(Exception e){
             String error="Pipeline "+pipeline.getLocation()+" failed: "+e;
             try{ClientEntry.stage(error);}catch(Exception io){e.addSuppressed(io);}
-            if(override!=null) return new Program(0); // Report invalid precompiled variants to the resource manager.
-            throw new IllegalStateException(error,e);
+            // Report invalid precompiled variants to the resource manager. During play,
+            // leave out what this shader draws. One bad shader must not end the game.
+            Program missing=new Program(0);
+            if(override==null) cache.put(pipeline,missing);
+            return missing;
         }
     }
     private int layers,width,height;

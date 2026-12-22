@@ -94,6 +94,12 @@ public final class ClientEntry {
             String version=names.getProperty("minecraftVersion","1.21.11");
             var mods=new java.util.StringJoiner(java.io.File.pathSeparator);
             mods.add(root.resolve("vivecraft.jar").toString()).add(root.resolve("voxyxr.jar").toString());
+            // Mods may draw with desktop OpenGL. GlBridge then has to create its context.
+            System.setProperty("org.lwjgl.opengl.explicitInit","true");
+            try(var jars=Files.list(Files.createDirectories(game.resolve("mods")))){
+                if(jars.map(p->p.getFileName().toString()).anyMatch(n->!n.startsWith(".") && n.endsWith(".jar") && !n.equalsIgnoreCase("Vivecraft.jar")))
+                    System.setProperty(ModHooks.ACTIVE,"true");
+            }
             if(session!=null){
                 if(!version.equals(session[1])) throw new IllegalArgumentException("Wrong instance version");
                 // Select the official Vivecraft build in memory. Leave the launcher's
