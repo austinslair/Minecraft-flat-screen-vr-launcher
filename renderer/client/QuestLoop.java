@@ -47,10 +47,86 @@ public final class QuestLoop {
     }
     public static Object nextUpload(java.util.Queue<?> queue){
         if(!budgeting) return queue.poll();
-        if(uploaded>=64 || (uploaded>0 && System.nanoTime()-uploadStart>=900_000L)) return null;
+        if(uploaded>=64 || (uploaded>0 && System.nanoTime()-uploadStart>=share(900_000L))) return null;
         Object task=queue.poll();
         if(task!=null && uploaded++==0) uploadStart=System.nanoTime();
         return task;
+    }
+    // Twice a minute in the exported log, to see on a headset what limits the frame rate.
+    private static long told;
+    private static void tell(net.minecraft.class_310 mc){
+        long now=System.nanoTime();
+        if(mc.field_1687==null || now-told<30_000_000_000L) return;
+        told=now;
+        var text=new StringBuilder("Render distance ").append(mc.field_1690.method_38521()).append(", ").append(Gles.drawPath());
+        for(var gc:java.lang.management.ManagementFactory.getGarbageCollectorMXBeans())
+            text.append(", ").append(gc.getName()).append(' ').append(gc.getCollectionCount()).append("x ").append(gc.getCollectionTime()).append(" ms");
+        var vm=Runtime.getRuntime();
+        text.append(", heap ").append((vm.totalMemory()-vm.freeMemory())>>20).append(" of ").append(vm.maxMemory()>>20).append(" MB");
+        java.util.concurrent.CompletableFuture.runAsync(()->{
+            try{ClientEntry.time(text.toString());}catch(java.io.IOException ignored){}
+        });
+    }
+    // A new chunk brings light for its 24 sections. Minecraft applied ten or more chunks in
+    // one frame, and copied its whole light map after every frame that had any.
+    private static int frames;
+    private static long lit,frameStart,frameTime;
+    /** A budget for a frame at 120 Hz. Slower frames get more, so the same work is done per second. */
+    private static long share(long budget){return Math.max(budget,(long)(budget*(frameTime/8_333_333.)));}
+    private static long lightStart;
+    private static int lightFrame=-1;
+    public static Object nextLight(java.util.Deque<?> queue){
+        // Never fall far behind, and do not hold up a loading screen.
+        if(client==null || queue.size()>=400 || ((net.minecraft.class_310)client).field_1755!=null) return queue.poll();
+        long now=System.nanoTime();
+        if(lightFrame!=frames){lightFrame=frames;lightStart=now;}
+        else if(now-lightStart>=share(500_000L)) return null;
+        return queue.poll();
+    }
+    public static int light(net.minecraft.class_3568 engine){
+        // At most 33 ms late.
+        long now=System.nanoTime();
+        if(client!=null && now-lit<25_000_000L && ((net.minecraft.class_310)client).field_1755==null) return 0;
+        lit=now;
+        return engine.method_15516();
+    }
+    // The server sends chunks in batches. Reading a whole batch took longer than a frame.
+    // The order stays, and a queue that does not empty gets more time.
+    private static Thread renderer;
+    private static int packetFrame=-1;
+    private static long packetStart,packetsEmpty;
+    public static boolean packetsDone(java.util.Queue<?> queue){
+        boolean done=queue.isEmpty();
+        if(client==null || Thread.currentThread()!=renderer) return done;
+        long now=System.nanoTime();
+        if(done){packetsEmpty=now;return true;}
+        if(((net.minecraft.class_310)client).field_1755!=null) return false;
+        if(packetFrame!=frames){packetFrame=frames;packetStart=now;return false;}
+        return now-packetStart>(now-packetsEmpty<300_000_000L?share(1_200_000L):share(4_000_000L)) && chunkNext(queue);
+    }
+    // Only ever stop in front of a chunk. A teleport and the floor placed under it in the
+    // same server tick must arrive together, or the player falls through.
+    private static java.lang.reflect.Method packet;
+    private static boolean chunkNext(java.util.Queue<?> queue){
+        Object next=queue.peek();
+        if(next==null) return false;
+        try{
+            if(packet==null){
+                var method=next.getClass().getDeclaredMethod("comp_4822");
+                method.setAccessible(true);
+                packet=method;
+            }
+            return packet.invoke(next) instanceof net.minecraft.class_2672;
+        }catch(ReflectiveOperationException | RuntimeException unknown){return false;}
+    }
+    // Copying the blocks for a builder thread takes time too. The list starts nearby, and
+    // what does not fit stays marked for the next frame. Player edits always go through.
+    private static int scheduled,scheduleFrame=-1;
+    public static boolean wanted(net.minecraft.class_846.class_851 section){
+        if(!section.method_3672()) return false;
+        if(client==null || section.method_3661()) return true;
+        if(scheduleFrame!=frames){scheduleFrame=frames;scheduled=0;}
+        return scheduled++<share(6);
     }
     // Only a user change requests the Android activity. A remembered setting
     // must never force an immersive launch while Minecraft is still starting.
@@ -78,7 +154,11 @@ public final class QuestLoop {
             catch(InvocationTargetException e){throw e.getCause();}
             return;
         }
-        client=mc;advance=delta;
+        client=mc;advance=delta;frames++;renderer=Thread.currentThread();
+        long now=System.nanoTime();
+        frameTime=Math.min(now-frameStart,33_000_000L); // One hitch must not cause the next.
+        frameStart=now;
+        tell((net.minecraft.class_310)mc);
         loaded(mc);
         try{
             if(!frame(false)){

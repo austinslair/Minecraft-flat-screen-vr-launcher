@@ -20,12 +20,12 @@ constexpr Rule RULES[]={
     {"VM Thread",-6},
     {"Server thread",3},    // Has 50 ms per tick, a frame has 8.
     {"C1 CompilerThre",2},
-    {"C2 CompilerThre",8},
-    {"Worker-",10},         // Chunk building and world generation.
-    {"Chunk Render",10},    // The same work in Sodium.
-    {"IO-Worker",10},
-    {"DH-",12},             // Distant Horizons.
-    {"Download-",12},
+    {"C2 CompilerThre",5},
+    {"Worker-",5},          // Chunk building and world generation. Lower and mods can starve them.
+    {"Chunk Render",5},     // The same work in Sodium.
+    {"IO-Worker",5},
+    {"DH-",8},              // Distant Horizons.
+    {"Download-",8},
 };
 inline const Rule* find(const char* name){
     for(auto& rule:RULES) if(!std::strncmp(name,rule.prefix,std::strlen(rule.prefix))) return &rule;

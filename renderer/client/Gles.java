@@ -207,6 +207,8 @@ public final class Gles implements AutoCloseable {
     public static native boolean readPixel(int id,ByteBuffer dest);
     public static native int beginPass(int color,int depth,int cm,int dm,int width,int height,boolean clear,int rgba,boolean clearDepth,float z);
     public static native int endPass(int fbo);
+    /** For the log: which of the possible ways this GPU draws the world. */
+    public static native String drawPath();
     public static native void discard(int color,int depth,boolean dropColor,boolean dropDepth);
     public static native void scissor(int x,int y,int w,int h);
     public static native void pipeline(int program,boolean cull,boolean rgb,boolean alpha,boolean depth,int test,int src,int dst,int srcA,int dstA);

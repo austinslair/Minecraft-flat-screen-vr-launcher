@@ -168,7 +168,7 @@ struct BufferPool {
 };
 
 struct Terrain {
-    static constexpr GLsizeiptr ARENA=16<<20;
+    static constexpr GLsizeiptr ARENA=8<<20; // Large ones take long to create.
     static constexpr int SLOTS=4096,UNIT=256; // Slots fit one 64 KB uniform range.
     struct Command {GLuint count,instances,first;GLint base;GLuint reserved;};
     struct Entry {

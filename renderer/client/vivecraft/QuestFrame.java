@@ -68,6 +68,15 @@ public final class QuestFrame {
         ipd=eyes[0].getTranslation(position).distance(eyes[1].m30(),eyes[1].m31(),eyes[1].m32());
         width=w;height=h;valid=true;
     }
+    /** Turns what the left eye sees into what both see. False when the eyes point apart. */
+    boolean widen(Matrix4f out){
+        if(!valid || eyes[0].m20()*eyes[1].m20()+eyes[0].m21()*eyes[1].m21()+eyes[0].m22()*eyes[1].m22()<.9999f) return false;
+        float[] a=planes[0],b=planes[1];
+        float l=Math.min(a[0],b[0]),r=Math.max(a[1],b[1]),d=Math.min(a[2],b[2]),u=Math.max(a[3],b[3]);
+        out.identity().m00((a[1]-a[0])/(r-l)).m30((a[0]+a[1]-l-r)/(r-l))
+            .m11((a[3]-a[2])/(u-d)).m31((a[2]+a[3]-d-u)/(u-d));
+        return true;
+    }
     public void invalidate(){valid=false;}
     public boolean valid(){return valid;}
     void requireFrame(){if(!valid) throw new IllegalStateException("No current OpenXR views");}

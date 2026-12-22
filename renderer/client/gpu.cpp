@@ -1031,6 +1031,19 @@ JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint 
 // The next operation sets the target, scissor and masks it needs. Checking
 // once per pass still reports a failed draw without a query for every draw.
 JNIEXPORT jint JNICALL GPU(endPass)(JNIEnv*,jclass,jint){return current?current->error():glGetError();}
+JNIEXPORT jstring JNICALL GPU(drawPath)(JNIEnv* env,jclass){
+    char text[160]="no context";
+    if(current){
+        auto& t=current->terrain;
+        int arenas=0;
+        for(auto& a:t.arenas) arenas+=a->memory.id!=0;
+        std::snprintf(text,sizeof(text),"%d shared buffers, %s, %s (%.0f and %.0f ns per draw)",arenas,
+            current->caps.storage?"always mapped":"mapped per write",
+            !t.usable?"separate draws":t.method<0?"still measuring":t.method?"indirect draws":"direct draws",
+            t.drawn[0]?t.cost[0]/t.drawn[0]:0.,t.drawn[1]?t.cost[1]/t.drawn[1]:0.);
+    }
+    return env->NewStringUTF(text);
+}
 // The game will not read these again, or will replace every pixel. A tiled GPU then
 // skips copying them between its tile memory and main memory.
 JNIEXPORT void JNICALL GPU(discard)(JNIEnv*,jclass,jint color,jint depth,jboolean dropColor,jboolean dropDepth){

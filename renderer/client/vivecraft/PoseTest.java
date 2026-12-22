@@ -19,6 +19,15 @@ public class PoseTest {
         assert tracked[0] && !tracked[1] && hands[0].m30()==2.3f;
         assert Math.abs(frame.ipd()-.064f)<1e-5 && b.m30()<0 && c.m30()>0 && b.m31()==0;
         assert frame.projection(0,.01f,100).m20()<0 && frame.projection(1,.01f,100).m20()>0;
+        // One search for both eyes covers the outer edge of each and nothing beyond.
+        assert frame.widen(a);
+        var edge=new org.joml.Vector4f();
+        for(int i=0;i<2;i++) for(int side=-1;side<2;side+=2){
+            float tan=(float)Math.tan(d[7+i*11+(side<0?7:8)]);
+            a.mul(frame.projection(0,.01f,100),new Matrix4f()).transform(edge.set(tan*3,0,-3,1));
+            boolean outer=(i==0)==(side<0);
+            assert outer?Math.abs(edge.x/edge.w-side)<1e-4:Math.abs(edge.x/edge.w)<.999f;
+        }
         // Turn 90 degrees, with the runtime reporting eye offsets in world Z.
         d[4]=d[6]=d[11]=d[13]=d[22]=d[24]=(float)Math.sqrt(.5);
         d[7]=d[18]=2; d[9]=.032f; d[20]=-.032f;

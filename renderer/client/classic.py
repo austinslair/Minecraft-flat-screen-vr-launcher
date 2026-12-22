@@ -51,7 +51,7 @@ if old:
             if name.startswith('META-INF/jars/joml-'): (nested/'joml.jar').write_bytes(jar.read(name))
 eyes=source('classic/QuestEyes.java',*([('target.method_30277()','((net.minecraft.class_10868)target.method_30277()).method_68427()')] if version=='1.21.5' else []))
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
-    *(src/'vivecraft'/(n+'.java') for n in ('QuestStartup','QuestFrame','QuestProvider','TouchInput')),items,renderer,
+    *(src/'vivecraft'/(n+'.java') for n in ('QuestStartup','QuestFrame','QuestProvider','TouchInput')+(() if old else ('QuestCull',))),items,renderer,
     eyes,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);')))
 (vr/'classes/fabric.mod.json').write_text(json.dumps({'schemaVersion':1,'id':'voxyxr','version':'1.0.0','environment':'client',
     'entrypoints':{'preLaunch':['dev.voxyquest.vivecraft.QuestStartup']},'depends':{'vivecraft':'*'}}))
