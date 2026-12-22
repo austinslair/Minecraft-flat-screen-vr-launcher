@@ -525,7 +525,26 @@ JNIEXPORT jboolean JNICALL GPU(write)(JNIEnv* env,jclass,jint id,jlong offset,jo
     if(!ptr || size<=0) return false;
     glBindBuffer(GL_COPY_WRITE_BUFFER,id);
     glBufferSubData(GL_COPY_WRITE_BUFFER,offset,size,ptr);
+    // The driver may move changed contents, so bind their ranges again.
+    if(current) for(auto& r:current->state.ranges) if(r.buffer==GLuint(id)) r={};
     return glGetError()==GL_NO_ERROR;
+}
+// Replace a whole buffer. The new name exists before the old one is deleted, so
+// they always differ. GLES keeps the old storage until its draws have finished.
+JNIEXPORT jint JNICALL GPU(refill)(JNIEnv* env,jclass,jint old,jlong bytes,jobject data){
+    auto ptr=data?env->GetDirectBufferAddress(data):nullptr;
+    auto size=data?env->GetDirectBufferCapacity(data):0;
+    if(!current || !ptr || size<=0 || size>bytes) return 0;
+    GLuint id=0,name=old;
+    glGenBuffers(1,&id);
+    glBindBuffer(GL_COPY_WRITE_BUFFER,id);
+    glBufferData(GL_COPY_WRITE_BUFFER,bytes,size==bytes?ptr:nullptr,GL_DYNAMIC_DRAW);
+    if(size<bytes) glBufferSubData(GL_COPY_WRITE_BUFFER,0,size,ptr);
+    glBindBuffer(GL_COPY_WRITE_BUFFER,0);
+    if(glGetError()!=GL_NO_ERROR){glDeleteBuffers(1,&id);return 0;}
+    for(auto& r:current->state.ranges) if(r.buffer==name) r={};
+    glDeleteBuffers(1,&name);
+    return id;
 }
 JNIEXPORT jboolean JNICALL GPU(copy)(JNIEnv*,jclass,jint src,jlong from,jint dst,jlong to,jlong bytes){
     glBindBuffer(GL_COPY_READ_BUFFER,src);

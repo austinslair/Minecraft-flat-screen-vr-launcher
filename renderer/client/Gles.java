@@ -149,6 +149,7 @@ public final class Gles implements AutoCloseable {
     public static native boolean upload(int id,int layer,int layers,boolean cube,int level,int x,int y,
                                          int width,int height,int channels,int stride,ByteBuffer data);
     public static native boolean write(int id,long offset,ByteBuffer data);
+    public static native int refill(int old,long size,ByteBuffer data);
     public static native boolean copy(int src,long from,int dst,long to,long size);
     public static native ByteBuffer map(int id,long offset,long bytes,boolean read,boolean write);
     public static native boolean unmap(int id);

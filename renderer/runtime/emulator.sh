@@ -122,9 +122,9 @@ for i in {1..64}; do
       fi
       adb exec-out screencap -p > client-screen.png
       if grep -iq 'content-desc="Minecraft desktop"' screen.xml; then
-        look 0 0 vr-menu.png || true
-        look -40 0 vr-menu-down.png || true
-        look 40 0 vr-menu-up.png || true
+        look 0 0 vr-menu.png
+        look -40 0 vr-menu-down.png
+        look 40 0 vr-menu-up.png
         game "rm -f simulated-headset"
         sleep 5
         adb exec-out screencap -p > after-vr.png
@@ -162,9 +162,9 @@ for i in {1..64}; do
         adb exec-out screencap -p > resized-back.png
         adb logcat -d -s VoxyWindow:I | grep -q 'Mouse lock true'
         adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
-        look 0 0 vr-world.png || true
-        look -40 0 vr-world-down.png || true
-        look 30 90 vr-world-side.png || true
+        look 0 0 vr-world.png
+        look -40 0 vr-world-down.png
+        look 30 90 vr-world-side.png
         game "rm -f simulated-headset"
         sleep 4
         adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log | grep -E 'Preparing spawn|Preparing level|joined the game|Preparing start|Loaded [0-9]+|Time elapsed' | tail -14 || true

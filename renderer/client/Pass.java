@@ -144,6 +144,9 @@ final class Pass implements RenderPass {
     }
     private void prepare(int base){
         check();
+        // Upload first. Binding a buffer and then changing it can leave the
+        // driver drawing from the old contents.
+        encoder.flushUploads();
         var program=programs.compile(pipeline,null);
         int id=program.id;
         if(pipeline!=applied){

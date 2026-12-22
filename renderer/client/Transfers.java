@@ -66,6 +66,15 @@ final class Transfers implements CommandEncoder {
             dirty(b,(int)dst.offset(),(int)dst.offset()+src.remaining());
             return;
         }
+        // Minecraft and Vivecraft draw many shapes from one buffer that they rewrite
+        // before each draw. The Quest driver can keep reading the old contents, which
+        // put the VR menu on the floor's shape. A rewrite always gets new storage.
+        if(dst.offset()==0 && dst.length()==b.size()){
+            int fresh=Gles.refill(b.id,b.size(),direct(src));
+            if(fresh==0) throw new IllegalStateException("Buffer rewrite failed");
+            b.id=fresh;
+            return;
+        }
         if(!Gles.write(b.id,dst.offset(),direct(src)))
             throw new IllegalStateException("Buffer write failed");
     }
