@@ -32,17 +32,18 @@ snapshot() {
 }
 snapshot
 adb exec-out screencap -p > phone.png
-adb shell wm size 640x410
+# The shape of a Quest window, without Android's bars about 16:9.
+adb shell wm size 1280x792
 sleep 3
 snapshot
-grep -q 'text="LIBRARY"' screen.xml
+grep -q 'text="Instances"' screen.xml
 adb exec-out screencap -p > home.png
 tap_label() {
   local x y
   read -r x y < <(python3 - "$1" <<'PY'
 import re,sys
 from xml.etree import ElementTree
-v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('text')==sys.argv[1])
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if sys.argv[1] in (t.get('text'),t.get('content-desc')))
 a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
 print((a+c)//2,(b+d)//2)
 PY
@@ -62,28 +63,37 @@ look() {
   adb exec-out "run-as dev.voxyquest.voxygles cat app_voxyclient/right.ppm" > right.ppm
   python3 renderer/client/eyes.py left.ppm right.ppm "$3"
 }
-tap_label MANAGE
-grep -q 'Rename selected profile' screen.xml
-tap_label MODS
-grep -q 'Voxy XR' screen.xml
-tap_label SETTINGS
-grep -q 'Export log' screen.xml
-tap_label LIBRARY
-adb shell wm size reset
+tap_label "Browse mods"
+for wait in {1..20}; do
+  if grep -q 'content-desc="Install ' screen.xml; then break; fi
+  sleep 2; snapshot
+done
 sleep 3
-snapshot
-cat screen.xml
-read -r x y < <(python3 - <<'PY'
-import re
-from xml.etree import ElementTree
-tree = ElementTree.parse('screen.xml')
-assert tree.find(".//node[@text='Sign in with Microsoft']") is not None
-button = tree.find(".//node[@text='Play demo']")
-x,y,r,b=map(int,re.findall(r'\d+',button.get('bounds')))
-print((x+r)//2,(y+b)//2)
-PY
-)
-adb shell input tap "$x" "$y"
+adb exec-out screencap -p > browse.png
+# A real search, download, hash check and install.
+grep -q 'content-desc="Install Fabric API"' screen.xml
+tap_label "Install Fabric API"
+for wait in {1..20}; do
+  if grep -q 'text="Installed"' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+grep -q 'text="Installed"' screen.xml
+tap_label Library
+tap_label "Open Minecraft 1.21.11"
+grep -q 'text="Fabric API"' screen.xml
+adb exec-out screencap -p > instance.png
+tap_label "Turn off"
+grep -q 'text="Turn on"' screen.xml
+adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep '[.]jar[.]disabled'
+tap_label Worlds
+grep -q 'text="No worlds yet"' screen.xml
+tap_label Settings
+grep -q 'text="Export log"' screen.xml
+adb exec-out screencap -p > settings.png
+tap_label Library
+tap_label "Play demo"
+sleep 2
+adb exec-out screencap -p > loading.png
 for i in {1..64}; do
   sleep 2
   if [[ "${1:-}" == client ]]; then
@@ -143,6 +153,15 @@ for i in {1..64}; do
         done
         snapshot
         adb exec-out screencap -p > world.png
+        # Reshape the running game, as dragging a window corner does.
+        adb shell wm size 760x980
+        sleep 5
+        adb exec-out screencap -p > resized.png
+        adb shell wm size 1280x792
+        sleep 5
+        adb exec-out screencap -p > resized-back.png
+        adb logcat -d -s VoxyWindow:I | grep -q 'Mouse lock true'
+        adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
         look 0 0 vr-world.png || true
         look -40 0 vr-world-down.png || true
         look 30 90 vr-world-side.png || true
@@ -181,7 +200,7 @@ for i in {1..64}; do
       grep -q "^GLES presented 60" history.txt
       grep -q "^GLES presented 300" history.txt
       grep -qi 'content-desc="Minecraft desktop"' screen.xml
-      if grep -Eiq 'text="(Close preview|Enter Vivecraft|VR Controls|Setup [0-9])' screen.xml; then exit 1; fi
+      if grep -Eiq 'text="(Switch to VR|VR controls|Setup [0-9])' screen.xml; then exit 1; fi
       grep -q "^GLES terrain draw " history.txt
       adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
       adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log > world.log

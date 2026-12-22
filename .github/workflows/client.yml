@@ -71,6 +71,12 @@ jobs:
             demo.png
             first-world.png
             after-vr.png
+            browse.png
+            instance.png
+            settings.png
+            loading.png
+            resized.png
+            resized-back.png
             vr-*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4

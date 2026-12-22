@@ -60,39 +60,47 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     private boolean running,immersive;
     private android.widget.ScrollView overlay;
     private android.widget.TextView loading;
+    private LinearLayout cover;
 
     @Override protected void showPanel(LinearLayout panel){
         // Keep a single surface attached throughout startup, play and OpenXR return.
         android.widget.FrameLayout root=new android.widget.FrameLayout(this);
         root.setBackgroundColor(android.graphics.Color.BLACK);
-        root.addView(output,new android.widget.FrameLayout.LayoutParams(-1,-1,android.view.Gravity.CENTER));
-        loading=new android.widget.TextView(this);
+        root.addView(output,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        cover=Ui.column(this);
+        cover.setGravity(android.view.Gravity.CENTER);
+        cover.setBackgroundColor(Ui.BASE);
+        int kind=version.equals("1.21.11")?0:version.equals("1.21.10")?1:2;
+        Ui.add(cover,new Ui.Block(this,kind),88,88,0,0,0,0,18);
+        Ui.add(cover,Ui.text(this,"Minecraft "+version,22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
+        loading=Ui.add(cover,Ui.text(this,"Starting…",14.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,16,0,16,18);
         loading.setGravity(android.view.Gravity.CENTER);
-        loading.setTextColor(android.graphics.Color.WHITE);
-        loading.setTextSize(17);
-        loading.setText("Starting Minecraft…");
-        root.addView(loading,new android.widget.FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
+        android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.GREEN));
+        Ui.add(cover,bar,240,8,0,0,0,0,0);
+        root.addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));
         overlay=new android.widget.ScrollView(this);
         overlay.addView(panel);
         overlay.setVisibility(autoPlay?android.view.View.GONE:android.view.View.VISIBLE);
-        loading.setVisibility(autoPlay?android.view.View.VISIBLE:android.view.View.GONE);
+        cover.setVisibility(autoPlay?android.view.View.VISIBLE:android.view.View.GONE);
         root.addView(overlay,new android.widget.FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
         setContentView(root);
     }
 
     @Override public void onBackPressed(){
         if(!running || immersive){super.onBackPressed();return;}
-        new android.app.AlertDialog.Builder(this)
-            .setItems(new String[]{"Resume","Enter Vivecraft","VR Controls","Close Minecraft"},
-                (dialog,which)->{
-                    if(which==1) launchVr();
-                    else if(which==2) showControls();
-                    else if(which==3) finish();
-                }).show();
+        output.releasePointerCapture();
+        Ui.sheet(this,"Minecraft "+version,(box,d)->{
+            Ui.add(box,Ui.button(this,"play","Resume",Ui.GREEN,Ui.GREEN_INK,d::dismiss),Ui.FILL,46,0,0,0,0,10);
+            Ui.add(box,Ui.button(this,"vr","Switch to VR",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();launchVr();}),Ui.FILL,46,0,0,0,0,10);
+            Ui.add(box,Ui.button(this,"settings","VR controls",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();showControls();}),Ui.FILL,46,0,0,0,0,10);
+            Ui.add(box,Ui.button(this,null,"Close Minecraft",0,Ui.RED,()->{d.dismiss();finish();}),Ui.FILL,46,0,0,0,0,0);
+        });
     }
 
     private void showFailure(){
-        loading.setVisibility(android.view.View.GONE);
+        cover.setVisibility(android.view.View.GONE);
         overlay.setVisibility(android.view.View.VISIBLE);
     }
 
@@ -108,9 +116,10 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         requestImmersive();
     }
     @Override protected void progressChanged(String step){
-        if(loading.getVisibility()==android.view.View.VISIBLE){
+        if(step.startsWith("Loading Minecraft resources") || step.startsWith("Setup ")) sendSize();
+        if(cover.getVisibility()==android.view.View.VISIBLE){
             if(step.startsWith("Setup ") || step.startsWith("Loading Minecraft resources") ||
-               step.contains("Terrain rendering started")) loading.setVisibility(android.view.View.GONE);
+               step.contains("Terrain rendering started")) cover.setVisibility(android.view.View.GONE);
             else loading.setText(step);
         }
         if("OpenXR unavailable in this build".equals(step) || "Could not switch to VR".equals(step))
@@ -176,28 +185,31 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             status.setText(result==2?"Vivecraft could not load the native OpenXR bridge.":result==1?"OpenXR stopped. Check VoxyStereo in the device log.":"Returned from OpenXR  ·  Minecraft "+version);
             if(result==1 || result==2) android.widget.Toast.makeText(this,status.getText(),android.widget.Toast.LENGTH_LONG).show();
             restoreDisplay(output.getHolder().getSurface());
+            fitWindow(output.getWidth(),output.getHeight());
         }
     }
     @Override protected String description(){return "Preparing Minecraft "+version;}
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
-            @Override protected void onMeasure(int widthSpec,int heightSpec){
-                int width=Math.min(MeasureSpec.getSize(widthSpec),MeasureSpec.getSize(heightSpec)*854/480);
-                setMeasuredDimension(Math.max(1,width),Math.max(1,width*480/854));
-            }
             private int scaled(float at,int size,int limit){
                 return Math.max(0,Math.min(limit-1,(int)(limit*at/Math.max(1,size))));
             }
             private void send(int action,android.view.MotionEvent event){
-                pointer(action,scaled(event.getX(),getWidth(),854),scaled(event.getY(),getHeight(),480));
+                pointer(action,scaled(event.getX(),getWidth(),gameWidth),scaled(event.getY(),getHeight(),gameHeight));
+            }
+            @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+                super.onSizeChanged(w,h,oldW,oldH);
+                // Changing the surface inside a layout pass is not allowed.
+                post(()->fitWindow(w,h));
             }
             @Override public boolean onTouchEvent(android.view.MotionEvent event){
                 if(!running) return false;
                 int action=event.getActionMasked();
+                if(action==android.view.MotionEvent.ACTION_DOWN && locked) lockPointer();
                 if(action==android.view.MotionEvent.ACTION_CANCEL) action=android.view.MotionEvent.ACTION_UP;
                 if(action>2) return true;
                 getParent().requestDisallowInterceptTouchEvent(action!=android.view.MotionEvent.ACTION_UP);
-                if(event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)){
+                if(event.isFromSource(android.view.InputDevice.SOURCE_MOUSE) || hovering){
                     send(2,event);
                     int state=action==android.view.MotionEvent.ACTION_UP?0:event.getButtonState()&7;
                     // Some pointers report a press without naming a button.
@@ -207,10 +219,42 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                 }else send(action,event);
                 return true;
             }
+            // Controller rays hover too, without calling themselves a mouse.
             @Override public boolean onHoverEvent(android.view.MotionEvent event){
-                if(!running || !event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return super.onHoverEvent(event);
-                if(event.getActionMasked()==android.view.MotionEvent.ACTION_HOVER_MOVE) send(2,event);
+                if(!running) return super.onHoverEvent(event);
+                int action=event.getActionMasked();
+                // Android also ends hovering just before a press.
+                boolean inside=action!=android.view.MotionEvent.ACTION_HOVER_EXIT ||
+                    (event.getX()>0 && event.getY()>0 && event.getX()<getWidth()-1 && event.getY()<getHeight()-1);
+                if(inside!=hovering){hovering=inside;pointerState();}
+                if(inside) send(2,event);
                 return true;
+            }
+            @Override public boolean onCapturedPointerEvent(android.view.MotionEvent event){
+                if(!running) return false;
+                int action=event.getActionMasked();
+                if(action==android.view.MotionEvent.ACTION_SCROLL) return onGenericMotionEvent(event);
+                float dx=event.getX(),dy=event.getY();
+                for(int i=0;i<event.getHistorySize();i++){dx+=event.getHistoricalX(i);dy+=event.getHistoricalY(i);}
+                if(event.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD)){
+                    // Touchpads report positions, not movement.
+                    float x=event.getX(),y=event.getY();
+                    boolean moving=action==android.view.MotionEvent.ACTION_MOVE;
+                    dx=moving?x-padX:0;dy=moving?y-padY:0;
+                    padX=x;padY=y;
+                }
+                // Keep the fraction so slow movement is not lost.
+                restX+=dx;restY+=dy;
+                int mx=Math.max(-2047,Math.min(2047,(int)restX)),my=Math.max(-2047,Math.min(2047,(int)restY));
+                restX-=mx;restY-=my;
+                if(mx!=0 || my!=0) pointer(11,mx+2048,my+2048);
+                mouse(event.getButtonState()&7);
+                return true;
+            }
+            @Override public void onPointerCaptureChange(boolean captured){
+                super.onPointerCaptureChange(captured);
+                pointerState();
+                if(!captured) mouse(0);
             }
             @Override public boolean onGenericMotionEvent(android.view.MotionEvent event){
                 if(!running || event.getActionMasked()!=android.view.MotionEvent.ACTION_SCROLL) return super.onGenericMotionEvent(event);
@@ -220,9 +264,42 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             }
         };
         output.setContentDescription("Minecraft desktop");
+        output.setFocusable(true);
+        output.setFocusableInTouchMode(true);
+        output.setDefaultFocusHighlightEnabled(false);
         output.getHolder().addCallback(this);
-        output.getHolder().setFixedSize(854,480);
+        output.getHolder().setFixedSize(gameWidth,gameHeight);
         start.setEnabled(false);
+    }
+    // The game always has the shape of the window, so there are no borders. The
+    // number of pixels stays the same at every shape, and so does the frame rate.
+    private int gameWidth=854,gameHeight=480;
+    private void fitWindow(int w,int h){
+        if(w<1 || h<1 || immersive) return;
+        int lines=getSharedPreferences("home",MODE_PRIVATE).getInt("lines",480);
+        double scale=lines==0?1:Math.min(1,Math.sqrt(lines*lines*(854/480.0)/((double)w*h)));
+        // Minecraft's smallest interface is 320x240, and an event holds 12 bits.
+        scale=Math.min(Math.max(scale,Math.max(320.0/w,240.0/h)),Math.min(4095.0/w,4095.0/h));
+        gameWidth=Math.max(320,(int)Math.round(w*scale));
+        gameHeight=Math.max(240,(int)Math.round(h*scale));
+        output.getHolder().setFixedSize(gameWidth,gameHeight);
+        sendSize();
+    }
+    private void sendSize(){if(running && !immersive) pointer(10,gameWidth,gameHeight);}
+    private boolean locked,hovering;
+    private float padX,padY,restX,restY;
+    private void pointerState(){
+        pointer(12,(output.hasPointerCapture()?1:0)|(hovering?2:0),0);
+    }
+    private void lockPointer(){
+        if(!locked || immersive || !hasWindowFocus()) return;
+        output.requestFocus();
+        if(!output.hasPointerCapture()) output.requestPointerCapture();
+    }
+    @Override protected void mouseLocked(boolean lock){
+        locked=lock;
+        android.util.Log.i("VoxyWindow","Mouse lock "+lock);
+        if(lock) lockPointer();else output.releasePointerCapture();
     }
     // Android and GLFW share the order left, right, middle.
     private int mouseButtons;
@@ -355,7 +432,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         beginReport(version,autoVr);
         running=true;
         overlay.setVisibility(android.view.View.GONE);
-        loading.setVisibility(android.view.View.VISIBLE);
+        cover.setVisibility(android.view.View.VISIBLE);
         request.getData().putString("voxyVersion",version);
         if(session!=null){
             request.getData().putStringArray("instanceSession",session);
@@ -433,7 +510,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             for(int i=0;i<held.size();i++) pointer(4,held.keyAt(i),0);
             held.clear();
             mouse(0);
-        }
+        }else if(focused) lockPointer();
     }
     @Override public void surfaceCreated(SurfaceHolder holder){if(!running){
         start.setEnabled(true);

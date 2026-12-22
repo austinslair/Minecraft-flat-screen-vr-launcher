@@ -121,18 +121,41 @@ public final class ClientPlatform implements ClassFileTransformer {
     // look around, follow only the drag so a new touch never snaps the camera.
     private static double cursorX,cursorY;
     private static int lastX=-1,lastY;
-    private static void moveCursor(int x,int y,boolean touch){
-        boolean looking=lastX>=0 && glfwGetInputMode(window,GLFW_CURSOR)==GLFW_CURSOR_DISABLED;
-        if(!looking){cursorX=x;cursorY=y;}
-        else if(!touch){cursorX+=x-lastX;cursorY+=y-lastY;}
-        lastX=x;lastY=y;
-        if(looking && touch) return;
+    private static boolean captured,pointing;
+    private static long edgeTime;
+    private static boolean looking(){
+        return glfwGetInputMode(window,GLFW_CURSOR)==GLFW_CURSOR_DISABLED;
+    }
+    private static void cursor(double x,double y){
+        cursorX=x;cursorY=y;
         var cursor=glfwSetCursorPosCallback(window,null);
         if(cursor!=null){
             glfwSetCursorPosCallback(window,cursor);
-            cursor.invoke(window,cursorX,cursorY);
+            cursor.invoke(window,x,y);
         }
     }
+    private static void moveCursor(int x,int y,boolean touch){
+        boolean look=lastX>=0 && looking();
+        int dx=x-lastX,dy=y-lastY;
+        lastX=x;lastY=y;
+        if(look && touch) return;
+        if(look) cursor(cursorX+dx,cursorY+dy);
+        else cursor(x,y);
+    }
+    // A controller ray cannot be locked in place like a mouse. Keep turning while
+    // it rests against the window border, so the player can look all the way round.
+    private static void turnAtEdge(){
+        long now=System.nanoTime();
+        double step=Math.min(.05,(now-edgeTime)/1e9)*900;
+        edgeTime=now;
+        if(!pointing || captured || !looking()) return;
+        int[] w={0},h={0};
+        glfwGetWindowSize(window,w,h);
+        double bx=w[0]*.05,by=h[0]*.05;
+        double dx=lastX<bx?-step:lastX>w[0]-bx?step:0,dy=lastY<by?-step/2:lastY>h[0]-by?step/2:0;
+        if(dx!=0 || dy!=0) cursor(cursorX+dx,cursorY+dy);
+    }
+    private static boolean lockSent;
     private static void mouseButton(int button,boolean down){
         var mouse=glfwSetMouseButtonCallback(window,null);
         if(mouse!=null){
@@ -157,6 +180,10 @@ public final class ClientPlatform implements ClassFileTransformer {
     // The event-only GLFW window has no OS input. Deliver it on the game thread.
     // Wire actions match RuntimeSetup.pointer.
     public static void dispatchPointer(){
+        // Android locks and hides the real mouse whenever Minecraft wants that.
+        boolean lock=looking();
+        if(lock!=lockSent){lockSent=lock;Gles.lockMouse(lock);}
+        turnAtEdge();
         for(int event;(event=Gles.nextPointer())>=0;){
             int action=event>>>24;
             int x=(event>>>12)&4095,y=event&4095;
@@ -181,6 +208,11 @@ public final class ClientPlatform implements ClassFileTransformer {
                         scroll.invoke(window,(x-2048)/120.0,(y-2048)/120.0);
                     }
                 }
+                case 10 -> { // The window changed shape. GLFW tells Minecraft.
+                    if(x>=320 && y>=240) glfwSetWindowSize(window,x,y);
+                }
+                case 11 -> cursor(cursorX+x-2048,cursorY+y-2048); // Locked mouse movement.
+                case 12 -> {captured=(x&1)!=0;pointing=(x&2)!=0;}
                 default -> {}
             }
         }

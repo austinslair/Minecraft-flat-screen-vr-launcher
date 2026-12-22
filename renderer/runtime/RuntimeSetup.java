@@ -15,13 +15,15 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     private boolean bound;
     private Messenger service;
     // 0 touch, 1 lift, 2 move, 3 key down, 4 key up, 5 key repeat, 6 character,
-    // 7 button down, 8 button up, 9 scroll. IDs 16 to 18 are display requests.
+    // 7 button down, 8 button up, 9 scroll, 10 window size, 11 locked mouse movement,
+    // 12 pointer state. IDs 16 to 18 are display requests.
     protected void pointer(int action,int x,int y){
         if(service==null || !bound) return;
         try{service.send(Message.obtain(null,(action<6?10:24)+action,x,y));}
         catch(RemoteException ignored){onServiceDisconnected(null);}
     }
     protected void progressChanged(String step){}
+    protected void mouseLocked(boolean locked){}
     protected void requestImmersive(){
         if(!bound || service==null) return;
         Message request=Message.obtain(null,17);
@@ -71,6 +73,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         reportStage(safe.toString());
     }
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
+        if(message.what==2){mouseLocked(message.arg1!=0);return true;}
         String step=message.getData().getString("step","Minecraft stopped");
         status.setText(step);
         progressChanged(step);
@@ -93,15 +96,15 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         panel.setOrientation(LinearLayout.VERTICAL);
         int pad = (int)(24*getResources().getDisplayMetrics().density);
         panel.setPadding(pad,pad,pad,pad);
-        panel.setBackgroundColor(0xff0b1b27);
+        panel.setBackground(Ui.shape(this,Ui.CARD,18));
         TextView title = new TextView(this);
         title.setText("VoxyQuest");
         title.setTextSize(26);
-        title.setTextColor(0xff8ff7ce);
+        title.setTextColor(Ui.BRIGHT);
         panel.addView(title);
         status = new TextView(this);
         status.setTextSize(17);
-        status.setTextColor(0xffcce7dc);
+        status.setTextColor(Ui.TEXT);
         status.setPadding(0,pad,0,pad);
         status.setText(description());
         panel.addView(status);

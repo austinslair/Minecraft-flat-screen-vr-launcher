@@ -18,6 +18,11 @@ public final class RuntimeService extends Service {
     private static native void enqueuePointer(int action,int x,int y);
     private static native int detachPreview(int command);
     private static native boolean bindDisplay(android.view.Surface surface);
+    private static volatile Messenger screen;
+    private static void lockMouse(boolean locked){
+        Messenger ui=screen;
+        if(ui!=null) try{ui.send(Message.obtain(null,2,locked?1:0,0));}catch(RemoteException ignored){}
+    }
     private static final String prefix="voxyclient/";
     private String profile="";
     private InputStream asset(String name) throws IOException {
@@ -128,7 +133,7 @@ public final class RuntimeService extends Service {
             if(displayReady) enqueuePointer(message.what-10,message.arg1,message.arg2);
             return true;
         }
-        if(message.what>=30 && message.what<=33){
+        if(message.what>=30 && message.what<=36){
             if(displayReady) enqueuePointer(message.what-24,message.arg1,message.arg2);
             return true;
         }
@@ -169,6 +174,7 @@ public final class RuntimeService extends Service {
         if (!started) {
             if(message.what!=2){report(ui,1,"Unknown launch request");return true;}
             started = true;
+            screen=ui;
             String version=message.getData().getString("voxyVersion");
             if("1.21.8".equals(version) || "1.21.10".equals(version)) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");

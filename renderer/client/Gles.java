@@ -130,6 +130,7 @@ public final class Gles implements AutoCloseable {
     public static native void releaseProgram(int program);
     public static native void swapInterval(int frames);
     static native void requestVr(boolean enabled);
+    static native void lockMouse(boolean locked);
     static native void exitVr();
     static native void worldBoost(boolean begin);
     static native boolean loadingFrame();

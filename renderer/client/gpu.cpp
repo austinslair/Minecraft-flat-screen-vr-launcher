@@ -273,7 +273,7 @@ JNIEXPORT jint JNICALL Java_dev_voxyquest_runtime_RuntimeService_detachPreview(J
 }
 static JavaVM* audioVm=nullptr;
 static jclass serviceClass=nullptr;
-static jmethodID soundMethod=nullptr;
+static jmethodID soundMethod=nullptr,mouseMethod=nullptr;
 // Cross the VM boundary with a copied ASCII digest only. Never hold the
 // display mutex while Android fetches an asset for a sound decoder.
 JNIEXPORT jboolean JNICALL GPU(fetchSound)(JNIEnv* game,jclass,jstring name){
@@ -293,6 +293,16 @@ JNIEXPORT jboolean JNICALL GPU(fetchSound)(JNIEnv* game,jclass,jstring name){
     if(attach) audioVm->DetachCurrentThread();
     return ok;
 }
+JNIEXPORT void JNICALL GPU(lockMouse)(JNIEnv*,jclass,jboolean locked){
+    if(!audioVm || !mouseMethod) return;
+    JNIEnv* env=nullptr;
+    bool attach=audioVm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)==JNI_EDETACHED;
+    if(attach && audioVm->AttachCurrentThread(&env,nullptr)!=JNI_OK) return;
+    if(!env) return;
+    env->CallStaticVoidMethod(serviceClass,mouseMethod,locked);
+    if(env->ExceptionCheck()) env->ExceptionClear();
+    if(attach) audioVm->DetachCurrentThread();
+}
 JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay(JNIEnv* env,jclass cls,jobject surface){
     std::lock_guard<std::mutex> guard(displayLock);
     if(!surface){
@@ -307,7 +317,8 @@ JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay
         env->GetJavaVM(&audioVm);
         serviceClass=static_cast<jclass>(env->NewGlobalRef(cls));
         soundMethod=env->GetStaticMethodID(cls,"fetchSound","(Ljava/lang/String;)Z");
-        if(!soundMethod) return false;
+        mouseMethod=env->GetStaticMethodID(cls,"lockMouse","(Z)V");
+        if(!soundMethod || !mouseMethod) return false;
     }
     if(output){
         if(replacement) ANativeWindow_release(replacement);

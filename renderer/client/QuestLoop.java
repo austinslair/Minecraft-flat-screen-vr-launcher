@@ -87,6 +87,8 @@ public final class QuestLoop {
                 }
                 VRState.VR_ENABLED=false;
                 invoke();
+                // The title screen button and the hotkey write this field directly.
+                if(VRState.VR_ENABLED){VRState.VR_ENABLED=false;Gles.requestVr(true);}
             }
         }finally{client=null;}
     }
@@ -130,7 +132,14 @@ public final class QuestLoop {
                 settings.menuWorldSelection=org.vivecraft.client_vr.settings.VRSettings.MenuWorld.NONE;
                 invoke();
             }finally{settings.menuWorldSelection=previous;}
-        }else invoke();
+        }else{
+            invoke();
+            // The player switched VR off in a menu. Go back to the window.
+            if(!VRState.VR_ENABLED && VRState.VR_INITIALIZED){
+                Gles.exitVr();
+                return null;
+            }
+        }
         // Vivecraft deliberately delays initialization for one connecting frame.
         if(!VRState.VR_INITIALIZED && VRState.VR_ENABLED) return null;
         if(!VRState.VR_INITIALIZED){
