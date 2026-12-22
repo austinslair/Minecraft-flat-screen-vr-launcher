@@ -498,12 +498,15 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         int code=key(event.getKeyCode());
         int action=event.getAction();
         if(!running || action>1) return super.dispatchKeyEvent(event);
+        // Some keyboards and tools send V without saying that Ctrl is down.
+        boolean ctrl=event.isCtrlPressed() || held.get(341) || held.get(345);
+        boolean shift=event.isShiftPressed() || held.get(340) || held.get(344);
         // GLFW reports text separately from keys. Accents awaiting a letter are negative.
-        int character=action==0 && !event.isCtrlPressed()?event.getUnicodeChar():0;
+        int character=action==0 && !ctrl?event.getUnicodeChar():0;
         boolean printable=character>=32 && character!=127;
         if(code<0 && !printable) return super.dispatchKeyEvent(event);
         if(code<0){pointer(6,character>>>12,character&4095);return true;}
-        int mods=(event.isShiftPressed()?1:0)|(event.isCtrlPressed()?2:0)|(event.isAltPressed()?4:0);
+        int mods=(shift?1:0)|(ctrl?2:0)|(event.isAltPressed()?4:0);
         if(action==0) held.put(code,true); else held.delete(code);
         pointer(action==1?4:event.getRepeatCount()==0?3:5,code,mods);
         if(printable) pointer(6,character>>>12,character&4095);

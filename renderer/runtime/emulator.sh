@@ -127,9 +127,22 @@ adb exec-out screencap -p > resources.png
 # Put a word on Android's clipboard. The game must be able to paste it later.
 tap_label "Search resource packs"
 adb shell input text frompaste
-adb shell input keycombination 113 29
-adb shell input keycombination 113 52
+snapshot
+read -r x y < <(python3 - <<'PY'
+import re
+from xml.etree import ElementTree
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('text')=='frompaste')
+a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
+print(a+45,(b+d)//2)
+PY
+)
+adb shell input swipe "$x" "$y" "$x" "$y" 900
 sleep 1
+adb shell input keyevent 277
+sleep 1
+snapshot
+# Cut out of the field, so it is on the clipboard now.
+if grep -q 'text="frompaste"' screen.xml; then exit 1; fi
 adb shell input keyevent 4
 sleep 1
 snapshot
