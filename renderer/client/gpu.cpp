@@ -23,6 +23,8 @@ std::atomic_int detachState{0};
 // Flat Android windows can disappear independently of the OpenXR activity.
 std::atomic_bool flatHidden{false},flatReplacement{false};
 std::atomic_bool vrRequest{false};
+// The player's VSync option. Minecraft may set it before a surface exists.
+std::atomic_int swapInterval{1};
 ANativeWindow* replacement=nullptr;
 ANativeWindow* output=nullptr;
 std::mutex inputLock;
@@ -73,6 +75,34 @@ struct DrawState {
     Unit units[16]{};
     int active=-1,program=-1,cull=-1,test=-1,src=-2,dst=-1,srcA=-1,dstA=-1;
     int rgb=-1,alpha=-1,depth=-1,width=-1,height=-1;
+    // Passes leave their target bound. Unbinding between passes to the same
+    // target makes a tiled GPU store and reload the whole image each time.
+    static constexpr GLuint unknown=~0u;
+    GLuint readFb=unknown,drawFb=unknown;
+    int clipping=-1;
+    GLint clip[4]={-1,-1,-1,-1};
+    void framebuffer(GLenum point,GLuint id){
+        bool read=point!=GL_DRAW_FRAMEBUFFER,draw=point!=GL_READ_FRAMEBUFFER;
+        if((!read || readFb==id) && (!draw || drawFb==id)) return;
+        glBindFramebuffer(point,id);
+        if(read) readFb=id;
+        if(draw) drawFb=id;
+    }
+    // Deleting a bound framebuffer makes GLES bind zero in its place.
+    void deleted(GLuint id){
+        if(readFb==id) readFb=0;
+        if(drawFb==id) drawFb=0;
+    }
+    void unclip(){
+        if(clipping!=0){glDisable(GL_SCISSOR_TEST);clipping=0;}
+    }
+    void scissor(GLint x,GLint y,GLint w,GLint h){
+        if(clipping!=1){glEnable(GL_SCISSOR_TEST);clipping=1;}
+        if(clip[0]!=x || clip[1]!=y || clip[2]!=w || clip[3]!=h){
+            glScissor(x,y,w,h);
+            clip[0]=x;clip[1]=y;clip[2]=w;clip[3]=h;
+        }
+    }
     void masks(int color,int a,int z){
         if(rgb!=color || alpha!=a){
             rgb=color;alpha=a;
@@ -143,33 +173,34 @@ struct Context {
     EGLSurface surface=EGL_NO_SURFACE;
     EGLConfig config{};
     bool detached=false;
+    int interval=-1; // Belongs to the surface, so replacing it resets this.
     // Immutable texture storage lets us reuse complete framebuffer combinations.
     // Keep a bounded cache per context, invalidated before texture names recycle.
     struct Target { GLuint fb=0,color=0,depth=0; GLint cm=0,dm=0; };
     Target targets[64]{};
     unsigned nextTarget=0;
-    // Protect the previous read and draw bindings during clears.
-    GLuint bindTarget(GLenum point,GLuint color,GLuint depth,GLint cm,GLint dm,
-                      GLuint keepA=0,GLuint keepB=0){
+    GLuint bindTarget(GLenum point,GLuint color,GLuint depth,GLint cm,GLint dm){
         for(const auto& t:targets){
             if(t.fb && t.color==color && t.depth==depth && t.cm==cm && t.dm==dm){
-                glBindFramebuffer(point,t.fb);
+                state.framebuffer(point,t.fb);
                 return t.fb;
             }
         }
         GLuint fb=0;
         glGenFramebuffers(1,&fb);
         if(!fb) return 0;
-        glBindFramebuffer(point,fb);
+        state.framebuffer(point,fb);
         if(color) glFramebufferTexture2D(point,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,cm);
         if(depth) glFramebufferTexture2D(point,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth,dm);
         if(glCheckFramebufferStatus(point)!=GL_FRAMEBUFFER_COMPLETE || glGetError()){
             glDeleteFramebuffers(1,&fb);
+            state.deleted(fb);
             return 0;
         }
         for(;;){
+            // Never evict the other target of a copy that is being set up.
             auto& t=targets[nextTarget++%64];
-            if(t.fb && (t.fb==keepA || t.fb==keepB)) continue;
+            if(t.fb && (t.fb==state.readFb || t.fb==state.drawFb)) continue;
             if(t.fb) glDeleteFramebuffers(1,&t.fb);
             t={fb,color,depth,cm,dm};
             return fb;
@@ -178,6 +209,7 @@ struct Context {
     void forgetTexture(GLuint id){
         for(auto& t:targets) if(t.fb && (t.color==id || t.depth==id)){
             glDeleteFramebuffers(1,&t.fb);
+            state.deleted(t.fb);
             t={};
         }
     }
@@ -192,13 +224,16 @@ struct Context {
         }
         eglDestroySurface(display,surface);
         surface=next;
+        interval=-1;
         detached=!window;
         return true;
     }
     bool start(){
         display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if(!display || !eglInitialize(display,nullptr,nullptr) || !eglBindAPI(EGL_OPENGL_ES_API)) return false;
-        const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_WINDOW_BIT|EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_NONE};
+        const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_WINDOW_BIT|EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,
+            // Without sizes EGL sorts the shallowest format first, often RGB565.
+            EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE};
         EGLint count=0;
         if(!eglChooseConfig(display,attrs,&config,1,&count) || count!=1) return false;
         if(!output) return false;
@@ -220,6 +255,10 @@ struct Context {
 }
 #define GPU(name) Java_dev_voxyquest_runtime_Gles_##name
 extern "C" {
+// Called wherever Minecraft calls glfwSwapInterval. Applied at the next present.
+JNIEXPORT void JNICALL GPU(swapInterval)(JNIEnv*,jclass,jint frames){
+    swapInterval.store(frames>0?1:0);
+}
 // Only the request bit crosses from the game JVM to ART.
 JNIEXPORT void JNICALL GPU(requestVr)(JNIEnv*,jclass,jboolean enabled){
     vrRequest.store(enabled);
@@ -282,7 +321,10 @@ JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay
 JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_RuntimeService_enqueuePointer(JNIEnv*,jclass,jint action,jint x,jint y){
     std::lock_guard<std::mutex> guard(inputLock);
     if(action==2 && !events.empty() && (events.back()>>24)==2) events.pop_back();
-    if(events.size()>=128) events.clear();
+    // The game stops reading while it loads. Shed movement and key repeats
+    // first, because a lost release would leave a key or button held down.
+    if(events.size()>=256 && (action==2 || action==5)) return;
+    if(events.size()>=4096) events.pop_front();
     events.push_back((action<<24)|(x<<12)|y);
 }
 JNIEXPORT jint JNICALL GPU(nextPointer)(JNIEnv*,jclass){
@@ -328,19 +370,18 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
     EGLint width=0,height=0;
     if(!eglQuerySurface(display,surface,EGL_WIDTH,&width) ||
        !eglQuerySurface(display,surface,EGL_HEIGHT,&height)) return windowLost();
-    GLint oldRead=0,oldDraw=0;
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&oldRead);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&oldDraw);
-    static thread_local GLuint read=0;
-    if(!read) glGenFramebuffers(1,&read);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
-    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-    if(ok) glBlitFramebuffer(0,0,w,h,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_LINEAR);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,oldRead);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw);
-    if(!ok || glGetError()!=GL_NO_ERROR) return false;
+    if(!current) return false;
+    auto& state=current->state;
+    if(!current->bindTarget(GL_READ_FRAMEBUFFER,texture,0,0,0)) return false;
+    state.framebuffer(GL_DRAW_FRAMEBUFFER,0);
+    state.unclip();
+    glBlitFramebuffer(0,0,w,h,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    if(glGetError()!=GL_NO_ERROR) return false;
+    int interval=swapInterval.load();
+    if(current->interval!=interval){
+        eglSwapInterval(display,interval);
+        current->interval=interval;
+    }
     if(!eglSwapBuffers(display,surface)) return windowLost();
     missed=0;
     return true;
@@ -410,18 +451,14 @@ JNIEXPORT void JNICALL GPU(releaseTexture)(JNIEnv*,jclass,jint id){
 // Only on 16/17-unit devices using Vivecraft improved transparency.
 // GPU-local copies before resource binding, with no pixel readback.
 JNIEXPORT jboolean JNICALL GPU(packLayers)(JNIEnv*,jclass,jint array,jint w,jint h,jint a,jint b,jint c){
-    GLint read=0,draw=0;
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
     current->state.scratch();
     glBindTexture(GL_TEXTURE_2D_ARRAY,array);
     const jint ids[]={a,b,c};
     bool ok=true;
     for(int i=0;i<3;i++){
-        if(!current->bindTarget(GL_READ_FRAMEBUFFER,ids[i],0,0,0,read,draw)){ok=false;break;}
+        if(!current->bindTarget(GL_READ_FRAMEBUFFER,ids[i],0,0,0)){ok=false;break;}
         glCopyTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,i,0,0,w,h);
     }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
     glBindTexture(GL_TEXTURE_2D_ARRAY,0);
     return glGetError()==GL_NO_ERROR && ok;
 }
@@ -471,7 +508,6 @@ JNIEXPORT jboolean JNICALL GPU(write)(JNIEnv* env,jclass,jint id,jlong offset,jo
     if(!ptr || size<=0) return false;
     glBindBuffer(GL_COPY_WRITE_BUFFER,id);
     glBufferSubData(GL_COPY_WRITE_BUFFER,offset,size,ptr);
-    glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     return glGetError()==GL_NO_ERROR;
 }
 JNIEXPORT jboolean JNICALL GPU(copy)(JNIEnv*,jclass,jint src,jlong from,jint dst,jlong to,jlong bytes){
@@ -484,8 +520,10 @@ JNIEXPORT jboolean JNICALL GPU(copy)(JNIEnv*,jclass,jint src,jlong from,jint dst
 }
 JNIEXPORT jobject JNICALL GPU(map)(JNIEnv* env,jclass,jint id,jlong offset,jlong bytes,jboolean read,jboolean write){
     glBindBuffer(GL_COPY_WRITE_BUFFER,id);
-    auto ptr=glMapBufferRange(GL_COPY_WRITE_BUFFER,offset,bytes,
-        (read?GL_MAP_READ_BIT:0)|(write?GL_MAP_WRITE_BIT:0));
+    // Minecraft fences its write-only ring buffers, as desktop GL also requires.
+    // GLES forbids an unsynchronized map that reads.
+    auto ptr=glMapBufferRange(GL_COPY_WRITE_BUFFER,offset,bytes,read?
+        GL_MAP_READ_BIT|(write?GL_MAP_WRITE_BIT:0):GL_MAP_WRITE_BIT|GL_MAP_UNSYNCHRONIZED_BIT);
     glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     if(!ptr) return nullptr;
     return env->NewDirectByteBuffer(ptr,bytes);
@@ -498,16 +536,11 @@ JNIEXPORT jboolean JNICALL GPU(unmap)(JNIEnv*,jclass,jint id){
 }
 JNIEXPORT jboolean JNICALL GPU(readback)(JNIEnv*,jclass,jint texture,jint level,jint buffer,jlong offset,
                                          jint x,jint y,jint width,jint height){
-    GLint previous=0,pack=0,alignment=0,row=0;
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
+    GLint pack=0,alignment=0,row=0;
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&pack);
     glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);
     glGetIntegerv(GL_PACK_ROW_LENGTH,&row);
-    GLuint fb=0;
-    glGenFramebuffers(1,&fb);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,fb);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,level);
-    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    bool ok=current && current->bindTarget(GL_READ_FRAMEBUFFER,texture,0,level,0);
     if(ok){
         glBindBuffer(GL_PIXEL_PACK_BUFFER,buffer);
         glPixelStorei(GL_PACK_ALIGNMENT,1);
@@ -517,45 +550,30 @@ JNIEXPORT jboolean JNICALL GPU(readback)(JNIEnv*,jclass,jint texture,jint level,
         glPixelStorei(GL_PACK_ROW_LENGTH,row);
         glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
     }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,previous);
-    glDeleteFramebuffers(1,&fb);
     return ok && glGetError()==GL_NO_ERROR;
 }
 JNIEXPORT jboolean JNICALL GPU(readPixel)(JNIEnv* env,jclass,jint id,jobject dest){
     constexpr int w=1,h=1;
     auto ptr=env->GetDirectBufferAddress(dest);
     if(!ptr || w<1 || h<1 || env->GetDirectBufferCapacity(dest)/4<static_cast<jlong>(w)*h) return false;
-    GLint old=0;
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&old);
-    GLuint read=0;
-    glGenFramebuffers(1,&read);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,id,0);
-    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    bool ok=current && current->bindTarget(GL_READ_FRAMEBUFFER,id,0,0,0);
     if(ok) glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,ptr);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,old);
-    glDeleteFramebuffers(1,&read);
     return ok && glGetError()==GL_NO_ERROR;
 }
 JNIEXPORT jboolean JNICALL GPU(clear)(JNIEnv*,jclass,jint color,jint rgba,jint depth,jfloat value,
                                        jint x,jint y,jint width,jint height){
     if(!current) return false;
-    GLint old=0,read=0;
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&old);
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
-    bool ok=current->bindTarget(GL_DRAW_FRAMEBUFFER,color,depth,0,0,old,read)!=0;
-    if(ok){
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(x,y,width,height);
-        if(color){
-            GLfloat c[]={((rgba>>16)&255)/255.f,((rgba>>8)&255)/255.f,(rgba&255)/255.f,((rgba>>24)&255)/255.f};
-            glClearBufferfv(GL_COLOR,0,c);
-        }
-        if(depth) glClearBufferfv(GL_DEPTH,0,&value);
-        glDisable(GL_SCISSOR_TEST);
+    auto& state=current->state;
+    if(!current->bindTarget(GL_DRAW_FRAMEBUFFER,color,depth,0,0)) return false;
+    // A negative width clears everything, which lets tiled GPUs skip the load.
+    if(width<0) state.unclip();else state.scissor(x,y,width,height);
+    state.masks(1,1,1);
+    if(color){
+        GLfloat c[]={((rgba>>16)&255)/255.f,((rgba>>8)&255)/255.f,(rgba&255)/255.f,((rgba>>24)&255)/255.f};
+        glClearBufferfv(GL_COLOR,0,c);
     }
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,old);
-    return ok && glGetError()==GL_NO_ERROR;
+    if(depth) glClearBufferfv(GL_DEPTH,0,&value);
+    return glGetError()==GL_NO_ERROR;
 }
 }
 
@@ -656,42 +674,28 @@ JNIEXPORT void JNICALL GPU(deleteFence)(JNIEnv*,jclass,jlong sync){
 }
 JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLevel,jint dstLevel,jint sx,jint sy,
                                       jint dx,jint dy,jint w,jint h,jboolean depth){
-    GLint read=0,draw=0;
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
-    GLuint fb[2]={};
-    glGenFramebuffers(2,fb);
-    GLenum attachment=depth?GL_DEPTH_ATTACHMENT:GL_COLOR_ATTACHMENT0;
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,attachment,GL_TEXTURE_2D,src,srcLevel);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[1]);
-    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,attachment,GL_TEXTURE_2D,dst,dstLevel);
-    bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
-            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-    if(ok){
-        GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
-        if(scissor) glDisable(GL_SCISSOR_TEST);
-        glBlitFramebuffer(sx,sy,sx+w,sy+h,dx,dy,dx+w,dy+h,
-                          depth?GL_DEPTH_BUFFER_BIT:GL_COLOR_BUFFER_BIT,GL_NEAREST);
-        if(scissor) glEnable(GL_SCISSOR_TEST);
-    }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
-    glDeleteFramebuffers(2,fb);
-    return ok && glGetError()==GL_NO_ERROR;
+    if(!current) return false;
+    if(!current->bindTarget(GL_READ_FRAMEBUFFER,depth?0:src,depth?src:0,depth?0:srcLevel,depth?srcLevel:0) ||
+       !current->bindTarget(GL_DRAW_FRAMEBUFFER,depth?0:dst,depth?dst:0,depth?0:dstLevel,depth?dstLevel:0)) return false;
+    current->state.unclip();
+    glBlitFramebuffer(sx,sy,sx+w,sy+h,dx,dy,dx+w,dy+h,
+                      depth?GL_DEPTH_BUFFER_BIT:GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    return glGetError()==GL_NO_ERROR;
 }
 }
 
 extern "C" {
 JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint cm,jint dm,jint w,jint h,jboolean clear,jint rgba,jboolean clearDepth,jfloat z){
     if(!current) return 0;
-    GLuint fb=current->bindTarget(GL_FRAMEBUFFER,color,depth,cm,dm);
+    GLuint fb=current->bindTarget(GL_DRAW_FRAMEBUFFER,color,depth,cm,dm);
     if(!fb) return 0;
     auto& state=current->state;
     if(state.width!=w || state.height!=h){
         glViewport(0,0,w,h);
         state.width=w;state.height=h;
     }
+    state.unclip();
+    if(clear || clearDepth) state.masks(1,1,1);
     if(clear){
         GLfloat c[]={((rgba>>16)&255)/255.f,((rgba>>8)&255)/255.f,(rgba&255)/255.f,((rgba>>24)&255)/255.f};
         glClearBufferfv(GL_COLOR,0,c);
@@ -699,15 +703,12 @@ JNIEXPORT jint JNICALL GPU(beginPass)(JNIEnv*,jclass,jint color,jint depth,jint 
     if(clearDepth) glClearBufferfv(GL_DEPTH,0,&z);
     return fb;
 }
-JNIEXPORT void JNICALL GPU(endPass)(JNIEnv*,jclass,jint){
-    glBindFramebuffer(GL_FRAMEBUFFER,0);
-    glDisable(GL_SCISSOR_TEST);
-    current->state.masks(1,1,1);
-    current->state.select(0);
-}
+// The next operation sets the target, scissor and masks it needs. Checking
+// once per pass still reports a failed draw without a query for every draw.
+JNIEXPORT jint JNICALL GPU(endPass)(JNIEnv*,jclass,jint){return glGetError();}
 JNIEXPORT void JNICALL GPU(scissor)(JNIEnv*,jclass,jint x,jint y,jint w,jint h){
-    if(w<0) glDisable(GL_SCISSOR_TEST);
-    else {glEnable(GL_SCISSOR_TEST);glScissor(x,y,w,h);}
+    if(w<0) current->state.unclip();
+    else current->state.scissor(x,y,w,h);
 }
 JNIEXPORT void JNICALL GPU(pipeline)(JNIEnv*,jclass,jint program,jboolean cull,jboolean rgb,jboolean alpha,
                                      jboolean depth,jint test,jint src,jint dst,jint srcA,jint dstA){
@@ -726,7 +727,7 @@ JNIEXPORT void JNICALL GPU(uniform)(JNIEnv*,jclass,jint block,jint buffer,jlong 
 }
 JNIEXPORT void JNICALL GPU(bind)(JNIEnv*,jclass,jint loc,jint slot,jint target,jint texture,jint sampler){
     current->state.texture(slot,target,texture,sampler);
-    glUniform1i(loc,slot);
+    if(loc>=0) glUniform1i(loc,slot); // Negative when already assigned.
 }
 JNIEXPORT void JNICALL GPU(vertexStream)(JNIEnv* env,jclass,jint buffer,jint stride,jlong offset,jintArray layout){
     jint words[16*4]{};
@@ -739,9 +740,10 @@ JNIEXPORT void JNICALL GPU(vertexStream)(JNIEnv* env,jclass,jint buffer,jint str
     if(!env->ExceptionCheck()) current->stream.setup(buffer,stride,offset,words,size/4);
 }
 // Each command changes a vertex stream, binds a UBO range or draws indices.
+constexpr int BATCH=384*6; // Same capacity as Pass.commands.
 JNIEXPORT jint JNICALL GPU(indexedBatch)(JNIEnv* env,jclass,jintArray data,jint size){
-    jint words[128*6];
-    if(!data || size<=0 || size>128*6 || size%6 || size>env->GetArrayLength(data)) return GL_INVALID_VALUE;
+    jint words[BATCH];
+    if(!data || size<=0 || size>BATCH || size%6 || size>env->GetArrayLength(data)) return GL_INVALID_VALUE;
     env->GetIntArrayRegion(data,0,size,words);
     if(env->ExceptionCheck()) return GL_INVALID_VALUE;
     GLuint bound=0;
@@ -767,13 +769,12 @@ JNIEXPORT jint JNICALL GPU(indexedBatch)(JNIEnv* env,jclass,jintArray data,jint 
     }
     return glGetError();
 }
-JNIEXPORT jint JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,jint first,jint count,jint instances){
+JNIEXPORT void JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,jint first,jint count,jint instances){
     if(index){
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index);
         glDrawElementsInstanced(mode,count,bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,
             reinterpret_cast<const void*>(static_cast<intptr_t>(first)*bytes),instances);
     }else glDrawArrays(mode,first,count);
-    return glGetError();
 }
 }
 

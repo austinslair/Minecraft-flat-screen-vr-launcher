@@ -400,6 +400,17 @@ public final class Home extends Activity {
                 if(out==null)throw new IOException();
                 byte[] buf=new byte[4096];int n;
                 while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                // Frame timing and headset hints only. The VR session writes no game text.
+                File session=null;
+                for(String v:VERSIONS){
+                    File f=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),"valley.log");
+                    if(f.isFile() && (session==null || f.lastModified()>session.lastModified()))session=f;
+                }
+                if(session!=null)try(RandomAccessFile log=new RandomAccessFile(session,"r")){
+                    out.write("\nLast VR session\n".getBytes("UTF-8"));
+                    log.seek(Math.max(0,log.length()-65536));
+                    while((n=log.read(buf))!=-1)out.write(buf,0,n);
+                }
                 runOnUiThread(()->notifyUser("Session report saved."));
             }catch(Exception e){runOnUiThread(()->notifyUser("Could not save the report."));}
         });

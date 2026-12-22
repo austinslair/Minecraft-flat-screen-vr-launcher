@@ -179,14 +179,37 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                 int width=Math.min(MeasureSpec.getSize(widthSpec),MeasureSpec.getSize(heightSpec)*854/480);
                 setMeasuredDimension(Math.max(1,width),Math.max(1,width*480/854));
             }
+            private int scaled(float at,int size,int limit){
+                return Math.max(0,Math.min(limit-1,(int)(limit*at/Math.max(1,size))));
+            }
+            private void send(int action,android.view.MotionEvent event){
+                pointer(action,scaled(event.getX(),getWidth(),854),scaled(event.getY(),getHeight(),480));
+            }
             @Override public boolean onTouchEvent(android.view.MotionEvent event){
                 if(!running) return false;
                 int action=event.getActionMasked();
                 if(action==android.view.MotionEvent.ACTION_CANCEL) action=android.view.MotionEvent.ACTION_UP;
                 if(action>2) return true;
                 getParent().requestDisallowInterceptTouchEvent(action!=android.view.MotionEvent.ACTION_UP);
-                pointer(action,Math.max(0,Math.min(853,(int)(854*event.getX()/getWidth()))),
-                               Math.max(0,Math.min(479,(int)(480*event.getY()/getHeight()))));
+                if(event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)){
+                    send(2,event);
+                    int state=action==android.view.MotionEvent.ACTION_UP?0:event.getButtonState()&7;
+                    // Some pointers report a press without naming a button.
+                    if(state==0 && action==android.view.MotionEvent.ACTION_DOWN) state=1;
+                    if(state==0 && action==android.view.MotionEvent.ACTION_MOVE) state=mouseButtons;
+                    mouse(state);
+                }else send(action,event);
+                return true;
+            }
+            @Override public boolean onHoverEvent(android.view.MotionEvent event){
+                if(!running || !event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return super.onHoverEvent(event);
+                if(event.getActionMasked()==android.view.MotionEvent.ACTION_HOVER_MOVE) send(2,event);
+                return true;
+            }
+            @Override public boolean onGenericMotionEvent(android.view.MotionEvent event){
+                if(!running || event.getActionMasked()!=android.view.MotionEvent.ACTION_SCROLL) return super.onGenericMotionEvent(event);
+                pointer(9,wheel(event.getAxisValue(android.view.MotionEvent.AXIS_HSCROLL)),
+                          wheel(event.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL)));
                 return true;
             }
         };
@@ -194,6 +217,18 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         output.getHolder().addCallback(this);
         output.getHolder().setFixedSize(854,480);
         start.setEnabled(false);
+    }
+    // Android and GLFW share the order left, right, middle.
+    private int mouseButtons;
+    private void mouse(int state){
+        for(int i=0;i<3;i++){
+            int bit=1<<i;
+            if((state&bit)!=(mouseButtons&bit)) pointer((state&bit)!=0?7:8,i,0);
+        }
+        mouseButtons=state;
+    }
+    private static int wheel(float steps){
+        return 2048+Math.max(-2047,Math.min(2047,Math.round(steps*120)));
     }
     // Wire IDs match TouchInput and LiveSession. Save one complete permutation
     // so moving a binding never loses the action on its previous button.
@@ -344,6 +379,26 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             case 60:return 344;
             case 113:return 341;
             case 114:return 345;
+            case 57:return 342;  // alt
+            case 58:return 346;
+            case 68:return 96;   // ` - = [ ] \ ; ' , . /
+            case 69:return 45;
+            case 70:return 61;
+            case 71:return 91;
+            case 72:return 93;
+            case 73:return 92;
+            case 74:return 59;
+            case 75:return 39;
+            case 55:return 44;
+            case 56:return 46;
+            case 76:return 47;
+            case 124:return 260; // insert, delete, home, end, page keys
+            case 112:return 261;
+            case 122:return 268;
+            case 123:return 269;
+            case 92:return 266;
+            case 93:return 267;
+            case 115:return 280;
             default:return -1;
         }
     }
@@ -354,10 +409,16 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         }
         int code=key(event.getKeyCode());
         int action=event.getAction();
-        if(!running || code<0 || action>1) return super.dispatchKeyEvent(event);
+        if(!running || action>1) return super.dispatchKeyEvent(event);
+        // GLFW reports text separately from keys. Accents awaiting a letter are negative.
+        int character=action==0 && !event.isCtrlPressed()?event.getUnicodeChar():0;
+        boolean printable=character>=32 && character!=127;
+        if(code<0 && !printable) return super.dispatchKeyEvent(event);
+        if(code<0){pointer(6,character>>>12,character&4095);return true;}
         int mods=(event.isShiftPressed()?1:0)|(event.isCtrlPressed()?2:0)|(event.isAltPressed()?4:0);
         if(action==0) held.put(code,true); else held.delete(code);
         pointer(action==1?4:event.getRepeatCount()==0?3:5,code,mods);
+        if(printable) pointer(6,character>>>12,character&4095);
         return true;
     }
     @Override public void onWindowFocusChanged(boolean focused){
@@ -365,6 +426,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         if(!focused && held!=null){
             for(int i=0;i<held.size();i++) pointer(4,held.keyAt(i),0);
             held.clear();
+            mouse(0);
         }
     }
     @Override public void surfaceCreated(SurfaceHolder holder){if(!running){

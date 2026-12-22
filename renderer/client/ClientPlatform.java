@@ -52,7 +52,9 @@ public final class ClientPlatform implements ClassFileTransformer {
                                 return;
                             }
                             if(call.equals("glfwSwapInterval") && descriptor.equals("(I)V")){
-                                super.visitInsn(Opcodes.POP);
+                                // EGL owns presentation. Pass on the player's VSync option.
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles",
+                                    "swapInterval","(I)V",false);
                                 return;
                             }
                         }
@@ -115,29 +117,71 @@ public final class ClientPlatform implements ClassFileTransformer {
     }
 
     static long window;
+    // Touches carry absolute positions. While Minecraft holds the cursor to
+    // look around, follow only the drag so a new touch never snaps the camera.
+    private static double cursorX,cursorY;
+    private static int lastX=-1,lastY;
+    private static void moveCursor(int x,int y,boolean touch){
+        boolean looking=lastX>=0 && glfwGetInputMode(window,GLFW_CURSOR)==GLFW_CURSOR_DISABLED;
+        if(!looking){cursorX=x;cursorY=y;}
+        else if(!touch){cursorX+=x-lastX;cursorY+=y-lastY;}
+        lastX=x;lastY=y;
+        if(looking && touch) return;
+        var cursor=glfwSetCursorPosCallback(window,null);
+        if(cursor!=null){
+            glfwSetCursorPosCallback(window,cursor);
+            cursor.invoke(window,cursorX,cursorY);
+        }
+    }
+    private static void mouseButton(int button,boolean down){
+        var mouse=glfwSetMouseButtonCallback(window,null);
+        if(mouse!=null){
+            glfwSetMouseButtonCallback(window,mouse);
+            mouse.invoke(window,button,down?GLFW_PRESS:GLFW_RELEASE,0);
+        }
+    }
+    private static void typed(int codepoint){
+        // Minecraft versions differ in which text callback they register.
+        var text=glfwSetCharCallback(window,null);
+        if(text!=null){
+            glfwSetCharCallback(window,text);
+            text.invoke(window,codepoint);
+            return;
+        }
+        var modified=glfwSetCharModsCallback(window,null);
+        if(modified!=null){
+            glfwSetCharModsCallback(window,modified);
+            modified.invoke(window,codepoint,0);
+        }
+    }
+    // The event-only GLFW window has no OS input. Deliver it on the game thread.
+    // Wire actions match RuntimeSetup.pointer.
     public static void dispatchPointer(){
         for(int event;(event=Gles.nextPointer())>=0;){
             int action=event>>>24;
             int x=(event>>>12)&4095,y=event&4095;
-            if(action>=3){
-                var keys=glfwSetKeyCallback(window,null);
-                if(keys!=null){
-                    glfwSetKeyCallback(window,keys);
-                    keys.invoke(window,x,0,action==3?GLFW_PRESS:action==4?GLFW_RELEASE:GLFW_REPEAT,y);
+            switch(action){
+                case 0 -> {moveCursor(x,y,true);mouseButton(GLFW_MOUSE_BUTTON_LEFT,true);}
+                case 1 -> {moveCursor(x,y,false);mouseButton(GLFW_MOUSE_BUTTON_LEFT,false);}
+                case 2 -> moveCursor(x,y,false);
+                case 3,4,5 -> {
+                    var keys=glfwSetKeyCallback(window,null);
+                    if(keys!=null){
+                        glfwSetKeyCallback(window,keys);
+                        keys.invoke(window,x,0,action==3?GLFW_PRESS:action==4?GLFW_RELEASE:GLFW_REPEAT,y);
+                    }
                 }
-                continue;
-            }
-            // The event-only GLFW window has no OS cursor. Deliver input on the game thread.
-            var cursor=glfwSetCursorPosCallback(window,null);
-            if(cursor!=null){
-                glfwSetCursorPosCallback(window,cursor);
-                cursor.invoke(window,x,y);
-            }
-            if(action==2) continue;
-            var mouse=glfwSetMouseButtonCallback(window,null);
-            if(mouse!=null){
-                glfwSetMouseButtonCallback(window,mouse);
-                mouse.invoke(window,GLFW_MOUSE_BUTTON_LEFT,action==0?GLFW_PRESS:GLFW_RELEASE,0);
+                case 6 -> typed(event&0xffffff);
+                case 7 -> mouseButton(x,true);
+                case 8 -> mouseButton(x,false);
+                case 9 -> {
+                    var scroll=glfwSetScrollCallback(window,null);
+                    if(scroll!=null){
+                        glfwSetScrollCallback(window,scroll);
+                        scroll.invoke(window,(x-2048)/120.0,(y-2048)/120.0);
+                    }
+                }
+                default -> {}
             }
         }
     }

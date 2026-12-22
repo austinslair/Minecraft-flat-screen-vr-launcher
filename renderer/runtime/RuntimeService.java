@@ -128,6 +128,10 @@ public final class RuntimeService extends Service {
             if(displayReady) enqueuePointer(message.what-10,message.arg1,message.arg2);
             return true;
         }
+        if(message.what>=30 && message.what<=33){
+            if(displayReady) enqueuePointer(message.what-24,message.arg1,message.arg2);
+            return true;
+        }
         if(message.what==17){
             if(!displayReady || !hasOpenXR){
                 report(message.replyTo,0,displayReady?"OpenXR unavailable in this build":"Could not switch to VR");
@@ -394,20 +398,27 @@ public final class RuntimeService extends Service {
         }
     }
 
+    private static void fetch(Path partial,URL url,String expected) throws Exception {
+        java.net.URLConnection connection = url.openConnection();
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(30000);
+        MessageDigest hash=MessageDigest.getInstance("SHA-256");
+        try (InputStream input = new DigestInputStream(connection.getInputStream(),hash)) {
+            Files.copy(input,partial,StandardCopyOption.REPLACE_EXISTING);
+        }
+        if(!expected.equals(hex(hash))) throw new IOException("Client verification failed");
+    }
     private static void download(Path jar,URL url,String expected) throws Exception {
         Path partial = jar.resolveSibling(jar.getFileName()+".part");
         if (Files.isRegularFile(jar) && expected.equals(digest(jar))) return;
-        {
-            java.net.URLConnection connection = url.openConnection();
-            connection.setConnectTimeout(15000);
-            connection.setReadTimeout(30000);
-            MessageDigest hash=MessageDigest.getInstance("SHA-256");
-            try (InputStream input = new java.security.DigestInputStream(connection.getInputStream(),hash)) {
-                Files.copy(input,partial,StandardCopyOption.REPLACE_EXISTING);
-            }
-            if(!expected.equals(hex(hash))){
+        // First launch fetches hundreds of files. One dropped connection must not
+        // discard the whole setup.
+        for(int attempt=1;;attempt++){
+            try{fetch(partial,url,expected);break;}
+            catch(IOException failure){
                 Files.deleteIfExists(partial);
-                throw new IOException("Client verification failed");
+                if(attempt==4 || Thread.currentThread().isInterrupted()) throw failure;
+                Thread.sleep(500L<<attempt);
             }
         }
         Files.move(partial,jar,StandardCopyOption.REPLACE_EXISTING);

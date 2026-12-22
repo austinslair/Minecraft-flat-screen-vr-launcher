@@ -22,9 +22,12 @@ final class Pass implements RenderPass {
     // transfers may change native state, so never reuse across batch boundaries.
     private Programs.Program batch;
     private GpuBuffer batchVertex;
+    // Terrain repeats one uniform name for every section in a batch.
+    private String batchName;
+    private int batchBlock;
     // One render thread. Keep ordered uniform changes and indexed draws in
     // one reusable packet, including buffer switches within the same layout.
-    private static final int[] commands=new int[128*6];
+    private static final int[] commands=new int[384*6];
     private int used;
     private void emit(int op,int id,int a,int b,int c,int d){
         if(used==commands.length) flushCommands();
@@ -70,8 +73,10 @@ final class Pass implements RenderPass {
     public void close(){
         if(fbo==0) return;
         check();
-        Gles.endPass(fbo);
+        int error=Gles.endPass(fbo);
         fbo=0;
+        if(error!=0) throw new IllegalStateException("GLES pass error "+error+" in "+
+            (pipeline==null?"clear":pipeline.getLocation()));
         if(terrainPass && ++terrainFrames==60) stage("GLES terrain passes 60");
     }
     private static void stage(String value){
@@ -102,7 +107,11 @@ final class Pass implements RenderPass {
                 && previous.length()==data.length()) return;
         if(batch==null) uniformsDirty=true;
         else{
-            int block=batch.location(name,true);
+            if(!name.equals(batchName)){
+                batchBlock=batch.location(name,true);
+                batchName=name;
+            }
+            int block=batchBlock;
             if(block>=0){
                 if(data.offset()>Integer.MAX_VALUE || data.length()>Integer.MAX_VALUE){
                     flushCommands();
@@ -180,13 +189,13 @@ final class Pass implements RenderPass {
             var binding=textures.get(name);
             if(binding==null) throw new IllegalStateException("Missing sampler "+name);
             if(packed!=0 && name.equals("VrOccludedSampler")){
-                Gles.bind(location,slot++,0x8c1a,packed,binding.sampler.id);
+                Gles.bind(program.assign(location,slot),slot++,0x8c1a,packed,binding.sampler.id);
                 continue;
             }
             var texture=target(binding.view);
             int kind=(texture.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0
                 ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;
-            Gles.bind(location,slot++,kind,texture.id,binding.sampler.id);
+            Gles.bind(program.assign(location,slot),slot++,kind,texture.id,binding.sampler.id);
         }
     }
     // All callers have checked the owning thread. Whole vertex/index
@@ -247,8 +256,7 @@ final class Pass implements RenderPass {
             return;
         }
         flushCommands();
-        int error=Gles.draw(mode,buffer,bytes,first,count,instances);
-        if(error!=0) throw new IllegalStateException("GLES draw error "+error+" in "+pipeline.getLocation());
+        Gles.draw(mode,buffer,bytes,first,count,instances);
         if(!terrain && terrainPass && count>0 && instances>0){
             stage("GLES terrain attributes "+pipeline.getVertexFormat().getElementAttributeNames());
             for(var entry:uniforms.entrySet()){
@@ -303,6 +311,6 @@ final class Pass implements RenderPass {
                 }
             }
             flushCommands();
-        }finally{used=0;batch=null;batchVertex=null;}
+        }finally{used=0;batch=null;batchVertex=null;batchName=null;}
     }
 }
