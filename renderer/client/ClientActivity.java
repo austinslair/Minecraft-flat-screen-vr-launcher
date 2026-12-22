@@ -271,17 +271,19 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         output.getHolder().setFixedSize(gameWidth,gameHeight);
         start.setEnabled(false);
     }
-    // The game always has the shape of the window, so there are no borders. The
-    // number of pixels stays the same at every shape, and so does the frame rate.
+    // The game always has the shape of the window, so there are no borders.
+    // Minecraft doubles its interface at 640x480, so no shape goes below that.
+    // A 16:9 window keeps the usual 854x480 pixels, and so its frame rate.
     private int gameWidth=854,gameHeight=480;
     private void fitWindow(int w,int h){
         if(w<1 || h<1 || immersive) return;
         int lines=getSharedPreferences("home",MODE_PRIVATE).getInt("lines",480);
-        double scale=lines==0?1:Math.min(1,Math.sqrt(lines*lines*(854/480.0)/((double)w*h)));
-        // Minecraft's smallest interface is 320x240, and an event holds 12 bits.
-        scale=Math.min(Math.max(scale,Math.max(320.0/w,240.0/h)),Math.min(4095.0/w,4095.0/h));
-        gameWidth=Math.max(320,(int)Math.round(w*scale));
-        gameHeight=Math.max(240,(int)Math.round(h*scale));
+        double scale=Math.max(480.0/h,640.0/w);
+        if(lines!=480) scale=Math.max(scale,Math.min(1,lines==0?1:Math.max(lines/(double)h,lines*4/3.0/w)));
+        scale=Math.min(scale,Math.min(4095.0/w,4095.0/h)); // An event holds 12 bits.
+        // Round up. One missing line would halve the size of every menu.
+        gameWidth=Math.min(4095,(int)Math.ceil(w*scale-1e-6));
+        gameHeight=Math.min(4095,(int)Math.ceil(h*scale-1e-6));
         output.getHolder().setFixedSize(gameWidth,gameHeight);
         sendSize();
     }
