@@ -2,7 +2,7 @@
 """Resolve official Fabric Vivecraft for the Voxy GLES client, independently of the legacy launcher profile."""
 from pathlib import Path
 import urllib.request as http
-import hashlib,json,zipfile,sys,time
+import hashlib,json,os,shutil,zipfile,sys,time
 
 root=Path(sys.argv[1])/'vivecraft'
 root.mkdir(exist_ok=True)
@@ -63,7 +63,18 @@ import subprocess
 def remap(src,dst,*cp):
     dst.unlink(missing_ok=True)
     subprocess.run(['java','-jar',root/'remap.jar',src,dst,root/'map.tiny','official','intermediary',*cp],check=True)
-remap(root.parent/'client.jar',root/'mc.jar')
+# The same three files always give the same result. This is the slowest step of a build.
+kept=os.environ.get('VOXY_REMAP')
+if kept:
+    digest=hashlib.sha256()
+    for part in (root.parent/'client.jar',root/'map.tiny',root/'remap.jar'): digest.update(hashlib.sha256(part.read_bytes()).digest())
+    kept=Path(kept if mc=='1.21.11' else kept+'-older')/(digest.hexdigest()+'.jar')
+if kept and kept.is_file(): shutil.copyfile(kept,root/'mc.jar')
+else:
+    remap(root.parent/'client.jar',root/'mc.jar')
+    if kept:
+        kept.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(root/'mc.jar',kept)
 if (root.parent/'classes/device').is_dir(): remap(root.parent/'classes/device',root/'device.jar',root.parent/'client.jar')
 
 # Build a separate, auditable loader classpath. Only the original mod jar
