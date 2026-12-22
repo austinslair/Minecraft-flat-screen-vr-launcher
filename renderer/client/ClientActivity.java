@@ -160,7 +160,11 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             try{enter();entered=true;}catch(UnsatisfiedLinkError missing){setResult(2);finish();}
         }
-        @Override protected void onDestroy(){if(entered) leave();super.onDestroy();}
+        @Override protected void onDestroy(){
+            if(entered) leave();
+            super.onDestroy();
+            new Thread(()->XrProbe.capture("Loader messages after leaving VR"),"openxr-log").start();
+        }
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);

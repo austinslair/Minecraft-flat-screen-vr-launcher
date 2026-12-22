@@ -209,10 +209,11 @@ public final class RuntimeService extends Service {
             android.util.Log.i("VoxySetup","Verified files and Java ready in "+ready+" ms");
             report(ui,0,"Starting Java 21");
             String natives=installNative(root).toString();
-            hasOpenXR=Files.isRegularFile(Paths.get(natives,"libopenxr_loader.so"));
-            if(hasOpenXR)
-                System.load(natives+"/libopenxr_loader.so");
+            // Packaged as a normal native library. libvoxygpu.so links to it by name.
+            try{System.loadLibrary("openxr_loader");hasOpenXR=true;}
+            catch(UnsatisfiedLinkError emulator){hasOpenXR=false;}
             System.load(natives+"/libvoxygpu.so");
+            if(hasOpenXR) XrProbe.run(getApplicationContext(),root);
             if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");
             surface.release();
             displayReady=true;

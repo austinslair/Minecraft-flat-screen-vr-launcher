@@ -1,6 +1,7 @@
 #pragma once
 // Included once by gpu.cpp. ART owns the Activity. Only the Minecraft GL
 // thread uses the OpenXR session and the JVM callback during xrWaitFrame.
+#include <dlfcn.h>
 namespace {
 JavaVM* art=nullptr;
 jobject requested=nullptr;
@@ -481,6 +482,30 @@ void main(){color=vec4(texture(eye,uv).rgb,1.0);}
 thread_local std::unique_ptr<LiveSession> live;
 std::atomic_bool xrWanted{false};
 thread_local bool exitRequested=false;
+}
+extern "C" JNIEXPORT jstring JNICALL Java_dev_voxyquest_runtime_XrProbe_startLoader(JNIEnv* env,jclass,jobject context){
+    PFN_xrInitializeLoaderKHR init=nullptr;
+    XrLoaderInitInfoAndroidKHR info{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
+    JavaVM* vm=nullptr;
+    env->GetJavaVM(&vm);
+    info.applicationVM=vm;
+    info.applicationContext=env->NewGlobalRef(context); // The loader may keep it.
+    XrResult ready=xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",reinterpret_cast<PFN_xrVoidFunction*>(&init));
+    if(ready==XR_SUCCESS) ready=init(reinterpret_cast<XrLoaderInitInfoBaseHeaderKHR*>(&info));
+    uint32_t count=0;
+    XrResult found=ready==XR_SUCCESS?xrEnumerateInstanceExtensionProperties(nullptr,0,&count,nullptr):ready;
+    if(env->ExceptionCheck()) env->ExceptionClear();
+    char text[96];
+    std::snprintf(text,sizeof(text),"Loader start %d, runtime %d, %u extensions",int(ready),int(found),count);
+    return env->NewStringUTF(text);
+}
+extern "C" JNIEXPORT jstring JNICALL Java_dev_voxyquest_runtime_XrProbe_openLibrary(JNIEnv* env,jclass,jstring path){
+    auto name=env->GetStringUTFChars(path,nullptr);
+    if(!name) return nullptr;
+    void* library=dlopen(name,RTLD_NOW|RTLD_LOCAL);
+    env->ReleaseStringUTFChars(path,name);
+    const char* error=library?nullptr:dlerror();
+    return env->NewStringUTF(library?"runtime library opened":error?error:"runtime library did not open");
 }
 extern "C" JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_ClientActivity_00024Immersive_enter(JNIEnv* env,jobject self){
     std::lock_guard<std::mutex> lock(displayLock);

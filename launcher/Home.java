@@ -392,6 +392,14 @@ public final class Home extends Activity {
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VoxyQuest-session.txt"),7);}
         catch(ActivityNotFoundException e){notifyUser("No document picker available.");}
     }
+    private static void append(OutputStream out,File file,String title) throws IOException {
+        try(RandomAccessFile log=new RandomAccessFile(file,"r")){
+            out.write(("\n"+title+"\n").getBytes("UTF-8"));
+            log.seek(Math.max(0,log.length()-65536));
+            byte[] buf=new byte[4096];int n;
+            while((n=log.read(buf))!=-1)out.write(buf,0,n);
+        }
+    }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
         if(code!=7||result!=RESULT_OK||data==null||data.getData()==null)return;
@@ -406,11 +414,13 @@ public final class Home extends Activity {
                     File f=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),"valley.log");
                     if(f.isFile() && (session==null || f.lastModified()>session.lastModified()))session=f;
                 }
-                if(session!=null)try(RandomAccessFile log=new RandomAccessFile(session,"r")){
-                    out.write("\nLast VR session\n".getBytes("UTF-8"));
-                    log.seek(Math.max(0,log.length()-65536));
-                    while((n=log.read(buf))!=-1)out.write(buf,0,n);
+                if(session!=null)append(out,session,"Last VR session");
+                File probe=null;
+                for(String v:VERSIONS){
+                    File f=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),"openxr.log");
+                    if(f.isFile() && (probe==null || f.lastModified()>probe.lastModified()))probe=f;
                 }
+                if(probe!=null)append(out,probe,"Headset OpenXR check");
                 runOnUiThread(()->notifyUser("Session report saved."));
             }catch(Exception e){runOnUiThread(()->notifyUser("Could not save the report."));}
         });

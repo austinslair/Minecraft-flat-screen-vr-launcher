@@ -5,13 +5,15 @@ cd "$1"
 tools="$ANDROID_HOME/build-tools/35.0.0"
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
 manifest="$src/../client/AndroidManifest.xml"
-sources=("$src"/Runtime{Service,Setup}.java "$src/../client/ClientActivity.java" "$src"/../../launcher/*.java)
+sources=("$src"/{RuntimeService,RuntimeSetup,XrProbe}.java "$src/../client/ClientActivity.java" "$src"/../../launcher/*.java)
 mv assets payload
 mkdir -p assets
 mv payload assets/voxyclient
 cp "$src/../../launcher/meadow.webp" assets/meadow.webp
 mkdir -p assets/voxyclient/native
 cp lib/*/*.so assets/voxyclient/native/
+# The OpenXR loader ships as a normal native library, as in any other Quest app.
+rm -f assets/voxyclient/native/libopenxr_loader.so
 apk=VoxyQuest-Alpha.apk
 flags=()
 if [[ "$TARGET" == x86_64 ]]; then
@@ -24,6 +26,7 @@ mkdir android
 javac --release 8 -cp "$platform" -d android "${sources[@]}"
 "$tools/d8" --min-api 29 --lib "$platform" --output . android/dev/voxyquest/runtime/*.class
 zip -q base.apk classes.dex
+if [[ "$TARGET" == aarch64 ]]; then zip -q base.apk lib/arm64-v8a/libopenxr_loader.so; fi
 "$tools/zipalign" -f 4 base.apk aligned.apk
 if [[ -n "${VQ_KEYSTORE_B64:-}" && "$TARGET" == aarch64 ]]; then
     printf '%s' "$VQ_KEYSTORE_B64" | base64 -d > check.jks
@@ -46,4 +49,5 @@ unzip -Z1 "$apk" > entries
 for name in assets/meadow.webp assets/voxyclient/{runtime.zip,bootstrap.jar,client.txt,libraries.txt,native/libvoxygpu.so} classes.dex; do
     grep -Fx "$name" entries
 done
+if [[ "$TARGET" == aarch64 ]]; then grep -Fx lib/arm64-v8a/libopenxr_loader.so entries; fi
 if grep -Ei 'client\.jar|libltw|mobileglues|questcraft|godot|pojlib' entries; then exit 1; fi
