@@ -128,6 +128,7 @@ public final class Gles implements AutoCloseable {
     }
     public static native int link(String vertex,String fragment,String[] attributes);
     public static native void releaseProgram(int program);
+    public static native void swapInterval(int frames);
     static native void requestVr(boolean enabled);
     static native void exitVr();
     static native void worldBoost(boolean begin);
@@ -155,7 +156,7 @@ public final class Gles implements AutoCloseable {
     public static native boolean readback(int id,int level,int buffer,long offset,int x,int y,int w,int h);
     public static native boolean readPixel(int id,ByteBuffer dest);
     public static native int beginPass(int color,int depth,int cm,int dm,int width,int height,boolean clear,int rgba,boolean clearDepth,float z);
-    public static native void endPass(int fbo);
+    public static native int endPass(int fbo);
     public static native void scissor(int x,int y,int w,int h);
     public static native void pipeline(int program,boolean cull,boolean rgb,boolean alpha,boolean depth,int test,int src,int dst,int srcA,int dstA);
     public static native int location(int program,String name,boolean block);
@@ -163,7 +164,7 @@ public final class Gles implements AutoCloseable {
     public static native void bind(int location,int slot,int target,int texture,int sampler);
     public static native void vertexStream(int buffer,int stride,long offset,int[] layout);
     public static native int indexedBatch(int[] commands,int size);
-    public static native int draw(int mode,int index,int bytes,int first,int count,int instances);
+    public static native void draw(int mode,int index,int bytes,int first,int count,int instances);
     public static native long fence();
     public static native int waitFence(long sync,long nanos);
     public static native void deleteFence(long sync);

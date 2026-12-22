@@ -26,6 +26,8 @@ struct SessionLog {
     Clock::time_point start=Clock::now();
     void open(const char* dir) {
         if (!dir) return;
+        if(file) std::fclose(file);
+        start=Clock::now();
         std::string path=std::string(dir)+"/valley.log";
         std::rename(path.c_str(),(std::string(dir)+"/previous.log").c_str());
         file=std::fopen(path.c_str(),"w");
@@ -73,6 +75,9 @@ template<class Content> struct Session {
         if(setLevel){
             auto result=setLevel(session,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
             INFO("Sustained CPU hint %d",result);
+            // Drawing both eyes and Super Resolution are GPU work.
+            result=setLevel(session,XR_PERF_SETTINGS_DOMAIN_GPU_EXT,XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+            INFO("Sustained GPU hint %d",result);
         }
     }
     int currentHz() const {

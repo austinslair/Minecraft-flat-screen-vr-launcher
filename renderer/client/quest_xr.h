@@ -10,9 +10,24 @@ struct LiveSession : Session<LiveSession> {
     std::vector<GLuint> destinations[2];
     jobject activity=nullptr;
     bool active=false,focused=false;
+    bool closed=false; // The player quit from the headset, so this is no error.
     int w=0,h=0;
     GLuint colorProgram=0,colorSampler=0,colorVao=0;
-    bool initColor(JNIEnv* env){
+    // With write control the encoded colour is stored as is. This skips a pow()
+    // decode in the shader and the matching hardware encode for every pixel.
+    static constexpr GLenum SRGB_WRITE=0x8DB9; // GL_FRAMEBUFFER_SRGB_EXT
+    bool rawColor=false;
+    static bool hasExtension(const char* wanted){
+        GLint n=0;
+        glGetIntegerv(GL_NUM_EXTENSIONS,&n);
+        for(GLint i=0;i<n;i++){
+            auto name=reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS,i));
+            if(name && !std::strcmp(name,wanted)) return true;
+        }
+        return false;
+    }
+    bool initColor(JNIEnv* env,bool srgb){
+        rawColor=srgb && hasExtension("GL_EXT_sRGB_write_control");
         // Minecraft's RGBA8 targets contain display-encoded RGB. OpenXR
         // consumes linear light, with automatic encoding on sRGB attachments.
         const char* vs=R"(#version 300 es
@@ -31,6 +46,14 @@ void main(){
     vec3 linearRGB=mix(pow((c+0.055)/1.055,vec3(2.4)),c/12.92,lessThanEqual(c,vec3(0.04045)));
     color=vec4(linearRGB,1.0);
 })";
+        const char* rawFs=R"(#version 300 es
+precision highp float;
+in highp vec2 uv;
+uniform highp sampler2D eye;
+out vec4 color;
+void main(){color=vec4(texture(eye,uv).rgb,1.0);}
+)";
+        if(rawColor) fs=rawFs;
         colorProgram=glCreateProgram();
         if(!colorProgram) return false;
         for(int i=0;i<2;i++){
@@ -151,7 +174,9 @@ void main(){
     bool start(JNIEnv* env){
         ANativeActivity app{};
         app.vm=art;app.clazz=activity;
+        journal.open("."); // The game process runs in its private directory.
         if(!open(&app,current->config) || !controls()) return false;
+        INFO("Meta Super Resolution %s",superResolution?"available":"not offered by this headset");
         // Vivecraft consumes room coordinates in metres above the floor.
         // Keep the same origin for views, head, hands and layer submission.
         XrReferenceSpaceCreateInfo room{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
@@ -178,7 +203,7 @@ void main(){
         }
         w=ci.width;h=ci.height;
         for(unsigned i=0;i<2;i++) destinations[i].resize(images[i].size(),0);
-        if(!initColor(env)) return false;
+        if(!initColor(env,ci.format==GL_SRGB8_ALPHA8)) return false;
         auto cls=env->FindClass("dev/voxyquest/runtime/QuestLoop");
         if(!cls) return false;
         bridge=static_cast<jclass>(env->NewGlobalRef(cls));
@@ -271,7 +296,12 @@ void main(){
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D,GLuint(frame>>32));
                 glBindSampler(0,colorSampler);
+                // Every pixel is replaced, so do not load the old image.
+                constexpr GLenum old=GL_COLOR_ATTACHMENT0;
+                glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER,1,&old);
+                if(rawColor) glDisable(SRGB_WRITE);
                 glDrawArrays(GL_TRIANGLES,0,3);
+                if(rawColor) glEnable(SRGB_WRITE);
                 glBindSampler(0,0);
                 glBindTexture(GL_TEXTURE_2D,0);
                 glBindVertexArray(0);
@@ -316,6 +346,22 @@ void main(){
         if(!pending) return !loadingFailed && !game->ExceptionCheck();
         return finishPair(pair) && ok;
     }
+    // A rejected filter is retried later instead of staying off all session.
+    XrTime filterRetry=0;
+    unsigned filterFailures=0;
+    bool filterActive=false;
+    voxy::Pacing pacing;
+    std::chrono::steady_clock::time_point reported{};
+    void report(){
+        auto now=std::chrono::steady_clock::now();
+        pacing.submitted(now);
+        double seconds=std::chrono::duration<double>(now-reported).count();
+        if(seconds<5) return;
+        reported=now;
+        auto stats=pacing.report();
+        INFO("%d Hz, %.1f frames/s, %dx%d per eye, p95 %.1f ms, max %.1f ms, Super Resolution %s",
+             currentHz(),stats.pairs/seconds,w,h,stats.p95,stats.maximum,filterActive?"on":"off");
+    }
     bool finishPair(bool pair){
         pending=false;
         XrCompositionLayerProjectionView projection[2]{};
@@ -324,7 +370,8 @@ void main(){
         // Ask Quest to reconstruct the sub-native eye images in its compositor.
         // Both eyes share the same filter and the existing projection poses.
         XrCompositionLayerSettingsFB filter{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
-        if(superResolution){
+        bool filtered=superResolution && displayTime>=filterRetry;
+        if(filtered){
             filter.layerFlags=XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB;
             layer.next=&filter;
         }
@@ -343,17 +390,28 @@ void main(){
             }
             if(ok){end.layerCount=1;end.layers=&base;}
         }else if(trackedFrame && focused && !game->ExceptionCheck() && lastPairTime>0 &&
-                 displayTime>lastPairTime && displayTime-lastPairTime<=30000000LL){
+                 displayTime>lastPairTime && displayTime-lastPairTime<=500000000LL){
             // Reproject with the original eye poses, keeping the image and pose together.
+            // Slow scenes and loading ticks exceed a few refreshes. Submitting no
+            // layer there would flash black.
             layer.views=lastPair;
             end.layerCount=1;
             end.layers=&base;
         }else lastPairTime=0;
         auto outcome=xrEndFrame(session,&end);
-        if(superResolution && end.layerCount && (outcome==XR_ERROR_LAYER_INVALID || outcome==XR_ERROR_VALIDATION_FAILURE)){
-            superResolution=false;
-            INFO("%s","Quest filter rejected, retaining standard projection");
+        if(filtered && end.layerCount && (outcome==XR_ERROR_LAYER_INVALID || outcome==XR_ERROR_VALIDATION_FAILURE)){
+            INFO("Super Resolution rejected with result %d, submitting without it",outcome);
+            filtered=false;
+            filterRetry=displayTime+(5000000000LL<<std::min(filterFailures++,4u));
+            layer.next=nullptr;
+            outcome=xrEndFrame(session,&end);
+            // Some runtimes close the frame even when they reject its layers.
+            if(XR_FAILED(outcome) && outcome!=XR_ERROR_CALL_ORDER_INVALID) return false;
         }else if(XR_FAILED(outcome)) return false;
+        if(end.layerCount) filterActive=filtered;
+        // The runtime may use this GLES context while it takes the images.
+        current->state={};
+        if(pair && ok && outcome==XR_SUCCESS) report();
         if(pair){
             lastPairTime=0;
             if(ok && outcome==XR_SUCCESS){
@@ -393,9 +451,14 @@ void main(){
                 begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 CHECK(xrBeginSession(session,&begin));
                 active=true;preferGameplay();prefer120();
+                filterRetry=0;filterFailures=0;
+                pacing.resetSession();reported=std::chrono::steady_clock::now();
             }else if(state==XR_SESSION_STATE_STOPPING && active){
                 active=false;CHECK(xrEndSession(session));
-            }else if(state==XR_SESSION_STATE_EXITING || state==XR_SESSION_STATE_LOSS_PENDING) return false;
+            }else if(state==XR_SESSION_STATE_EXITING || state==XR_SESSION_STATE_LOSS_PENDING){
+                closed=state==XR_SESSION_STATE_EXITING;
+                return false;
+            }
         }
         if(!active){std::this_thread::sleep_for(std::chrono::milliseconds(8));return true;}
         return frame();
@@ -442,12 +505,16 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv* env,jclass){
 extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     if(!current || (!xrWanted && !live && !current->detached)) return false;
     if(!xrWanted && !live){
-        std::lock_guard<std::mutex> lock(displayLock);
-        if(replacement){
-            if(current->changeSurface(replacement)){ANativeWindow_release(output);output=replacement;}
-            else ANativeWindow_release(replacement);
-            replacement=nullptr;
+        {
+            std::lock_guard<std::mutex> lock(displayLock);
+            if(replacement){
+                if(current->changeSurface(replacement)){ANativeWindow_release(output);output=replacement;}
+                else ANativeWindow_release(replacement);
+                replacement=nullptr;
+            }
         }
+        // Nothing is visible between the two windows. Do not spin at full speed.
+        if(current->detached) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         return false;
     }
     JNIEnv* androidEnv=nullptr;
@@ -461,7 +528,7 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
         else {window=replacement;replacement=nullptr;}
     }
     if(live && !androidEnv->IsSameObject(live->activity,next)){
-        live->shutdown(env,androidEnv);live.reset();
+        live->shutdown(env,androidEnv);live.reset();current->state={};
     }
     if(!next){
         if(window){
@@ -475,17 +542,18 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
         live=std::make_unique<LiveSession>();
         live->activity=androidEnv->NewGlobalRef(next);
         ok=(current->detached || current->changeSurface(nullptr)) && live->start(env);
+        current->state={}; // OpenXR created its swapchains in this context.
     }
     if(!ok || !live->tick(env) || exitRequested){
         INFO("%s","Ending immersive client session");
-        if(!exitRequested){
+        if(!exitRequested && !live->closed){
             auto failClass=androidEnv->GetObjectClass(next);
             auto failure=androidEnv->GetMethodID(failClass,"setResult","(I)V");
             if(failure) androidEnv->CallVoidMethod(next,failure,jint(1));
             androidEnv->DeleteLocalRef(failClass);
         }
         exitRequested=false;
-        live->shutdown(env,androidEnv);live.reset();
+        live->shutdown(env,androidEnv);live.reset();current->state={};
         auto cls=androidEnv->GetObjectClass(next);
         androidEnv->CallVoidMethod(next,androidEnv->GetMethodID(cls,"finish","()V"));
         androidEnv->DeleteLocalRef(cls);

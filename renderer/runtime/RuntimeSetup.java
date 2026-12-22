@@ -14,9 +14,11 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     protected Button start;
     private boolean bound;
     private Messenger service;
+    // 0 touch, 1 lift, 2 move, 3 key down, 4 key up, 5 key repeat, 6 character,
+    // 7 button down, 8 button up, 9 scroll. IDs 16 to 18 are display requests.
     protected void pointer(int action,int x,int y){
         if(service==null || !bound) return;
-        try{service.send(Message.obtain(null,10+action,x,y));}
+        try{service.send(Message.obtain(null,(action<6?10:24)+action,x,y));}
         catch(RemoteException ignored){onServiceDisconnected(null);}
     }
     protected void progressChanged(String step){}

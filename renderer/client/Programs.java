@@ -23,6 +23,14 @@ final class Programs {
             }
             return value;
         }
+        // Sampler units are program state. Return -1 when already assigned.
+        private final int[] units=new int[32];
+        int assign(int location,int unit){
+            if(location>=units.length) return location;
+            if(units[location]==unit+1) return -1;
+            units[location]=unit+1;
+            return location;
+        }
         public boolean isValid(){return id!=0;}
         void close(){if(id!=0) Gles.releaseProgram(id);id=0;}
     }

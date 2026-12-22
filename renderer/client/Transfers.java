@@ -180,8 +180,8 @@ final class Transfers implements CommandEncoder {
         clearColorAndDepthTextures(null,0,t,depth);
     }
     public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z){
-        var size=t!=null?t:Objects.requireNonNull(depth);
-        clearColorAndDepthTextures(t,color,depth,z,0,0,size.getWidth(0),size.getHeight(0));
+        if(t==null) Objects.requireNonNull(depth);
+        clearColorAndDepthTextures(t,color,depth,z,0,0,-1,-1); // Whole target, no scissor.
     }
     public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z,int x,int y,int w,int h){
         if(!Gles.clear(attachment(t),color,attachment(depth),(float)z,x,y,w,h))
