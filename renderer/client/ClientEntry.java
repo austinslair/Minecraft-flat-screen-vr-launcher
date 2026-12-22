@@ -79,6 +79,10 @@ public final class ClientEntry {
             }
             System.setProperty("voxy.game",game.toString());
             var assets=Files.createDirectories(root.resolve("assets"));
+            // Java has no desktop to draw on here. It keeps its first answer to this question, so ask
+            // before a mod sets the property to false and AWT looks for its missing X11 library.
+            System.setProperty("java.awt.headless","true");
+            java.awt.GraphicsEnvironment.isHeadless();
             var names=new Properties();
             try(var input=ClientEntry.class.getResourceAsStream("/client.properties")){
                 names.load(input);

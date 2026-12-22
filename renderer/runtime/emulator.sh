@@ -401,6 +401,27 @@ if [[ $part == sodium ]]; then
   adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep '^sodium.*[.]jar'
   # The demo has its own game folder. Playing the instance needs a Microsoft account.
   adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cp files/instances/1.21.11/mods/sodium*.jar app_voxyclient/demo/mods/'"
+  # A mod that switches Java's desktop mode on and then draws a picture. Several real ones do.
+  mkdir -p awt/probe
+  cat > awt/probe/Awt.java <<'JAVA'
+package probe;
+public class Awt {
+    public static void init() {
+        System.setProperty("java.awt.headless","false");
+        var image=new java.awt.image.BufferedImage(64,32,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var pen=image.createGraphics();
+        pen.fillRect(0,0,8,8);
+        pen.drawString("Voxy",4,24);
+        System.out.println("AWT probe "+java.awt.Toolkit.getDefaultToolkit().getClass().getSimpleName()
+            +" "+Integer.toHexString(image.getRGB(2,2))+" "+(pen.getFontMetrics().stringWidth("Voxy")>0));
+    }
+}
+JAVA
+  javac --release 21 -d awt/out awt/probe/Awt.java
+  echo '{"schemaVersion":1,"id":"awtprobe","version":"1.0.0","entrypoints":{"client":["probe.Awt::init"]}}' > awt/out/fabric.mod.json
+  jar --create --file awt/awtprobe.jar -C awt/out .
+  adb push awt/awtprobe.jar /data/local/tmp/awtprobe.jar
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > app_voxyclient/demo/mods/awtprobe.jar' < /data/local/tmp/awtprobe.jar"
   snapshot
   tap_label Library
   game "rm -f client-timing client-history client-stage logs/latest.log"
@@ -425,6 +446,7 @@ if [[ $part == sodium ]]; then
   grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" sodium-history.txt sodium.log | cut -c1-240 | head -30 || true
   grep -E "[Ee]xception|[[:space:]]at " sodium.log | cut -c1-210 | head -30 || true
   grep -q "[[:space:]]- sodium " sodium.log
+  grep "AWT probe HeadlessToolkit ffffffff true" sodium.log
   grep -q "OpenGL for mods ready" sodium-history.txt
   grep -q "joined the game" sodium.log
   if grep -E "Pipeline .*failed|Game crashed" sodium-history.txt sodium.log; then exit 1; fi

@@ -65,6 +65,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         for(String line:detail.split("\n")){
             String symbol=line.trim().split("[:( ]",2)[0];
             if(line.matches("Android exit reason [0-9]+ +status -?[0-9]+")) safe.append("\n").append(line);
+            else if(line.matches("Mod: [\\w .+()\\[\\]!-]{1,100}")) safe.append("\n").append(line);
             else if(symbol.matches("[a-zA-Z0-9_.$/]+(Error|Exception|Throwable)")) safe.append("\n").append(symbol);
             else if(line.startsWith("at ") && line.contains("(")){
                 String frame=line.substring(3,line.indexOf('('));
@@ -177,12 +178,14 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
                 String error="",frames="";
                 boolean active=f==newest;
                 int count=0;
+                java.util.List<String> trace=new java.util.ArrayList<>();
                 for(String raw:new String(chunk,java.nio.charset.StandardCharsets.UTF_8).split("\n")){
                     String line=raw.trim();
                     if(f==newest && (line.startsWith("-- ") || line.startsWith("A detailed walkthrough"))) break;
                     if(line.contains("Unreported exception thrown") || line.contains("Reported exception thrown")
                             || line.contains("Encountered an unexpected exception")) active=true;
                     if(!active || line.length()>2048) continue;
+                    trace.add(line);
                     if(line.startsWith("Caused by: ") || (error.isEmpty() && line.matches("[\\w.$/]+(?:Exception|Error|Throwable)(?::.*)?"))){
                         if(line.matches("(?i).*(token|authorization|bearer|password|https?://).*")) line=line.split(": ",2)[0];
                         error=line.substring(0,Math.min(180,line.length()));
@@ -192,7 +195,10 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
                         frames+="\n"+line.substring(0,Math.min(125,line.length()));
                     }else if(!error.isEmpty() && line.startsWith("[")) break;
                 }
-                if(!error.isEmpty()) return error+frames;
+                if(!error.isEmpty()){
+                    String mod=Blame.mod(trace,game.resolve("mods").toFile());
+                    return (mod.isEmpty()?"":"Mod: "+mod+"\n")+error+frames;
+                }
             }catch(IOException ignored){}
         }
         return "";
