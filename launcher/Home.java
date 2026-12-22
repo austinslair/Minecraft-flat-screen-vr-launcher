@@ -1225,6 +1225,7 @@ public final class Home extends Activity {
                 while((n=in.read(buf))!=-1)out.write(buf,0,n);
                 // Frame timing and headset hints only. The VR session writes no game text.
                 append(out,"client-timing","Startup, seconds since Java started");
+                append(out,"window.log","Last window session");
                 append(out,"valley.log","Last VR session");
                 append(out,"openxr.log","Headset OpenXR check");
                 runOnUiThread(()->notifyUser("Session report saved."));

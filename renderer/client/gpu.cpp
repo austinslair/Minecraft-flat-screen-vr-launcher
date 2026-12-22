@@ -12,6 +12,7 @@
 #include <limits>
 
 #include <android/native_window_jni.h>
+#include "flat_power.h"
 #ifdef VOXY_XR
 #include "../quest/session.h"
 #endif
@@ -30,6 +31,7 @@ bool simulating=false; // Emulator only. See simulated_xr.h.
 std::atomic_int swapInterval{1};
 ANativeWindow* replacement=nullptr;
 ANativeWindow* output=nullptr;
+FlatPower flatPower;
 std::mutex inputLock;
 std::deque<jint> events;
 struct VertexStream {
@@ -545,8 +547,9 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
             replacement=nullptr;
         }
     }
-    if(current && (current->detached || simulating)) return true;
+    if(current && (current->detached || simulating)){flatPower.pause();return true;}
     if(flatHidden){
+        flatPower.pause();
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         return true;
     }
@@ -583,9 +586,11 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
         eglSwapInterval(display,interval);
         current->interval=interval;
     }
-    if(!eglSwapBuffers(display,surface)) return windowLost();
+    flatPower.finish(output,width,height);
+    if(!eglSwapBuffers(display,surface)){flatPower.pause();return windowLost();}
     missed=0;
     current->endFrame();
+    flatPower.begin();
     return true;
 }
 JNIEXPORT jlong JNICALL GPU(open)(JNIEnv*,jclass){

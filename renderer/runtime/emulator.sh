@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise the same app on a clean CI emulator, including service isolation.
-# emulator.sh launcher|game|sodium|older: four parts that run side by side, each on its own machine.
+# emulator.sh launcher|game|sodium|older|essential: parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
 trap 'echo "Failed at line $LINENO: $BASH_COMMAND"; adb logcat -d -b crash | tail -25 | cut -c1-200' ERR
@@ -453,6 +453,41 @@ JAVA
   adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
   python3 renderer/client/ground.py left.ppm
   echo "Sodium verified."
+  exit 0
+fi
+if [[ $part == essential ]]; then
+  # A mod with its own interface, its own OpenGL and its own Java libraries.
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/k2ZPuTBm/versions/V5kejaea/Essential_1-5-3_fabric_1-21-11.jar -o essential.jar
+  echo "f8dd305576a585d6d76334f63a4c7f41e30618a8  essential.jar" | sha1sum -c
+  # The first start unpacks the game. Nothing but the folder is needed from it.
+  tap_label "Play demo"
+  for wait in {1..150}; do
+    sleep 2
+    if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+  done
+  adb shell am force-stop dev.voxyquest.voxygles
+  adb push essential.jar /data/local/tmp/essential.jar
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/essential.jar' < /data/local/tmp/essential.jar"
+  game "rm -f client-timing client-history client-stage logs/latest.log"
+  adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
+  sleep 3
+  snapshot
+  tap_label "Play demo"
+  for wait in {1..150}; do
+    sleep 2
+    if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+    if (( wait>10 )) && ! adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null; then break; fi
+  done
+  sleep 12
+  adb exec-out screencap -p > essential-menu.png
+  game "cat logs/latest.log" > essential.log || true
+  game "cat window.log" || true
+  grep -E "[Ee]xception|[[:space:]]at .*essential" essential.log | cut -c1-210 | head -40 || true
+  grep -q "[[:space:]]- essential " essential.log
+  game "cat client-timing" | grep "Minecraft menu ready"
+  adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+  if grep -E "Error occurred in method|UnsatisfiedLinkError|ClassCastException" essential.log; then exit 1; fi
+  echo "Essential verified."
   exit 0
 fi
 # An older version, which keeps the OpenGL renderer of the game itself.

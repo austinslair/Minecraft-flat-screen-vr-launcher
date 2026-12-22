@@ -37,6 +37,9 @@ public final class ModHooks implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null || !Boolean.getBoolean(ACTIVE)) return null;
         if(name.equals(STATE)) return state(bytes);
+        // UniversalCraft, inside Essential and other mods, reads private fields of the desktop classes.
+        if(name.endsWith("/universal/render/FboCacheFix")) return replace(bytes,"track",null);
+        if(name.endsWith("/universal/render/UGpuBufferImplKt")) return replace(bytes,"getGlId","id");
         // The desktop device itself is never created.
         if(name.equals(BUFFER) || name.startsWith("net/minecraft/class_1086") || name.startsWith("net/minecraft/class_1087") || name.startsWith(SAMPLER)
             || name.startsWith("com/mojang/") || name.startsWith("java/") || name.startsWith("jdk/") || !mentions(bytes)) return null;
@@ -106,6 +109,30 @@ public final class ModHooks implements ClassFileTransformer {
                         super.visitMethodInsn(op,owner,call,args,iface);
                     }
                 };
+            }
+        },0);
+        return changed[0]?writer.toByteArray():null;
+    }
+    /** Every method of this name with one argument does nothing, or asks GlBridge instead. */
+    private static byte[] replace(byte[] bytes,String target,String bridge){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        boolean[] changed={false};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
+                var out=super.visitMethod(flags,method,desc,sig,exceptions);
+                if(!method.equals(target) || Type.getArgumentTypes(desc).length!=1 || !desc.endsWith(bridge==null?")V":")I")) return out;
+                changed[0]=true;
+                int first=(flags&Opcodes.ACC_STATIC)!=0?0:1;
+                out.visitCode();
+                if(bridge!=null){
+                    out.visitVarInsn(Opcodes.ALOAD,first);
+                    out.visitMethodInsn(Opcodes.INVOKESTATIC,BRIDGE,bridge,"(Ljava/lang/Object;)I",false);
+                }
+                out.visitInsn(bridge==null?Opcodes.RETURN:Opcodes.IRETURN);
+                out.visitMaxs(1,first+1);
+                out.visitEnd();
+                return null;
             }
         },0);
         return changed[0]?writer.toByteArray():null;

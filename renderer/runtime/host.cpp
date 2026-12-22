@@ -42,6 +42,9 @@ string launch(const string& root,const string& home,const string& natives,std::v
 #ifdef __ANDROID__
     for(auto name:{"libverify.so","libjava.so","libjimage.so","libzip.so","libnet.so","libnio.so"})
         if(!open(name)) return dlerror();
+    // Java's font library needs this one, and Android does not search Java's folder for it.
+    // Loaded once, it is found by name. Only mods draw with Java's fonts.
+    dlopen((lib+"libfreetype.so").c_str(),RTLD_NOW|RTLD_LOCAL);
 #endif
     using Create=jint(JNICALL *)(JavaVM**,void**,void*);
     auto create=reinterpret_cast<Create>(dlsym(jvm,"JNI_CreateJavaVM"));

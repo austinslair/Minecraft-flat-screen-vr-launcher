@@ -33,6 +33,9 @@ jobs:
           - abi: x86_64
             target: x86_64
             part: older
+          - abi: x86_64
+            target: x86_64
+            part: essential
     env:
       ABI: ${{ matrix.abi }}
       TARGET: ${{ matrix.target }}
@@ -126,6 +129,7 @@ jobs:
             vr-*.png
             sodium-*.png
             older-*.png
+            essential-*.png
             library.png
             dropdown.png
             modpack*.png
