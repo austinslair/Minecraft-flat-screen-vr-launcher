@@ -70,6 +70,8 @@ jobs:
             world.png
             demo.png
             first-world.png
+            after-vr.png
+            vr-*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'aarch64'

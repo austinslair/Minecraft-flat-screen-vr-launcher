@@ -23,6 +23,7 @@ std::atomic_int detachState{0};
 // Flat Android windows can disappear independently of the OpenXR activity.
 std::atomic_bool flatHidden{false},flatReplacement{false};
 std::atomic_bool vrRequest{false};
+bool simulating=false; // Emulator only. See simulated_xr.h.
 // The player's VSync option. Minecraft may set it before a surface exists.
 std::atomic_int swapInterval{1};
 ANativeWindow* replacement=nullptr;
@@ -350,7 +351,7 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
             replacement=nullptr;
         }
     }
-    if(current && current->detached) return true;
+    if(current && (current->detached || simulating)) return true;
     if(flatHidden){
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         return true;
@@ -783,13 +784,109 @@ JNIEXPORT void JNICALL GPU(draw)(JNIEnv*,jclass,jint mode,jint index,jint bytes,
 }
 }
 
+// Copies a finished Vivecraft eye. The headset and the simulated headset in the
+// emulator share it, so the test sees the same picture as the player.
+namespace {
+struct EyeCopy {
+    GLuint colorProgram=0,colorSampler=0,colorVao=0;
+    // With write control the encoded colour is stored as is. This skips a pow()
+    // decode in the shader and the matching hardware encode for every pixel.
+    static constexpr GLenum SRGB_WRITE=0x8DB9; // GL_FRAMEBUFFER_SRGB_EXT
+    bool rawColor=false;
+    static bool hasExtension(const char* wanted){
+        GLint n=0;
+        glGetIntegerv(GL_NUM_EXTENSIONS,&n);
+        for(GLint i=0;i<n;i++){
+            auto name=reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS,i));
+            if(name && !std::strcmp(name,wanted)) return true;
+        }
+        return false;
+    }
+    bool init(JNIEnv* env,bool srgb,bool plain=false){
+        rawColor=srgb && hasExtension("GL_EXT_sRGB_write_control");
+        // Minecraft's RGBA8 targets contain display-encoded RGB. OpenXR
+        // consumes linear light, with automatic encoding on sRGB attachments.
+        const char* vs=R"(#version 300 es
+out highp vec2 uv;
+void main(){
+    uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+    gl_Position=vec4(uv*2.0-1.0,0.0,1.0);
+})";
+        const char* fs=R"(#version 300 es
+precision highp float;
+in highp vec2 uv;
+uniform highp sampler2D eye;
+out vec4 color;
+void main(){
+    vec3 c=texture(eye,uv).rgb;
+    vec3 linearRGB=mix(pow((c+0.055)/1.055,vec3(2.4)),c/12.92,lessThanEqual(c,vec3(0.04045)));
+    color=vec4(linearRGB,1.0);
+})";
+        const char* rawFs=R"(#version 300 es
+precision highp float;
+in highp vec2 uv;
+uniform highp sampler2D eye;
+out vec4 color;
+void main(){color=vec4(texture(eye,uv).rgb,1.0);}
+)";
+        if(rawColor || plain) fs=rawFs;
+        colorProgram=glCreateProgram();
+        if(!colorProgram) return false;
+        for(int i=0;i<2;i++){
+            GLuint shader=glCreateShader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
+            glShaderSource(shader,1,i?&fs:&vs,nullptr);
+            glCompileShader(shader);
+            bool ok=checkStatus(env,shader,false,"Quest eye shader: ");
+            if(ok) glAttachShader(colorProgram,shader);
+            glDeleteShader(shader);
+            if(!ok) return false;
+        }
+        glLinkProgram(colorProgram);
+        if(!checkStatus(env,colorProgram,true,"Quest eye link: ")) return false;
+        glGenVertexArrays(1,&colorVao);
+        glGenSamplers(1,&colorSampler);
+        glSamplerParameteri(colorSampler,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glSamplerParameteri(colorSampler,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glSamplerParameteri(colorSampler,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glSamplerParameteri(colorSampler,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        return colorVao && colorSampler;
+    }
+    void draw(GLuint texture,int w,int h){
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glDisable(GL_STENCIL_TEST);
+        glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+        glViewport(0,0,w,h);
+        glUseProgram(colorProgram);
+        glBindVertexArray(colorVao);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D,texture);
+        glBindSampler(0,colorSampler);
+        // Every pixel is replaced, so do not load the old image.
+        constexpr GLenum old=GL_COLOR_ATTACHMENT0;
+        glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER,1,&old);
+        if(rawColor) glDisable(SRGB_WRITE);
+        glDrawArrays(GL_TRIANGLES,0,3);
+        if(rawColor) glEnable(SRGB_WRITE);
+        glBindSampler(0,0);
+        glBindTexture(GL_TEXTURE_2D,0);
+        glBindVertexArray(0);
+        glUseProgram(0);
+    }
+    void close(){
+        if(colorProgram) glDeleteProgram(colorProgram);
+        if(colorSampler) glDeleteSamplers(1,&colorSampler);
+        if(colorVao) glDeleteVertexArrays(1,&colorVao);
+        colorProgram=colorSampler=colorVao=0;
+    }
+};
+}
 #ifdef VOXY_XR
 #include "quest_xr.h"
 #else
-extern "C" JNIEXPORT void JNICALL GPU(worldBoost)(JNIEnv*,jclass,jboolean){}
-extern "C" JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv*,jclass){return false;}
-extern "C" JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){}
-extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv*,jclass){return false;}
+#include "simulated_xr.h"
 #endif
 
 #define QUEST_GL(name) Java_dev_voxyquest_vivecraft_QuestGraphics_##name

@@ -50,6 +50,18 @@ PY
   adb shell input tap "$x" "$y"
   snapshot
 }
+# Draw the VR picture with a simulated headset: head pitch, yaw and image name.
+game() { adb shell "run-as dev.voxyquest.voxygles sh -c 'cd app_voxyclient && $1'"; }
+look() {
+  game "rm -f left.ppm right.ppm; echo $1 $2 > simulated-headset"
+  for wait in {1..45}; do
+    sleep 1
+    if game "ls right.ppm" 2>/dev/null | grep -q '^right.ppm'; then break; fi
+  done
+  adb exec-out "run-as dev.voxyquest.voxygles cat app_voxyclient/left.ppm" > left.ppm
+  adb exec-out "run-as dev.voxyquest.voxygles cat app_voxyclient/right.ppm" > right.ppm
+  python3 renderer/client/eyes.py left.ppm right.ppm "$3"
+}
 tap_label MANAGE
 grep -q 'Rename selected profile' screen.xml
 tap_label MODS
@@ -100,6 +112,12 @@ for i in {1..64}; do
       fi
       adb exec-out screencap -p > client-screen.png
       if grep -iq 'content-desc="Minecraft desktop"' screen.xml; then
+        look 0 0 vr-menu.png || true
+        look -40 0 vr-menu-down.png || true
+        look 40 0 vr-menu-up.png || true
+        game "rm -f simulated-headset"
+        sleep 5
+        adb exec-out screencap -p > after-vr.png
         read -r px py < <(python3 renderer/client/tap.py world)
         adb shell input tap "$px" "$py"
         for tick in {1..60}; do
@@ -125,6 +143,11 @@ for i in {1..64}; do
         done
         snapshot
         adb exec-out screencap -p > world.png
+        look 0 0 vr-world.png || true
+        look -40 0 vr-world-down.png || true
+        look 30 90 vr-world-side.png || true
+        game "rm -f simulated-headset"
+        sleep 4
         adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log | grep -E 'Preparing spawn|Preparing level|joined the game|Preparing start|Loaded [0-9]+|Time elapsed' | tail -14 || true
       fi
       # Main may call System.exit before the JVM host can return an exception.
