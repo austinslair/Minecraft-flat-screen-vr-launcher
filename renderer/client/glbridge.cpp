@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <array>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -215,41 +216,67 @@ void getBufferSubData(GLenum target,GLintptr offset,GLsizeiptr size,void* out){
         glUnmapBuffer(target);
     }
 }
-// GLES 3.2 adds a base vertex. Older contexts move every attribute instead.
-void drawBase(GLenum mode,GLsizei count,GLenum type,const void* first,GLint base){
-    static const auto direct=version()>=32?real<decltype(&glDrawElementsBaseVertex)>("glDrawElementsBaseVertex"):nullptr;
-    if(direct){direct(mode,count,type,first,base);return;}
-    if(!base){glDrawElements(mode,count,type,first);return;}
-    GLint old=0,limit=0;
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&old);
-    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,&limit);
-    auto move=[&](int by){
-        for(GLint i=0;i<limit;i++){
-            GLint on=0;
-            glGetVertexAttribiv(i,GL_VERTEX_ATTRIB_ARRAY_ENABLED,&on);
-            if(!on) continue;
-            GLint buffer=0,size=0,kind=0,norm=0,stride=0,integer=0;
-            void* ptr=nullptr;
-            glGetVertexAttribiv(i,GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING,&buffer);
-            glGetVertexAttribiv(i,GL_VERTEX_ATTRIB_ARRAY_SIZE,&size);
-            glGetVertexAttribiv(i,GL_VERTEX_ATTRIB_ARRAY_TYPE,&kind);
-            glGetVertexAttribiv(i,GL_VERTEX_ATTRIB_ARRAY_NORMALIZED,&norm);
-            glGetVertexAttribiv(i,GL_VERTEX_ATTRIB_ARRAY_STRIDE,&stride);
-            glGetVertexAttribiv(i,GL_VERTEX_ATTRIB_ARRAY_INTEGER,&integer);
-            glGetVertexAttribPointerv(i,GL_VERTEX_ATTRIB_ARRAY_POINTER,&ptr);
-            glBindBuffer(GL_ARRAY_BUFFER,buffer);
-            auto at=reinterpret_cast<const void*>(reinterpret_cast<intptr_t>(ptr)+intptr_t(stride)*by);
-            if(integer) glVertexAttribIPointer(i,size,kind,stride,at);
-            else glVertexAttribPointer(i,size,kind,norm,stride,at);
-        }
-    };
-    move(base);
-    glDrawElements(mode,count,type,first);
-    move(-base);
-    glBindBuffer(GL_ARRAY_BUFFER,old);
+// GLES 3.2 adds a base vertex. Older contexts move every attribute instead, so remember
+// the layout of each vertex array here. Some drivers do not report it back correctly.
+struct Attribute{GLuint buffer=0;GLint size=4;GLenum type=GL_FLOAT;GLboolean norm=0,integer=0,on=0;GLsizei stride=0;intptr_t at=0;};
+using Layout=std::array<Attribute,16>;
+std::map<GLuint,Layout> layouts;
+Layout& layout(){
+    GLint vao=0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
+    return layouts[vao];
+}
+bool moves(){return version()<32;}
+void setAttribute(GLuint i,GLint size,GLenum type,GLboolean norm,GLboolean integer,GLsizei stride,const void* at){
+    if(!moves() || i>=16) return;
+    GLint buffer=0;
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&buffer);
+    auto& a=layout()[i];
+    a={GLuint(buffer),size,type,norm,integer,a.on,stride,reinterpret_cast<intptr_t>(at)};
+}
+void attribPointer(GLuint i,GLint size,GLenum type,GLboolean norm,GLsizei stride,const void* at){
+    glVertexAttribPointer(i,size,type,norm,stride,at);
+    setAttribute(i,size,type,norm,0,stride,at);
+}
+void attribIPointer(GLuint i,GLint size,GLenum type,GLsizei stride,const void* at){
+    glVertexAttribIPointer(i,size,type,stride,at);
+    setAttribute(i,size,type,0,1,stride,at);
+}
+void enableAttrib(GLuint i){glEnableVertexAttribArray(i);if(moves() && i<16) layout()[i].on=1;}
+void disableAttrib(GLuint i){glDisableVertexAttribArray(i);if(moves() && i<16) layout()[i].on=0;}
+void deleteArrays(GLsizei n,const GLuint* ids){
+    foreignState=true;
+    for(GLsizei i=0;i<n;i++) layouts.erase(ids[i]);
+    glDeleteVertexArrays(n,ids);
+}
+void moveAttributes(const Layout& from,GLint base){
+    for(GLuint i=0;i<16;i++){
+        auto& a=from[i];
+        if(!a.on || !a.stride) continue;
+        glBindBuffer(GL_ARRAY_BUFFER,a.buffer);
+        auto at=reinterpret_cast<const void*>(a.at+intptr_t(a.stride)*base);
+        if(a.integer) glVertexAttribIPointer(i,a.size,a.type,a.stride,at);
+        else glVertexAttribPointer(i,a.size,a.type,a.norm,a.stride,at);
+    }
 }
 void multiDrawBase(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n,const GLint* base){
-    for(GLsizei i=0;i<n;i++) if(count[i]>0) drawBase(mode,count[i],type,first[i],base[i]);
+    static const auto direct=moves()?nullptr:real<decltype(&glDrawElementsBaseVertex)>("glDrawElementsBaseVertex");
+    if(direct){
+        for(GLsizei i=0;i<n;i++) if(count[i]>0) direct(mode,count[i],type,first[i],base[i]);
+        return;
+    }
+    GLint old=0,now=0;
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&old);
+    const auto& from=layout();
+    for(GLsizei i=0;i<n;i++) if(count[i]>0){
+        if(base[i]!=now) moveAttributes(from,now=base[i]);
+        glDrawElements(mode,count[i],type,first[i]);
+    }
+    if(now) moveAttributes(from,0);
+    glBindBuffer(GL_ARRAY_BUFFER,old);
+}
+void drawBase(GLenum mode,GLsizei count,GLenum type,const void* first,GLint base){
+    multiDrawBase(mode,&count,type,&first,1,&base);
 }
 void multiDrawElements(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n){
     for(GLsizei i=0;i<n;i++) if(count[i]>0) glDrawElements(mode,count[i],type,first[i]);
@@ -398,13 +425,67 @@ const Entry TABLE[]={
     OWN("glShaderSource",shaderSource),OWN("glLinkProgram",linkProgram),OWN("glBindFragDataLocation",bindFragDataLocation),
     OWN("glClearDepth",clearDepth),OWN("glDepthRange",depthRange),OWN("glDrawBuffer",drawBuffer),
     OWN("glMapBuffer",mapBuffer),OWN("glGetBufferSubData",getBufferSubData),
+    OWN("glVertexAttribPointer",attribPointer),OWN("glVertexAttribIPointer",attribIPointer),
+    OWN("glEnableVertexAttribArray",enableAttrib),OWN("glDisableVertexAttribArray",disableAttrib),OWN("glDeleteVertexArrays",deleteArrays),
     OWN("glDrawElementsBaseVertex",drawBase),OWN("glMultiDrawElementsBaseVertex",multiDrawBase),
     OWN("glMultiDrawElements",multiDrawElements),OWN("glMultiDrawArrays",multiDrawArrays),
     OWN("glTexImage2D",texImage2D),OWN("glTexSubImage2D",texSubImage2D),OWN("glGetTexImage",getTexImage),OWN("glReadPixels",readPixels),
     OWN("glTexParameteri",texParameteri),OWN("glTexParameterf",texParameterf)
 };
 }
+// Minecraft before 1.21.5 remembers the GL state itself. Keep it across our own drawing.
+struct Kept{
+    static constexpr GLenum CAPS[]={GL_BLEND,GL_CULL_FACE,GL_DEPTH_TEST,GL_SCISSOR_TEST,GL_STENCIL_TEST,GL_POLYGON_OFFSET_FILL};
+    static constexpr GLenum STORES[]={GL_UNPACK_ROW_LENGTH,GL_UNPACK_SKIP_ROWS,GL_UNPACK_SKIP_PIXELS,GL_UNPACK_ALIGNMENT,
+        GL_PACK_ROW_LENGTH,GL_PACK_SKIP_ROWS,GL_PACK_SKIP_PIXELS,GL_PACK_ALIGNMENT};
+    static constexpr int UNITS=4;
+    GLboolean caps[6],color[4],depth;
+    GLint draw,read,viewport[4],scissor[4],blend[4],equation[2],func,program,vao,array,unpack,pack,unit,texture[UNITS],sampler[UNITS],stores[8];
+    GLfloat clear[4],clearDepth;
+    void save(){
+        auto get=[](GLenum name){GLint v=0;glGetIntegerv(name,&v);return v;};
+        for(int i=0;i<6;i++) caps[i]=glIsEnabled(CAPS[i]);
+        for(int i=0;i<8;i++) stores[i]=get(STORES[i]);
+        glGetBooleanv(GL_COLOR_WRITEMASK,color);glGetBooleanv(GL_DEPTH_WRITEMASK,&depth);
+        draw=get(GL_DRAW_FRAMEBUFFER_BINDING);read=get(GL_READ_FRAMEBUFFER_BINDING);
+        glGetIntegerv(GL_VIEWPORT,viewport);glGetIntegerv(GL_SCISSOR_BOX,scissor);
+        blend[0]=get(GL_BLEND_SRC_RGB);blend[1]=get(GL_BLEND_DST_RGB);blend[2]=get(GL_BLEND_SRC_ALPHA);blend[3]=get(GL_BLEND_DST_ALPHA);
+        equation[0]=get(GL_BLEND_EQUATION_RGB);equation[1]=get(GL_BLEND_EQUATION_ALPHA);
+        func=get(GL_DEPTH_FUNC);program=get(GL_CURRENT_PROGRAM);vao=get(GL_VERTEX_ARRAY_BINDING);array=get(GL_ARRAY_BUFFER_BINDING);
+        unpack=get(GL_PIXEL_UNPACK_BUFFER_BINDING);pack=get(GL_PIXEL_PACK_BUFFER_BINDING);
+        glGetFloatv(GL_COLOR_CLEAR_VALUE,clear);glGetFloatv(GL_DEPTH_CLEAR_VALUE,&clearDepth);
+        unit=get(GL_ACTIVE_TEXTURE);
+        for(int i=0;i<UNITS;i++){
+            glActiveTexture(GL_TEXTURE0+i);
+            texture[i]=get(GL_TEXTURE_BINDING_2D);sampler[i]=get(GL_SAMPLER_BINDING);
+        }
+        glActiveTexture(unit);
+    }
+    void restore(){
+        for(int i=0;i<6;i++) (caps[i]?glEnable:glDisable)(CAPS[i]);
+        for(int i=0;i<8;i++) glPixelStorei(STORES[i],stores[i]);
+        glColorMask(color[0],color[1],color[2],color[3]);glDepthMask(depth);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+        glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);glScissor(scissor[0],scissor[1],scissor[2],scissor[3]);
+        glBlendFuncSeparate(blend[0],blend[1],blend[2],blend[3]);glBlendEquationSeparate(equation[0],equation[1]);
+        glDepthFunc(func);glUseProgram(program);glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,array);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpack);glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
+        glClearColor(clear[0],clear[1],clear[2],clear[3]);glClearDepthf(clearDepth);
+        for(int i=0;i<UNITS;i++){
+            glActiveTexture(GL_TEXTURE0+i);
+            glBindTexture(GL_TEXTURE_2D,texture[i]);glBindSampler(i,sampler[i]);
+        }
+        glActiveTexture(unit);
+        foreignState=true;
+    }
+};
+std::vector<Kept> kept;
 extern "C" {
+// Pairs of true, then false. A VR frame nests them.
+JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_keepState(JNIEnv*,jclass,jboolean save){
+    if(save){kept.emplace_back();kept.back().save();}
+    else if(!kept.empty()){kept.back().restore();kept.pop_back();}
+}
 JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_setConverter(JNIEnv*,jclass,jlong call){
     converter=reinterpret_cast<Convert>(call);
     foreignCode=true;

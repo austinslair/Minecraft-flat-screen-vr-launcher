@@ -259,6 +259,7 @@ for i in {1..64}; do
       grep -q "joined the game" sodium.log
       if grep -E "Pipeline .*failed|Game crashed" sodium-history.txt sodium.log; then exit 1; fi
       adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+      python3 renderer/client/ground.py sodium-vr.png
       echo "Sodium verified."
       exit 0
     fi

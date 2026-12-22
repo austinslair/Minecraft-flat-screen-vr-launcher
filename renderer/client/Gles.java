@@ -161,6 +161,7 @@ public final class Gles implements AutoCloseable {
     private static native String convert(String source,boolean fragment);
     private static native long converter();
     private static native void setConverter(long function);
+    static native void keepState(boolean save);
     static native long glProc(String name);
     public static native int link(String vertex,String fragment,String[] attributes);
     public static native void releaseProgram(int program);
