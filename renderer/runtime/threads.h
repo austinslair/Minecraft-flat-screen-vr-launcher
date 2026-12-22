@@ -49,6 +49,9 @@ inline void scan(std::map<int,std::string>& seen){
         auto old=seen.find(id);
         if(old!=seen.end() && old->second==name) continue;
         if(auto* rule=find(name)) setpriority(PRIO_PROCESS,id,rule->nice);
+        // A thread starts with the priority of the one that made it. Network, sound and mod
+        // threads made by the render thread would compete with it. Android has its own RenderThread.
+        else if(std::strcmp(name,"RenderThread") && getpriority(PRIO_PROCESS,id)==RULES[0].nice) setpriority(PRIO_PROCESS,id,0);
     }
     closedir(dir);
     seen.swap(now);
