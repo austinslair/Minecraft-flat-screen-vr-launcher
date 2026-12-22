@@ -158,14 +158,54 @@ sleep 2; snapshot
 tap_label "While using the app"
 sleep 1; snapshot
 grep -q 'text="Allowed"' screen.xml
-tap_label "Choose theme"
-tap_label Light
-adb exec-out screencap -p > light.png
-tap_label "Choose theme"
-tap_label Dark
 adb shell input swipe 700 700 700 100
 snapshot
 grep -q 'text="Export log"' screen.xml
+# Themes, the player's own colour and the layout. Every choice redraws the whole launcher.
+colour() { adb exec-out screencap | python3 -c 'import sys; d=sys.stdin.buffer.read(); w=int.from_bytes(d[:4],"little"); o=len(d)-w*int.from_bytes(d[4:8],"little")*4; print(*d[o+(w*700+215)*4:][:3])'; }
+tap_label Customize
+adb exec-out screencap -p > custom-page.png
+dark=$(colour)
+tap_label "Light theme"
+adb exec-out screencap -p > light.png
+light=$(colour)
+tap_label "Ocean theme"
+adb exec-out screencap -p > custom-ocean.png
+ocean=$(colour)
+tap_label "Your own theme"
+adb exec-out screencap -p > custom-own.png
+own=$(colour)
+# Drag the colour from one end to the other.
+read -r x y < <(python3 - <<'PY'
+import re
+from xml.etree import ElementTree
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('content-desc')=='Colour')
+a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
+print(a+30,(b+d)//2)
+PY
+)
+adb shell input swipe "$((x+200))" "$y" "$x" "$y" 500
+sleep 1; snapshot
+adb exec-out screencap -p > custom-red.png
+red=$(colour)
+echo "Page colours: dark $dark, light $light, ocean $ocean, own $own, red $red"
+test "$(printf '%s\n' "$dark" "$light" "$ocean" "$own" "$red" | sort -u | wc -l)" = 5
+for turn in 1 2; do adb shell input swipe 700 700 700 200; done
+sleep 1; snapshot
+tap_label Right
+tap_label List
+tap_label Glow
+adb exec-out screencap -p > custom-style.png
+tap_label Library
+adb exec-out screencap -p > custom-library.png
+tap_label Customize
+for turn in 1 2 3; do adb shell input swipe 700 700 700 200; done
+sleep 1; snapshot
+tap_label "Reset look"
+sleep 1; snapshot
+for turn in 1 2 3; do adb shell input swipe 700 200 700 700; done
+sleep 1; snapshot
+test "$(colour)" = "$dark"
 echo "Launcher verified."
 exit 0
 fi

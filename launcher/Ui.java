@@ -14,26 +14,26 @@ import android.widget.*;
 final class Ui {
     static int BASE,SIDE,CARD,RAISED,TEXT,BRIGHT,DIM,ACCENT,ACCENT_INK,ACCENT_SOFT;
     static final int RED=0xffff496e;
-    static final String[] THEMES={"Dark","Black","Midnight","Nether","Light"};
-    private static final int[][] LOOKS={
-        {0xff16181c,0xff101114,0xff26292f,0xff34363c,0xffb0bac5,0xffecf9fb,0xff80878f},
-        {0xff000000,0xff0a0a0b,0xff17181b,0xff2a2c31,0xffb0bac5,0xffffffff,0xff7c828a},
-        {0xff121826,0xff0c111c,0xff1f283b,0xff303c55,0xffaebbd0,0xfff0f5ff,0xff7d8ba5},
-        {0xff1d1214,0xff140c0e,0xff321f22,0xff492e32,0xffcbb3b0,0xfffff1ec,0xff9a7e7b},
-        {0xfff1f2f5,0xffe1e4e9,0xffffffff,0xffdde1e7,0xff46505c,0xff14181d,0xff6a737e}};
-    static final String[] ACCENTS={"Emerald","Diamond","Lapis","Amethyst","Cherry","Redstone","Copper","Gold"};
-    static final int[] TONES={0xff1bd96a,0xff4fd6d2,0xff5aa2ff,0xffa98bff,0xffff8bbd,0xffff6464,0xfff59a56,0xfff2c545};
-    static {paint(0,0);}
+    /** Corner size and lettering, as chosen on the Customize page. */
+    static final String[] FONTS={"Normal","Narrow","Typewriter","Book","Handwritten"};
+    private static final String[] FAMILIES={"sans-serif","sans-serif-condensed","monospace","serif","casual"};
+    private static float round=1;
+    private static String family=FAMILIES[0];
+    static void style(int corners,int font){
+        round=corners==0?0:corners==2?1.9f:1;
+        family=FAMILIES[font<0||font>=FAMILIES.length?0:font];
+    }
+    static {paint(Palette.of(0,0,0,0,-1));}
     static int mix(int color,float f){
         return Color.rgb((int)(Color.red(color)*f),(int)(Color.green(color)*f),(int)(Color.blue(color)*f));
     }
-    static void paint(int theme,int accent){
-        int[] l=LOOKS[theme<0||theme>=LOOKS.length?0:theme];
-        BASE=l[0];SIDE=l[1];CARD=l[2];RAISED=l[3];TEXT=l[4];BRIGHT=l[5];DIM=l[6];
-        int tone=TONES[accent<0||accent>=TONES.length?0:accent];
-        boolean light=theme==4; // Accent text needs a darker tone on white.
-        ACCENT=light?mix(tone,.55f):tone;
-        ACCENT_INK=light?0xffffffff:mix(tone,.13f);
+    static int blend(int a,int b,float part){
+        return Color.rgb((int)(Color.red(a)+(Color.red(b)-Color.red(a))*part),(int)(Color.green(a)+(Color.green(b)-Color.green(a))*part),
+            (int)(Color.blue(a)+(Color.blue(b)-Color.blue(a))*part));
+    }
+    static void paint(Palette p){
+        BASE=p.base;SIDE=p.side;CARD=p.card;RAISED=p.raised;TEXT=p.text;BRIGHT=p.bright;DIM=p.dim;
+        ACCENT=p.accent;ACCENT_INK=p.ink;
         ACCENT_SOFT=ACCENT&0xffffff|0x33000000;
     }
     static final int FILL=-1,WRAP=-2;
@@ -42,7 +42,7 @@ final class Ui {
     static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable shape(Context c,int color,float radius){
         GradientDrawable s=new GradientDrawable();
-        s.setColor(color);s.setCornerRadius(dp(c,radius));
+        s.setColor(color);s.setCornerRadius(dp(c,radius*round));
         return s;
     }
     static Drawable pressable(Context c,int color,float radius){
@@ -54,7 +54,7 @@ final class Ui {
     static TextView text(Context c,CharSequence value,float size,int color,boolean bold){
         TextView t=new TextView(c);
         t.setText(value);t.setTextSize(size);t.setTextColor(color);
-        t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
+        t.setTypeface(Typeface.create(family,bold?Typeface.BOLD:Typeface.NORMAL));
         return t;
     }
     static TextView line(Context c,CharSequence value,float size,int color,boolean bold){
@@ -241,6 +241,7 @@ final class Ui {
                 case "mic":c.drawRoundRect(9,3,15,14,3,3,paint);c.drawArc(5,6,19,18,0,180,false,paint);path(c,12,18,12,21);break;
                 case "image":c.drawRoundRect(3,4,21,20,2,2,paint);c.drawCircle(8.5f,9.5f,1.5f,paint);path(c,4,18,10,13,13,16,16,12,20.5f,17);break;
                 case "folder":path(c,3,6,9,6,11,8.5f,21,8.5f,21,19,3,19,3,6);break;
+                case "paint":path(c,14,10,20,4);path(c,9,9.5f,14.5f,15,12,17.5f,6.5f,12,9,9.5f);path(c,6.5f,12,3.5f,15.5f,8.5f,20.5f,12,17.5f);break;
                 case "plus":path(c,12,5,12,19);path(c,5,12,19,12);break;
                 case "log":path(c,6,3,14,3,19,8,19,21,6,21,6,3);path(c,9,13,16,13);path(c,9,17,14,17);break;
                 default:c.drawCircle(12,12,8,paint);
@@ -298,17 +299,17 @@ final class Ui {
     static final class Banner extends View {
         private final Bitmap image;
         private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
-        private final Path round=new Path();
+        private final Path edge=new Path();
         private final int TONE=ACCENT;
         Banner(Context c,Bitmap image){super(c);this.image=image;}
         @Override protected void onSizeChanged(int w,int h,int ow,int oh){
-            round.reset();
-            float r=dp(getContext(),18);
-            round.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);
+            edge.reset();
+            float r=dp(getContext(),18*round);
+            edge.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);
         }
         @Override protected void onDraw(Canvas c){
             int w=getWidth(),h=getHeight();
-            c.clipPath(round);
+            c.clipPath(edge);
             c.drawColor(mix(TONE,.55f));
             if(image!=null){
                 float scale=Math.max(w/(float)image.getWidth(),h/(float)image.getHeight());
@@ -319,6 +320,120 @@ final class Ui {
             Paint fade=new Paint();
             fade.setShader(new LinearGradient(0,0,0,h,new int[]{0x10101114,0x90101114,0xf0101114},new float[]{0,.5f,1},Shader.TileMode.CLAMP));
             c.drawRect(0,0,w,h,fade);
+        }
+    }
+
+    /** Fills the page behind everything with a picture, mostly covered by the page colour. */
+    static Drawable backdrop(final Bitmap image){
+        final int tone=BASE;
+        return new Drawable(){
+            private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+            @Override public void draw(Canvas c){
+                Rect b=getBounds();
+                if(b.isEmpty()) return;
+                float scale=Math.max(b.width()/(float)image.getWidth(),b.height()/(float)image.getHeight());
+                int sw=(int)(b.width()/scale),sh=(int)(b.height()/scale),x=(image.getWidth()-sw)/2,y=(image.getHeight()-sh)/2;
+                c.drawBitmap(image,new Rect(x,y,x+sw,y+sh),b,paint);
+                c.drawColor(tone&0xffffff|0xd0000000);
+            }
+            @Override public void setAlpha(int alpha){}
+            @Override public void setColorFilter(ColorFilter filter){}
+            @Override public int getOpacity(){return PixelFormat.OPAQUE;}
+        };
+    }
+
+    /** The launcher in small, drawn in the colours of a look. */
+    static final class Mini extends View {
+        private Palette look;
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        Mini(Context c,Palette look){super(c);this.look=look;}
+        void show(Palette look){this.look=look;invalidate();}
+        private void box(Canvas c,int color,float l,float t,float r,float b,float edge){
+            paint.setColor(color);
+            float e=dp(getContext(),edge*round);
+            c.drawRoundRect(l,t,r,b,e,e,paint);
+        }
+        @Override protected void onDraw(Canvas c){
+            float w=getWidth(),h=getHeight(),u=h/20;
+            Path edge=new Path();
+            float e=dp(getContext(),8*round);
+            edge.addRoundRect(0,0,w,h,e,e,Path.Direction.CW);
+            c.clipPath(edge);
+            c.drawColor(look.base);
+            box(c,look.side,0,0,w*.27f,h,0);
+            box(c,look.accent,u*1.5f,u*2,u*4,u*4.5f,2);
+            for(int i=0;i<3;i++) box(c,i==0?look.accent:look.dim,u*1.5f,u*(7+i*3),w*.27f-u*(i==1?2:3),u*(8.1f+i*3),1);
+            float l=w*.27f+u*1.5f,r=w-u*1.5f;
+            box(c,look.card,l,u*1.8f,r,u*10.5f,3);
+            box(c,look.bright,l+u*1.4f,u*3.6f,l+(r-l)*.55f,u*4.9f,1);
+            box(c,look.text,l+u*1.4f,u*6,l+(r-l)*.42f,u*6.9f,1);
+            box(c,look.accent,r-(r-l)*.32f,u*6.7f,r-u*1.2f,u*9.3f,2);
+            float half=(r-l-u)/2;
+            for(int i=0;i<2;i++){
+                float x=l+i*(half+u);
+                box(c,look.card,x,u*12,x+half,u*18.2f,3);
+                box(c,look.raised,x+u,u*13.2f,x+u*4,u*16.2f,1.5f);
+                box(c,look.text,x+u*5,u*14.2f,x+half-u,u*15.2f,1);
+            }
+        }
+    }
+
+    /** A wide bar to drag. The bar itself shows what every position gives. */
+    static final class Slider extends View {
+        interface Shade{int at(int value);}
+        private final int most;
+        private final Shade shade;
+        private final java.util.function.IntConsumer move;
+        private final Runnable done;
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int value;
+        Slider(Context c,String about,int value,int most,Shade shade,java.util.function.IntConsumer move,Runnable done){
+            super(c);
+            this.value=value;this.most=most;this.shade=shade;this.move=move;this.done=done;
+            setContentDescription(about);
+            setFocusable(true);setClickable(true);
+        }
+        private float inset(){return dp(getContext(),13);}
+        private void set(int to){
+            to=Math.max(0,Math.min(most,to));
+            if(to==value) return;
+            value=to;move.accept(to);invalidate();
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:getParent().requestDisallowInterceptTouchEvent(true);
+                case MotionEvent.ACTION_MOVE:set(Math.round((e.getX()-inset())/(getWidth()-2*inset())*most));return true;
+                case MotionEvent.ACTION_UP:performClick();done.run();return true;
+                case MotionEvent.ACTION_CANCEL:done.run();return true;
+            }
+            return super.onTouchEvent(e);
+        }
+        @Override public boolean performClick(){super.performClick();return true;}
+        @Override public boolean onKeyDown(int key,KeyEvent e){
+            if(key!=KeyEvent.KEYCODE_DPAD_LEFT && key!=KeyEvent.KEYCODE_DPAD_RIGHT) return super.onKeyDown(key,e);
+            set(value+(key==KeyEvent.KEYCODE_DPAD_LEFT?-1:1)*Math.max(1,most/36));
+            return true;
+        }
+        @Override public boolean onKeyUp(int key,KeyEvent e){
+            if(key!=KeyEvent.KEYCODE_DPAD_LEFT && key!=KeyEvent.KEYCODE_DPAD_RIGHT) return super.onKeyUp(key,e);
+            done.run();
+            return true;
+        }
+        @Override protected void onDraw(Canvas c){
+            float w=getWidth(),mid=getHeight()/2f,in=inset(),bar=dp(getContext(),7);
+            int[] tones=new int[25];
+            for(int i=0;i<tones.length;i++) tones[i]=shade.at(most*i/(tones.length-1));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new LinearGradient(in,0,w-in,0,tones,null,Shader.TileMode.CLAMP));
+            c.drawRoundRect(in-bar,mid-bar,w-in+bar,mid+bar,bar,bar,paint);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(getContext(),1));paint.setColor(DIM);
+            c.drawRoundRect(in-bar,mid-bar,w-in+bar,mid+bar,bar,bar,paint);
+            float x=in+(w-2*in)*value/most;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(BRIGHT);c.drawCircle(x,mid,dp(getContext(),isFocused()?13:12),paint);
+            paint.setColor(shade.at(value)|0xff000000);c.drawCircle(x,mid,dp(getContext(),9),paint);
         }
     }
 }

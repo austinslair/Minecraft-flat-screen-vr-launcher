@@ -32,7 +32,7 @@ public final class Home extends Activity {
     private FrameLayout root;
     private Bitmap art;
     private boolean wide,roomy;
-    private int width;
+    private int width,aside; // In dp, the second one for the menu.
 
     private int dp(float n){return Ui.dp(this,n);}
     private void notifyUser(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
@@ -48,7 +48,7 @@ public final class Home extends Activity {
         root=new FrameLayout(this);
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol) v.post(this::update);});
         setContentView(root);
-        if(prefs.getBoolean("reopen",false)){page="settings";prefs.edit().remove("reopen").apply();}
+        if(prefs.getBoolean("reopen",false)){page="look";prefs.edit().remove("reopen").apply();}
         if(auth.remembered()) connect(true,false);
     }
 
@@ -57,14 +57,20 @@ public final class Home extends Activity {
     private String drawn="";
     private void update(){
         if(root==null || root.getWidth()==0 || isDestroyed()) return;
-        root.setBackgroundColor(Ui.BASE);
+        int behind=prefs.getInt("backdrop",0),menu=prefs.getInt("menu",0);
+        if(behind==1) root.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            new int[]{Ui.blend(Ui.BASE,Ui.ACCENT,.3f),Ui.BASE,Ui.blend(Ui.BASE,Ui.ACCENT,.12f)}));
+        else if(behind==2 && art!=null) root.setBackground(Ui.backdrop(art));
+        else root.setBackgroundColor(Ui.BASE);
         width=(int)(root.getWidth()/getResources().getDisplayMetrics().density);
         wide=width>=600;roomy=width>=860;
+        boolean beside=wide && menu!=2;
+        aside=beside?roomy?210:68:0;
         String now=page+id+tab+type;
         int keep=scroll!=null && now.equals(drawn)?scroll.getScrollY():0;
         drawn=now;
-        LinearLayout frame=wide?Ui.row(this):Ui.column(this);
-        if(wide) frame.setGravity(Gravity.TOP);
+        LinearLayout frame=beside?Ui.row(this):Ui.column(this);
+        if(beside) frame.setGravity(Gravity.TOP);
         scroll=new ScrollView(this);
         scroll.setFillViewport(true);
         LinearLayout body=Ui.column(this);
@@ -73,11 +79,13 @@ public final class Home extends Activity {
         if(job!=null) working(body);
         if(page.equals("browse")) browse(body);
         else if(page.equals("settings")) settings(body);
+        else if(page.equals("look")) appearance(body);
         else if(page.equals("instance")) instance(body);
         else library(body);
-        if(wide){
-            Ui.add(frame,sidebar(),roomy?210:68,Ui.FILL,0,0,0,0,0);
+        if(beside){
+            if(menu==0) Ui.add(frame,sidebar(),aside,Ui.FILL,0,0,0,0,0);
             Ui.add(frame,scroll,0,Ui.FILL,1,0,0,0,0);
+            if(menu==1) Ui.add(frame,sidebar(),aside,Ui.FILL,0,0,0,0,0);
         }else{
             Ui.add(frame,scroll,Ui.FILL,0,1,0,0,0,0);
             Ui.add(frame,bottomBar(),Ui.FILL,62,0,0,0,0,0);
@@ -89,7 +97,7 @@ public final class Home extends Activity {
     }
     private void go(String where){page=where;update();}
 
-    private static final String[][] NAV={{"library","Library"},{"browse","Discover"},{"settings","Settings"}};
+    private static final String[][] NAV={{"library","Library"},{"browse","Discover"},{"look","Customize"},{"settings","Settings"}};
     private LinearLayout sidebar(){
         LinearLayout side=Ui.column(this);
         side.setBackgroundColor(Ui.SIDE);
@@ -286,8 +294,8 @@ public final class Home extends Activity {
         List<View> cards=new ArrayList<>();
         for(String v:shown()) cards.add(card(v));
         cards.add(demoCard());
-        int room=width-(wide?(roomy?210:68)+52:28);
-        int columns=Math.max(1,Math.min(4,room/(wide?190:300)));
+        int room=width-aside-(wide?52:28);
+        int columns=prefs.getInt("list",0)==1?1:Math.max(1,Math.min(4,room/(wide?190:300)));
         if(columns==3) columns=2;
         for(int i=0;i<cards.size();i+=columns){
             LinearLayout r=Ui.row(this);
@@ -905,13 +913,19 @@ public final class Home extends Activity {
         scaled.densityDpi=base.getResources().getConfiguration().densityDpi*size/100;
         applyOverrideConfiguration(scaled);
     }
-    /** Theme, accent and cover, as chosen in Settings. */
+    /** A theme in the colours it would have. Accent is the button colour, -1 for the theme's own. */
+    private Palette palette(int theme,int button){
+        return Palette.of(theme,prefs.getInt("hue",265),prefs.getInt("strength",70),prefs.getInt("brightness",45),button);
+    }
+    /** Colours, shapes and pictures, as chosen on the Customize page. */
     private void look(){
-        Ui.paint(prefs.getInt("theme",0),prefs.getInt("accent",0));
+        Palette colours=palette(prefs.getInt("theme",0),prefs.getInt("accent",-1));
+        Ui.paint(colours);
+        Ui.style(prefs.getInt("corners",1),prefs.getInt("font",0));
         getWindow().setStatusBarColor(Ui.SIDE);
         getWindow().setNavigationBarColor(Ui.SIDE);
         View frame=getWindow().getDecorView();
-        frame.setSystemUiVisibility(prefs.getInt("theme",0)==4?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0);
+        frame.setSystemUiVisibility(colours.light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0);
         int cover=prefs.getInt("cover",0);
         art=null;
         if(cover==1) art=BitmapFactory.decodeFile(new File(getFilesDir(),"cover.jpg").getPath());
@@ -920,32 +934,101 @@ public final class Home extends Activity {
         update();
     }
     private void paint(String key,int value){prefs.edit().putInt(key,value).apply();look();}
-    private void appearance(LinearLayout body){
-        heading(body,"Look");
-        setting(body,"Theme","Colours of the whole launcher.",
-            Ui.dropdown(this,"Choose theme",Ui.THEMES,prefs.getInt("theme",0),Ui.RAISED,i->paint("theme",i)));
-        LinearLayout tones=Ui.row(this);
-        int on=prefs.getInt("accent",0);
-        for(int i=0;i<Ui.TONES.length;i++){
-            final int index=i;
-            FrameLayout dot=new FrameLayout(this);
-            dot.setBackground(Ui.pressable(this,Ui.TONES[i],8));
-            if(i==on) dot.addView(new Ui.Icon(this,"check",0xff101114),new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));
-            dot.setContentDescription(Ui.ACCENTS[i]);
-            dot.setSelected(i==on);
-            Ui.click(dot,()->paint("accent",index));
-            Ui.add(tones,dot,30,30,0,i==0?0:3,0,3,0);
+    /** Themes as small pictures of the launcher. A tap changes the whole launcher. */
+    private void themes(LinearLayout body){
+        int now=prefs.getInt("theme",0),room=width-aside-(wide?52:28);
+        int columns=Math.max(2,Math.min(5,room/170));
+        LinearLayout r=null;
+        for(int i=0;i<=Palette.THEMES.length || i%columns!=0;i++){
+            if(i%columns==0) r=Ui.add(body,Ui.row(this),Ui.FILL,Ui.WRAP,0,0,0,0,10);
+            View tile=new Space(this);
+            if(i<=Palette.THEMES.length){
+                // The player's own mix comes first.
+                final int theme=i==0?Palette.CUSTOM:i-1;
+                String name=i==0?"Your own":Palette.THEMES[theme];
+                boolean on=theme==now;
+                LinearLayout t=Ui.column(this);
+                t.setBackground(Ui.pressable(this,on?Ui.ACCENT:Ui.CARD,12));
+                Ui.pad(t,5,5);
+                Ui.add(t,new Ui.Mini(this,palette(theme,on?prefs.getInt("accent",-1):-1)),Ui.FILL,84,0,0,0,0,0);
+                LinearLayout foot=Ui.row(this);
+                Ui.add(foot,Ui.line(this,name,14,on?Ui.ACCENT_INK:Ui.BRIGHT,true),0,Ui.WRAP,1,6,0,4,0);
+                if(on) Ui.add(foot,new Ui.Icon(this,"check",Ui.ACCENT_INK),18,18,0,0,0,4,0);
+                Ui.add(t,foot,Ui.FILL,30,0,0,3,0,0);
+                t.setContentDescription(name+" theme");
+                t.setSelected(on);
+                Ui.click(t,()->{prefs.edit().putInt("theme",theme).remove("accent").apply();look();});
+                tile=t;
+            }
+            Ui.add(r,tile,0,Ui.WRAP,1,i%columns==0?0:5,0,i%columns==columns-1?0:5,0);
         }
-        setting(body,"Accent colour",Ui.ACCENTS[Math.min(on,Ui.ACCENTS.length-1)]+". Used for Play and everything selected.",tones);
-        setting(body,"Cover picture","The picture at the top of the library.",
-            Ui.dropdown(this,"Choose cover",prefs.getInt("cover",0)==1?new String[]{"Meadow","My own picture","Plain colour","Choose another picture"}:
-                new String[]{"Meadow","My own picture","Plain colour"},prefs.getInt("cover",0),Ui.RAISED,i->{if(i%2==1) pick(COVER);else paint("cover",i);}));
+    }
+    private void slider(LinearLayout box,String name,String key,int normal,int most,Ui.Slider.Shade shade,Ui.Mini mini){
+        LinearLayout r=Ui.row(this);
+        Ui.add(r,Ui.text(this,name,14,Ui.TEXT,true),96,Ui.WRAP,0,0,0,8,0);
+        Ui.add(r,new Ui.Slider(this,name,prefs.getInt(key,normal),most,shade,value->{
+            prefs.edit().putInt(key,value).apply();
+            mini.show(palette(Palette.CUSTOM,prefs.getInt("accent",-1)));
+        },this::look),0,44,1,0,0,0,0);
+        Ui.add(box,r,Ui.FILL,Ui.WRAP,0,0,0,0,0);
+    }
+    /** The sliders of the player's own theme. The small picture follows the finger, the launcher the release. */
+    private void mixer(LinearLayout body){
+        LinearLayout box=Ui.card(this);
+        Ui.pad(box,16,14);
+        LinearLayout r=wide?Ui.row(this):Ui.column(this);
+        Ui.Mini mini=new Ui.Mini(this,palette(Palette.CUSTOM,prefs.getInt("accent",-1)));
+        LinearLayout bars=Ui.column(this);
+        slider(bars,"Colour","hue",265,360,v->Palette.hsv(v,.7f,.95f),mini);
+        slider(bars,"Strength","strength",70,100,v->Palette.hsv(prefs.getInt("hue",265),v/100f*.8f,.8f),mini);
+        slider(bars,"Brightness","brightness",45,100,v->Palette.of(Palette.CUSTOM,prefs.getInt("hue",265),prefs.getInt("strength",70),v,-1).base,mini);
+        if(wide){
+            Ui.add(r,mini,210,124,0,0,0,18,0);
+            Ui.add(r,bars,0,Ui.WRAP,1,0,0,0,0);
+        }else{
+            Ui.add(r,mini,Ui.FILL,130,0,0,0,0,10);
+            Ui.add(r,bars,Ui.FILL,Ui.WRAP,0,0,0,0,0);
+        }
+        Ui.add(box,r,Ui.FILL,Ui.WRAP,0,0,0,0,0);
+        Ui.add(body,box,Ui.FILL,Ui.WRAP,0,0,0,0,10);
+    }
+    private void choice(LinearLayout body,String title,String detail,String key,int normal,String... names){
+        setting(body,title,detail,Ui.choice(this,names,prefs.getInt(key,normal),i->paint(key,i)));
+    }
+    private void appearance(LinearLayout body){
+        Ui.add(body,Ui.text(this,"Customize",wide?26:22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
+        heading(body,"Theme");
+        themes(body);
+        if(prefs.getInt("theme",0)==Palette.CUSTOM) mixer(body);
+        setting(body,"Buttons","The colour of Play and everything selected.",
+            Ui.dropdown(this,"Choose button colour",Palette.BUTTONS,prefs.getInt("accent",-1)+1,Ui.RAISED,i->paint("accent",i-1)));
+        heading(body,"Style");
+        choice(body,"Corners","The shape of cards and buttons.","corners",1,"Square","Rounded","Round");
+        setting(body,"Lettering","The font of the launcher.",
+            Ui.dropdown(this,"Choose lettering",Ui.FONTS,prefs.getInt("font",0),Ui.RAISED,i->paint("font",i)));
         int size=0;
         while(size<SIZES.length-1 && SIZES[size]!=prefs.getInt("size",100)) size++;
         setting(body,"Size","Text and buttons in the launcher. The game has its own setting.",
             Ui.dropdown(this,"Choose size",new String[]{"Small","Normal","Large","Extra large"},size,Ui.RAISED,i->{
                 if(job!=null || !installing.isEmpty()){notifyUser("Wait until the install is done.");return;}
                 prefs.edit().putInt("size",SIZES[i]).putBoolean("reopen",true).commit();recreate();
+            }));
+        heading(body,"Layout");
+        choice(body,"Menu","A narrow window always has it at the bottom.","menu",0,"Left","Right","Bottom");
+        choice(body,"Instances","How the library shows them.","list",0,"Grid","List");
+        heading(body,"Pictures");
+        setting(body,"Cover picture","The picture at the top of the library.",
+            Ui.dropdown(this,"Choose cover",prefs.getInt("cover",0)==1?new String[]{"Meadow","My own picture","Plain colour","Choose another picture"}:
+                new String[]{"Meadow","My own picture","Plain colour"},prefs.getInt("cover",0),Ui.RAISED,i->{if(i%2==1) pick(COVER);else paint("cover",i);}));
+        choice(body,"Background","What is behind every page. Cover uses your cover picture.","backdrop",0,"Plain","Glow","Cover");
+        setting(body,"Start over","Back to the look the launcher came with. Nothing else changes.",
+            Ui.button(this,null,"Reset look",Ui.RAISED,Ui.BRIGHT,()->{
+                SharedPreferences.Editor e=prefs.edit();
+                boolean sized=prefs.getInt("size",100)!=100;
+                if(sized && (job!=null || !installing.isEmpty())){notifyUser("Wait until the install is done.");return;}
+                for(String key:new String[]{"theme","accent","hue","strength","brightness","corners","font","size","menu","list","cover","backdrop"}) e.remove(key);
+                if(sized){e.putBoolean("reopen",true).commit();recreate();}
+                else{e.apply();look();}
             }));
     }
     private boolean microphone(){return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
@@ -988,7 +1071,6 @@ public final class Home extends Activity {
                 if(microphone()) appSettings();
                 else requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},MIC);
             }));
-        appearance(body);
         heading(body,"Account");
         setting(body,player!=null?player.name:"Microsoft account",busy?"Signing in…":player!=null?"Signed in. You stay signed in when the app updates.":
             "Sign in with the account that owns Minecraft: Java Edition.",

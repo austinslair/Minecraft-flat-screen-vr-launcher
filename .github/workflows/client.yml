@@ -132,6 +132,7 @@ jobs:
             resources.png
             microphone.png
             light.png
+            custom-*.png
             paste.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
