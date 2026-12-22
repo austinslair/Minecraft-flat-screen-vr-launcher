@@ -56,7 +56,7 @@ def run(*args):
 cp=f'{dst}/client.jar:{dst}/libraries/*'
 classes=dst/'classes'
 run('javac','--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED','-proc:none','-cp',cp,'-d',classes,
-    *(src/(name+'.java') for name in ('ClientEntry','ClientPlatform','VivecraftHooks','ModHooks','GlBridge','Gles')))
+    *(src/(name+'.java') for name in ('ClientEntry','ClientPlatform','VivecraftHooks','ModHooks','GlBridge','Gles','SectionDraws')))
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{cp}','-d',classes/'device',*gen.glob('*.java'))
 print('Compiled Voxy GLES for',version,flush=True)
 run(sys.executable,src/'vivecraft/resolve.py',dst,version)

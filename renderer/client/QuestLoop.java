@@ -17,6 +17,7 @@ public final class QuestLoop {
             loaded=true;
             ClientEntry.time("Minecraft menu ready");
             java.nio.file.Files.writeString(java.nio.file.Path.of("client-ready"),"");
+            java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("shenandoah-trial")); // See host.cpp.
         }
         return loaded;
     }
@@ -46,7 +47,7 @@ public final class QuestLoop {
     }
     public static Object nextUpload(java.util.Queue<?> queue){
         if(!budgeting) return queue.poll();
-        if(uploaded>=8 || (uploaded>0 && System.nanoTime()-uploadStart>=900_000L)) return null;
+        if(uploaded>=64 || (uploaded>0 && System.nanoTime()-uploadStart>=900_000L)) return null;
         Object task=queue.poll();
         if(task!=null && uploaded++==0) uploadStart=System.nanoTime();
         return task;

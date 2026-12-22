@@ -10,6 +10,8 @@ import java.util.Objects;
 final class Programs {
     static final class Program implements CompiledRenderPipeline {
         boolean packedVr;
+        Program sections; // The same shader for chunk sections in shared buffers.
+        boolean sectionOffset; // Its table holds the camera offset instead of the block position.
         int id;
         private final java.util.Map<String,Integer> blocks=new java.util.HashMap<>();
         private final java.util.Map<String,Integer> samplers=new java.util.HashMap<>();
@@ -32,7 +34,10 @@ final class Programs {
             return location;
         }
         public boolean isValid(){return id!=0;}
-        void close(){if(id!=0) Gles.releaseProgram(id);id=0;}
+        void close(){
+            if(sections!=null) sections.close();
+            if(id!=0) Gles.releaseProgram(id);id=0;
+        }
     }
     private record Variant(String vertex,String fragment,String defines,java.util.List<String> attributes){}
     private final java.util.Map<Variant,Program> linked=new java.util.HashMap<>();
@@ -47,6 +52,50 @@ final class Programs {
         String body=translated.computeIfAbsent(source,s->es(s,"/*VOXY_DEFINES*/"));
         int i=body.indexOf("/*VOXY_DEFINES*/");
         return body.substring(0,i)+defines+body.substring(i+"/*VOXY_DEFINES*/".length());
+    }
+    private static String lightOnly(String source){
+        int at=source.indexOf("in ivec2 UV2;")+13;
+        return source.substring(0,at)+source.substring(at).replaceAll("\\bUV2\\b(?! *&)","(UV2 & 255)");
+    }
+    private static final int SLOTS=4096; // Same as Terrain::SLOTS.
+    /** Read a section's own values from a table instead of a uniform range per section. */
+    private static String sectionVertex(String s){
+        boolean block=s.contains("ivec3 ChunkPosition;");
+        int main=s.indexOf("void main()");
+        int open=s.indexOf('{',main);
+        if(main<0 || open<0 || !s.contains("in ivec2 UV2;") || (!block && !s.contains("vec3 ModelOffset;"))) return null;
+        String head=lightOnly(s.substring(0,main)),body=s.substring(open+1).replaceAll("\\bUV2\\b","(UV2 & 255)");
+        // Only the main function may use it, or a helper would still read the old value.
+        String name=block?"ChunkPosition":"ModelOffset";
+        if(head.indexOf(name)!=head.lastIndexOf(name) || !body.contains(name)) return null;
+        body=block?body.replaceAll("ChunkPosition\\s*-\\s*CameraBlockPos","vec3(voxySlot.xyz - CameraBlockPos)")
+                       .replaceAll("\\bChunkPosition\\b","voxySlot.xyz")
+                  :body.replaceAll("\\bModelOffset\\b","intBitsToFloat(voxySlot.xyz)");
+        return head+"layout(std140) uniform VoxySections { ivec4 VoxySection["+SLOTS+"]; };\n"
+            +(block?"flat out float voxyVisibility;\n":"")+"void main() {\n"
+            +"    ivec4 voxySlot = VoxySection[((UV2.x >> 8) & 255) | (((UV2.y >> 8) & 15) << 8)];\n"
+            +(block?"    voxyVisibility = intBitsToFloat(voxySlot.w);\n":"")+body;
+    }
+    private static String sectionFragment(String s){
+        int main=s.indexOf("void main()");
+        if(main<0 || !s.contains("float ChunkVisibility;")) return s;
+        String head=s.substring(0,main);
+        if(head.indexOf("ChunkVisibility")!=head.lastIndexOf("ChunkVisibility")) return null;
+        return head+"flat in float voxyVisibility;\n"+s.substring(main).replaceAll("\\bChunkVisibility\\b","voxyVisibility");
+    }
+    private Program sections(Variant v,String defines){
+        String vertex=sectionVertex(v.vertex),fragment=vertex==null?null:sectionFragment(v.fragment);
+        if(fragment==null) return null;
+        try{
+            int id=gl.cachedLink(vertex,fragment,v.attributes.toArray(String[]::new),defines,this::translatedSource);
+            if(id==0) return null;
+            Program p=new Program(id);
+            p.sectionOffset=!v.vertex.contains("ivec3 ChunkPosition;");
+            return p;
+        }catch(RuntimeException e){ // A resource pack's shader may not fit. Draw it the usual way.
+            try{ClientEntry.stage("Terrain batching off for a shader: "+e.getMessage());}catch(Exception io){e.addSuppressed(io);}
+            return null;
+        }
     }
     private static String es(String source,String defines){
         Objects.requireNonNull(source,"Shader source missing");
@@ -78,6 +127,9 @@ final class Programs {
             source=source.replaceAll("\\buv\\s*/\\s*256[.]0","vec2(uv) / 256.0");
         if(source.contains("CameraBlockPos"))
             source=source.replaceAll("ChunkPosition\\s*-\\s*CameraBlockPos","vec3(ChunkPosition - CameraBlockPos)");
+        // Shared section buffers keep the section's slot above the light value.
+        if(source.contains("in ivec2 UV2;") && !source.contains("VoxySection") && (source.contains("ChunkPosition") || source.contains("ModelOffset")))
+            source=lightOnly(source);
         if(source.contains("ivec2 UV2"))
             source=source.replaceAll("=\\s*UV2\\s*;","= vec2(UV2);");
         if(source.contains("1000.0"))
@@ -220,6 +272,7 @@ final class Programs {
                 if(id==0) throw new IllegalStateException("No program allocated");
                 p=new Program(id);
                 p.packedVr=pack;
+                if(pipeline.getVertexShader().toString().equals("minecraft:core/terrain")) p.sections=sections(variant,defines);
                 linked.put(variant,p);
             }
             cache.put(pipeline,p);
@@ -245,7 +298,7 @@ final class Programs {
             layers=Gles.texture(0x8058,w,h,3,1,false);
             width=w;height=h;
         }
-        if(layers==0 || !Gles.packLayers(layers,w,h,a.id,b.id,c.id))
+        if(layers==0 || !Gles.packLayers(layers,w,h,a.id(),b.id(),c.id()))
             throw new IllegalStateException("VR layer copy failed");
         return layers;
     }

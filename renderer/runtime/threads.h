@@ -1,0 +1,65 @@
+#pragma once
+// The headset has few cores. Without priorities, chunk builders, the compiler and the
+// garbage collector take turns on the core that draws, and frames arrive late.
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <dirent.h>
+#include <sys/resource.h>
+#include <thread>
+
+namespace threads {
+struct Rule {const char* prefix;int nice;};
+// Linux keeps 15 letters of a name. The first match wins.
+constexpr Rule RULES[]={
+    {"Render thread",-10},
+    {"GC Thread#",-6},      // The game stands still until these finish.
+    {"VM Thread",-6},
+    {"Server thread",3},    // Has 50 ms per tick, a frame has 8.
+    {"C1 CompilerThre",2},
+    {"C2 CompilerThre",8},
+    {"Worker-",10},         // Chunk building and world generation.
+    {"Chunk Render",10},    // The same work in Sodium.
+    {"IO-Worker",10},
+    {"DH-",12},             // Distant Horizons.
+    {"Download-",12},
+};
+inline const Rule* find(const char* name){
+    for(auto& rule:RULES) if(!std::strncmp(name,rule.prefix,std::strlen(rule.prefix))) return &rule;
+    return nullptr;
+}
+// Threads come and go, and Java names them only after they start.
+inline void scan(std::map<int,std::string>& seen){
+    DIR* dir=opendir("/proc/self/task");
+    if(!dir) return;
+    std::map<int,std::string> now;
+    while(auto* entry=readdir(dir)){
+        int id=std::atoi(entry->d_name);
+        if(id<=0) continue;
+        char path[64],name[32]{};
+        std::snprintf(path,sizeof(path),"/proc/self/task/%d/comm",id);
+        auto file=std::fopen(path,"r");
+        if(!file) continue;
+        if(std::fgets(name,sizeof(name),file)) name[std::strcspn(name,"\n")]=0;
+        std::fclose(file);
+        now[id]=name;
+        auto old=seen.find(id);
+        if(old!=seen.end() && old->second==name) continue;
+        if(auto* rule=find(name)) setpriority(PRIO_PROCESS,id,rule->nice);
+    }
+    closedir(dir);
+    seen.swap(now);
+}
+inline void start(){
+    std::thread([]{
+        std::map<int,std::string> seen;
+        for(int i=0;;i++){
+            scan(seen);
+            std::this_thread::sleep_for(std::chrono::milliseconds(i<240?500:2000));
+        }
+    }).detach();
+}
+}

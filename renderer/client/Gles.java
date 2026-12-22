@@ -103,7 +103,7 @@ public final class Gles implements AutoCloseable {
             update(hash,vendor);update(hash,renderer);update(hash,version);
             // Key the original inputs so hits skip desktop shader conversion.
             // Bump this revision whenever Programs.es or define insertion changes.
-            update(hash,translate==null?"raw":"es-v2");
+            update(hash,translate==null?"raw":"es-v3");
             update(hash,defines);
             update(hash,vertex);update(hash,fragment);
             for(String name:attributes) update(hash,name);
@@ -193,7 +193,11 @@ public final class Gles implements AutoCloseable {
     public static native boolean upload(int id,int layer,int layers,boolean cube,int level,int x,int y,
                                          int width,int height,int channels,int stride,ByteBuffer data);
     public static native boolean write(int id,long offset,ByteBuffer data);
-    public static native int refill(int old,long size,ByteBuffer data);
+    public static native int refill(int old,long pooled,long size,ByteBuffer data);
+    public static native int addSection(ByteBuffer data,int stride,int light,int kind);
+    public static native void removeSection(int id);
+    public static native int copySection(int id,long size);
+    public static native boolean drawSections(int[] draws,int size,int mode,int stride,int block,boolean ordered);
     public static native boolean copy(int src,long from,int dst,long to,long size);
     public static native ByteBuffer map(int id,long offset,long bytes,boolean read,boolean write);
     public static native boolean unmap(int id);
@@ -203,6 +207,7 @@ public final class Gles implements AutoCloseable {
     public static native boolean readPixel(int id,ByteBuffer dest);
     public static native int beginPass(int color,int depth,int cm,int dm,int width,int height,boolean clear,int rgba,boolean clearDepth,float z);
     public static native int endPass(int fbo);
+    public static native void discard(int color,int depth,boolean dropColor,boolean dropDepth);
     public static native void scissor(int x,int y,int w,int h);
     public static native void pipeline(int program,boolean cull,boolean rgb,boolean alpha,boolean depth,int test,int src,int dst,int srcA,int dstA);
     public static native int location(int program,String name,boolean block);

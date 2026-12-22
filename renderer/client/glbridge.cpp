@@ -23,6 +23,7 @@
 #endif
 
 bool foreignState=false,foreignCode=false;
+bool drawBatch(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n,const GLint* base); // gpu.cpp
 namespace {
 using Convert=char*(*)(const char*,int);
 Convert converter=nullptr;
@@ -273,6 +274,7 @@ void moveAttributes(const Layout& from,GLint base){
 void multiDrawBase(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n,const GLint* base){
     static const auto direct=moves()?nullptr:real<decltype(&glDrawElementsBaseVertex)>("glDrawElementsBaseVertex");
     if(direct){
+        if(n>=8 && drawBatch(mode,count,type,first,n,base)) return;
         for(GLsizei i=0;i<n;i++) if(count[i]>0) direct(mode,count[i],type,first[i],base[i]);
         return;
     }

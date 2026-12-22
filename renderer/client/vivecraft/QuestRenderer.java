@@ -25,8 +25,9 @@ public final class QuestRenderer extends VRRenderer {
         ready=this;
     }
     public long[] textures(){
-        long[] packed=new long[2];
+        long[] packed=new long[3];
         for(int i=0;i<2;i++) packed[i]=QuestEyes.pack(framebufferEye[i]);
+        packed[2]=QuestEyes.pack(framebufferVrRender); // For foveation.
         return packed;
     }
     public static QuestRenderer ready;

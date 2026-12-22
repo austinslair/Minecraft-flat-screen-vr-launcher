@@ -13,6 +13,26 @@ public final class VivecraftHooks implements ClassFileTransformer {
     private static boolean provider(String owner){
         return owner.equals(VR+"provider/nullvr/NullVR") || owner.equals(VR+"provider/openvr_lwjgl/MCOpenVR");
     }
+    private static final String SECTIONS="method_72157",SECTIONS_ARGS="(Lorg/joml/Matrix4fc;DDD)Lnet/minecraft/class_11532;";
+    /** 1.21.11 only, and only when no mod has added its own code to that method. */
+    private static boolean listsSections(ClassReader reader){
+        if(Boolean.getBoolean("voxy.separateSections")) return false;
+        int[] found={0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
+                if(!method.equals(SECTIONS) || !desc.equals(SECTIONS_ARGS)) return null;
+                return new MethodVisitor(Opcodes.ASM9){
+                    @Override public void visitTypeInsn(int op,String owner){ // Only 1.21.11 has this class.
+                        if(owner.equals("net/minecraft/class_11282$class_12294") && found[0]==0) found[0]=1;
+                    }
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(owner.equals(reader.getClassName())) found[0]=2;
+                    }
+                };
+            }
+        },ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
+        return found[0]==1;
+    }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null) return null;
         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
@@ -29,6 +49,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
         if(!items && !world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
+        boolean lists=world && listsSections(reader);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
                 var out=super.visitMethod(flags,method,desc,sig,exceptions);
@@ -59,6 +80,17 @@ public final class VivecraftHooks implements ClassFileTransformer {
                     boolean uploads;
                     @Override public void visitCode(){
                         super.visitCode();
+                        if(lists && method.equals(SECTIONS)){
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitFieldInsn(Opcodes.GETFIELD,name,"field_45616","Lit/unimi/dsi/fastutil/objects/ObjectArrayList;");
+                            super.visitVarInsn(Opcodes.ALOAD,1);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestTerrain","list",
+                                "(Ljava/util/List;Lorg/joml/Matrix4fc;)Lnet/minecraft/class_11532;",false);
+                            super.visitInsn(Opcodes.ARETURN);
+                            super.visitLabel(new Label());
+                            super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                            return;
+                        }
                         if(!held) return;
                         var original=new Label();
                         super.visitVarInsn(Opcodes.ALOAD,0);

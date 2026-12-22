@@ -7,6 +7,7 @@
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
+#include "threads.h"
 
 namespace {
 using std::string;
@@ -52,10 +53,7 @@ string launch(const string& root,const string& home,const string& natives,std::v
     if(natives.empty()) return "Missing native libraries";
     string platform[]={"--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
         "-javaagent:"+root+"/bootstrap.jar","-Djava.library.path="+natives,"-Dorg.lwjgl.librarypath="+natives,
-        "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true",
-        // World transitions can request a full GC while an XR frame is open.
-        // Let G1 perform that work concurrently. The pause target is advisory.
-        "-XX:+UseG1GC","-XX:+ExplicitGCInvokesConcurrent","-XX:MaxGCPauseMillis=35"
+        "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true"
 #ifdef __aarch64__
         ,"-Dvoxy.quest=true"
 #endif
@@ -63,6 +61,25 @@ string launch(const string& root,const string& home,const string& natives,std::v
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});
     for(auto& option:platform) flags.push_back({option.data(),nullptr});
+    // At 120 Hz a frame lasts 8 ms. G1 stops the game for 15 to 40 ms every few
+    // seconds. Shenandoah does nearly all of that work beside the game. The menu
+    // deletes the trial file. After two starts that never got there, go back to G1.
+    const string trial=root+"/shenandoah-trial",off=root+"/shenandoah-off";
+    int starts=0;
+    if(auto file=std::fopen(trial.c_str(),"r")){
+        if(std::fscanf(file,"%d",&starts)!=1) starts=0;
+        std::fclose(file);
+    }
+    if(starts>=2) if(auto file=std::fopen(off.c_str(),"w")) std::fclose(file);
+    const bool smooth=access(off.c_str(),F_OK)!=0;
+    if(!smooth) std::remove(trial.c_str());
+    else if(auto file=std::fopen(trial.c_str(),"w")){
+        std::fprintf(file,"%d\n",starts+1);
+        std::fclose(file);
+    }
+    string collector[]={smooth?"-XX:+UseShenandoahGC":"-XX:+UseG1GC","-XX:+ExplicitGCInvokesConcurrent",
+        smooth?"-XX:ConcGCThreads=1":"-XX:MaxGCPauseMillis=20"};
+    for(auto& option:collector) flags.push_back({option.data(),nullptr});
     // One C1 and two C2 threads. A single C2 thread left most of startup
     // running slow code. They sleep once the game is compiled.
     // Minecraft, Fabric and mods load thousands of classes. Skip verifying each one,
@@ -73,6 +90,7 @@ string launch(const string& root,const string& home,const string& natives,std::v
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;
     stage("OpenJDK startup");
+    threads::start();
     int status=create(&vm,reinterpret_cast<void**>(&env),&args);
     if(status!=JNI_OK) return "Java VM startup failed "+std::to_string(status);
     string result="OpenJDK could not run Minecraft";

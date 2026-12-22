@@ -6,6 +6,7 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.voxyquest.runtime.ClientEntry;
 import dev.voxyquest.runtime.Gles;
+import dev.voxyquest.runtime.SectionDraws;
 import java.util.*;
 import java.util.function.Supplier;
 
@@ -52,15 +53,53 @@ final class Pass implements RenderPass {
     private boolean terrainPass;
     private static int terrainFrames;
 
-    Pass(Transfers encoder,Gles gl,Programs programs,GpuTextureView color,OptionalInt clear,
+    Pass(Transfers encoder,Gles gl,Programs programs,Supplier<String> name,GpuTextureView color,OptionalInt clear,
          GpuTextureView depth,OptionalDouble z){
         this.encoder=encoder;this.gl=gl;this.programs=programs;
         var c=target(color);
         var d=depth==null?null:target(depth);
         int cm=c.mip(color.baseMipLevel()),dm=d==null?0:d.mip(depth.baseMipLevel());
-        fbo=Gles.beginPass(encoder.attachment(c),encoder.attachment(d),cm,dm,c.getWidth(cm),c.getHeight(cm),
-            clear.isPresent(),clear.orElse(0),d!=null && z.isPresent(),(float)z.orElse(1));
+        if(c.getDepthOrLayers()!=1 || d!=null && d.getDepthOrLayers()!=1) throw new UnsupportedOperationException("Layered framebuffer");
+        boolean wipe=clear.isPresent(),wipeDepth=d!=null && z.isPresent();
+        int with=clear.orElse(0);
+        float far=(float)z.orElse(1);
+        if(!wipe && c.clearing){wipe=true;with=c.clearColor;}
+        if(d!=null && !wipeDepth && d.clearing){wipeDepth=true;far=d.clearDepth;}
+        this.color=c;this.depth=d;
+        boolean eye=isEye(c);
+        if(eye && scene!=null){
+            // The world is finished. Its depth must not travel to main memory, and
+            // every pixel of the eye picture is about to be replaced.
+            if(!scene.isClosed() && !sceneDepth.isClosed()) Gles.discard(scene.target(),sceneDepth.target(),false,true);
+            scene=null;
+        }
+        if(d!=null && cm==0 && dm==0 && isScene(c)){scene=c;sceneDepth=d;}
+        // Minecraft lays the outlines of glowing entities over the world even when there are
+        // none. Find out before it interrupts the world's own pass.
+        waiting=!wipe && d==null && name!=null && isScene(c) && "Blit render target".equals(name.get());
+        colorMip=cm;depthMip=dm;
+        if(!waiting) begin(wipe,with,wipeDepth,far);
+    }
+    private final VoxyDevice.Texture color,depth;
+    private final int colorMip,depthMip;
+    private boolean waiting;
+    private static VoxyDevice.Texture scene,sceneDepth;
+    private static boolean isEye(VoxyDevice.Texture t){return t.role==1;}
+    private static boolean isScene(VoxyDevice.Texture t){return t.role==2;}
+    private void begin(boolean wipe,int with,boolean wipeDepth,float far){
+        waiting=false;
+        if(isEye(color) && colorMip==0) Gles.discard(color.target(),0,true,false);
+        fbo=Gles.beginPass(color.target(),depth==null?0:depth.target(),colorMip,depthMip,color.getWidth(colorMip),color.getHeight(colorMip),wipe,with,wipeDepth,far);
         if(fbo==0) throw new IllegalStateException("Incomplete framebuffer");
+    }
+    private void begin(){if(waiting) begin(false,0,false,1);}
+    // Laying a fully transparent picture over another changes nothing.
+    private boolean pointless(){
+        if(!waiting || !pipeline.getLocation().toString().equals("minecraft:pipeline/entity_outline_blit")) return false;
+        var source=textures.get("InSampler");
+        if(source==null) return false;
+        var t=target(source.view);
+        return t.clearing && t.clearColor>>>24==0;
     }
     private static VoxyDevice.Texture target(GpuTextureView v){
         if(v.isClosed()) throw new IllegalArgumentException("Invalid pass target");
@@ -68,9 +107,10 @@ final class Pass implements RenderPass {
     }
     private void check(){
         gl.check();
-        if(fbo==0) throw new IllegalStateException("Closed pass");
+        if(fbo==0 && !waiting) throw new IllegalStateException("Closed pass");
     }
     public void close(){
+        waiting=false;
         if(fbo==0) return;
         check();
         int error=Gles.endPass(fbo);
@@ -80,9 +120,11 @@ final class Pass implements RenderPass {
     }
     // A mod's own OpenGL calls can fail inside a pass. That must not end the game.
     private static final boolean MODS=Boolean.getBoolean("voxy.mods");
+    // The headset only samples errors, so an old one can surface here.
+    private static final boolean TOLERANT=MODS || Boolean.getBoolean("voxy.quest");
     private static int reports;
     private static void report(String error){
-        if(!MODS) throw new IllegalStateException(error);
+        if(!TOLERANT) throw new IllegalStateException(error);
         if(reports++<20) stage(error);
     }
     private static void stage(String value){
@@ -90,8 +132,8 @@ final class Pass implements RenderPass {
     }
     public void pushDebugGroup(Supplier<String> name){check();}
     public void popDebugGroup(){check();}
-    public void enableScissor(int x,int y,int w,int h){check();Gles.scissor(x,y,w,h);}
-    public void disableScissor(){check();Gles.scissor(0,0,-1,0);}
+    public void enableScissor(int x,int y,int w,int h){check();begin();Gles.scissor(x,y,w,h);}
+    public void disableScissor(){check();begin();Gles.scissor(0,0,-1,0);}
     public void setPipeline(RenderPipeline p){
         check();
         pipeline=p;
@@ -121,8 +163,8 @@ final class Pass implements RenderPass {
             if(block>=0){
                 if(data.offset()>Integer.MAX_VALUE || data.length()>Integer.MAX_VALUE){
                     flushCommands();
-                    Gles.uniform(block,encoder.buffer(data).id,data.offset(),data.length());
-                }else emit(-1,encoder.buffer(data).id,block,(int)data.offset(),(int)data.length(),0);
+                    Gles.uniform(block,encoder.buffer(data).id(),data.offset(),data.length());
+                }else emit(-1,encoder.buffer(data).id(),block,(int)data.offset(),(int)data.length(),0);
             }
         }
     }
@@ -151,10 +193,13 @@ final class Pass implements RenderPass {
     /** Returns false when this device cannot run the pipeline's shader. */
     private boolean prepare(int base){
         check();
+        begin();
         // Upload first. Binding a buffer and then changing it can leave the
         // driver drawing from the old contents.
         encoder.flushUploads();
-        var program=programs.compile(pipeline,null);
+        return prepare(base,programs.compile(pipeline,null));
+    }
+    private boolean prepare(int base,Programs.Program program){
         int id=program.id;
         if(id==0) return false;
         if(pipeline!=applied){
@@ -187,7 +232,7 @@ final class Pass implements RenderPass {
         if(uniformsDirty) for(var u:uniforms.entrySet()){
             var s=u.getValue();
             int block=program.location(u.getKey(),true);
-            if(block>=0) Gles.uniform(block,encoder.buffer(s).id,s.offset(),s.length());
+            if(block>=0) Gles.uniform(block,encoder.buffer(s).id(),s.offset(),s.length());
         }
         uniformsDirty=false;
         if(!rebind) return;
@@ -210,7 +255,7 @@ final class Pass implements RenderPass {
             var texture=target(binding.view);
             int kind=(texture.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0
                 ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;
-            Gles.bind(program.assign(location,slot),slot++,kind,texture.id,binding.sampler.id);
+            Gles.bind(program.assign(location,slot),slot++,kind,texture.id(),binding.sampler.id);
         }
     }
     // All callers have checked the owning thread. Whole vertex/index
@@ -219,7 +264,12 @@ final class Pass implements RenderPass {
         var b=(VoxyDevice.Buffer)buffer;
         if(b.isClosed() || b.mapped || b.size()<=0)
             throw new IllegalStateException("Invalid draw buffer");
-        return b.id;
+        return b.id();
+    }
+    private static int indices(GpuBuffer buffer){
+        var b=(VoxyDevice.Buffer)buffer;
+        if(b.isClosed() || b.mapped || b.size()<=0) throw new IllegalStateException("Invalid draw buffer");
+        return b.indices();
     }
     private void vertices(int base){
         var format=pipeline.getVertexFormat();
@@ -292,7 +342,7 @@ final class Pass implements RenderPass {
             reported=true;
         }
     }
-    public void draw(int first,int count){if(prepare(0)) submit(0,0,first,count,1);}
+    public void draw(int first,int count){if(!pointless() && prepare(0)) submit(0,0,first,count,1);}
     public void drawIndexed(int base,int first,int count,int instances){
         if(first<0 || count<0 || ((long)first+count)*indexType.c>index.size())
             throw new IllegalArgumentException("Index buffer range");
@@ -306,13 +356,99 @@ final class Pass implements RenderPass {
         }
         submit(whole(index),indexType.c,first,count,instances);
     }
+    private static int[] draws=new int[9*1024];
+    private GpuBufferSlice captured;
+    private String capturedName;
+    /** Draw a whole terrain layer at once. False draws nothing and uses the general path. */
+    private <T> boolean sections(Collection<RenderPass.a<T>> list,GpuBuffer shared,VertexFormat.a type,T context){
+        var program=programs.compile(pipeline,null).sections;
+        if(program==null || program.id==0 || list.isEmpty() || pipeline.getVertexFormat().getVertexSize()!=32) return false;
+        if(list instanceof SectionDraws<?> s) return layer(s,program,shared,type,context);
+        if(draws.length<list.size()*9) draws=new int[Math.max(list.size()*9,draws.length*2)];
+        int[] out=draws;
+        int n=0;
+        boolean ordered=false;
+        GpuBufferSlice first=null;
+        String name=null;
+        GpuBuffer lastIndex=null;
+        int lastId=0;
+        // The transforms sit together in one streamed buffer. Read them from its CPU copy.
+        for(var d:list){
+            if(d.a()!=0 || d.g()==null || !(d.b() instanceof VoxyDevice.Buffer b) || b.section<0) return false;
+            captured=null;
+            d.g().accept(context,(key,slice)->{captured=slice;capturedName=key;});
+            if(captured==null) return false;
+            var values=((VoxyDevice.Buffer)captured.buffer()).streamed();
+            if(values==null) return false;
+            if(first==null){first=captured;name=capturedName;}
+            var ib=d.c()==null?shared:d.c();
+            var it=d.d()==null?type:d.d();
+            if(((long)d.e()+d.f())*it.c>ib.size() || d.e()<0 || d.f()<0) throw new IllegalArgumentException("Index buffer range");
+            if(ib!=lastIndex){
+                if(lastIndex!=null) ordered=true;
+                lastIndex=ib;
+                lastId=indices(ib);
+            }
+            if(d.c()!=null) ordered=true;
+            int at=(int)captured.offset();
+            out[n]=b.section;out[n+1]=lastId;out[n+2]=it.c;out[n+3]=d.e();out[n+4]=d.f();
+            out[n+5]=values.getInt(at+80);out[n+6]=values.getInt(at+84);out[n+7]=values.getInt(at+88);
+            out[n+8]=program.sectionOffset?0:values.getInt(at+64);
+            n+=9;
+        }
+        uniforms.put(name,first); // What all sections share: the camera and the atlas size.
+        return submit(program,out,n,ordered);
+    }
+    // The same from plain arrays, which hold the whole layer already.
+    private boolean layer(SectionDraws<?> s,Programs.Program program,GpuBuffer shared,VertexFormat.a type,Object context){
+        int count=s.length;
+        if(program.sectionOffset || !(context instanceof GpuBufferSlice[] common) || common.length==0) return false;
+        if(draws.length<count*9) draws=new int[Math.max(count*9,draws.length*2)];
+        int[] out=draws;
+        int n=0;
+        boolean ordered=false;
+        int sharedId=0;
+        for(int i=0;i<count;i++){
+            int from=s.reversed?count-1-i:i;
+            if(!(s.vertices[from] instanceof VoxyDevice.Buffer b) || b.section<0) return false;
+            var own=(GpuBuffer)s.indices[from];
+            var it=own==null?type:(VertexFormat.a)s.types[from];
+            if((long)s.counts[from]*it.c>(own==null?shared:own).size()) throw new IllegalArgumentException("Index buffer range");
+            int id;
+            if(own!=null){ordered=true;id=indices(own);}
+            else id=sharedId!=0?sharedId:(sharedId=whole(shared));
+            out[n]=b.section;out[n+1]=id;out[n+2]=it.c;out[n+3]=0;out[n+4]=s.counts[from];
+            System.arraycopy(s.values,from*4,out,n+5,4);
+            n+=9;
+        }
+        uniforms.put("ChunkSection",common[0]);
+        return submit(program,out,n,ordered);
+    }
+    private boolean submit(Programs.Program program,int[] out,int n,boolean ordered){
+        int block=program.location("VoxySections",true);
+        if(block<0) return false;
+        uniformsDirty=rebind=true;
+        encoder.flushUploads();
+        configure(program.id);
+        bindResources(program);
+        Gles.vertexStream(0,32,0,encoder.layouts.computeIfAbsent(pipeline.getVertexFormat(),Pass::layout));
+        boolean drawn=Gles.drawSections(out,n,mode,32,block,ordered);
+        applied=null;boundFormat=null;boundVertex=null;
+        uniformsDirty=rebind=true;
+        if(!drawn) throw new IllegalStateException("Terrain batch failed");
+        if(!terrain) stage("GLES terrain draw "+n/9+" sections");
+        terrain=true;
+        return true;
+    }
     public <T> void drawMultipleIndexed(Collection<RenderPass.a<T>> list,GpuBuffer shared,VertexFormat.a type,
                                        Collection<String> dynamic,T context){
         check();
+        begin();
         // External setup before a multi-draw may have changed GL state.
         applied=null;
         boundFormat=null;
         if(programs.compile(pipeline,null).id==0) return;
+        if(sections(list,shared,type,context)) return;
         boolean raw=MODS && !pipeline.getLocation().toString().endsWith("_terrain");
         try{
             for(var d:list){

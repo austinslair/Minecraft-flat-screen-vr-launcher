@@ -104,6 +104,7 @@ JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass loop){
     }
     current->state={};
     eglSwapBuffers(display,surface);
+    current->endFrame();
     return true;
 }
 }
