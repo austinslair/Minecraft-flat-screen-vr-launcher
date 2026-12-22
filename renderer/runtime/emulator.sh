@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the same app on a clean CI emulator, including service isolation.
-set -euo pipefail
+set -eEuo pipefail
+trap 'echo "Failed at line $LINENO: $BASH_COMMAND"' ERR
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -131,6 +132,12 @@ for i in {1..64}; do
         adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log > client.log || adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/demo/logs/latest.log > client.log
         if grep -F "Cannot swap buffers" client.log; then exit 1; fi
       fi
+      # The loading screen also draws frames, but a tap on it does nothing.
+      for menu_wait in {1..60}; do
+        if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+        sleep 1
+      done
+      sleep 3
       if grep -iq 'content-desc="Minecraft desktop"' screen.xml; then
         adb exec-out screencap -p > welcome.png
         read -r px py < <(python3 renderer/client/tap.py)
