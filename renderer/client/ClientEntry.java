@@ -13,6 +13,17 @@ public final class ClientEntry {
         Files.writeString(Path.of("client-history"),value+"\n",java.nio.file.StandardOpenOption.CREATE,
                           java.nio.file.StandardOpenOption.APPEND);
         System.err.println("VoxyClient "+value);
+        time(value);
+    }
+    // Seconds since Java started. Fabric loads a second copy of this class, so
+    // the start time lives in a system property.
+    public static void time(String value) throws java.io.IOException {
+        if(value.startsWith("GLES cache") || value.startsWith("GLES uniform") || value.startsWith("GLES sampler")) return;
+        long begin=Long.getLong("voxy.begin",0);
+        if(begin==0) System.setProperty("voxy.begin",Long.toString(begin=System.currentTimeMillis()));
+        long ms=System.currentTimeMillis()-begin;
+        Files.writeString(Path.of("client-timing"),ms/1000+"."+ms/100%10+" "+value+"\n",
+            java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
     }
     private static void verifyEvents() throws Exception {
         glfwInitHint(GLFW_PLATFORM,GLFW_PLATFORM_NULL);

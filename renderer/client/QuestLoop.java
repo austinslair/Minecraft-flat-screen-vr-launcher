@@ -9,7 +9,17 @@ public final class QuestLoop {
     private static boolean inLoadingTick,enteredWorld;
     private static Object client;
     private static Method tick;
-    private static boolean advance;
+    private static boolean advance,loaded;
+    // Minecraft draws hundreds of frames while it still loads textures. Vivecraft
+    // needs finished atlases, so VR waits until the loading screen is gone.
+    private static boolean loaded(Object mc) throws java.io.IOException {
+        if(!loaded && ((net.minecraft.class_310)mc).method_18506()==null){
+            loaded=true;
+            ClientEntry.time("Minecraft menu ready");
+            java.nio.file.Files.writeString(java.nio.file.Path.of("client-ready"),"");
+        }
+        return loaded;
+    }
     // Render thread only. Both eyes share one allowance. Direct drains from
     // shutdown and level teardown bypass it and the render queue is untouched.
     private static boolean budgeting;
@@ -68,6 +78,7 @@ public final class QuestLoop {
             return;
         }
         client=mc;advance=delta;
+        loaded(mc);
         try{
             if(!Gles.xrFrame()){
                 if(FRAME.valid()){
@@ -90,6 +101,11 @@ public final class QuestLoop {
         return takePair();
     }
     public static long[] render(int width,int height,float[] poses,float[] controls) throws Throwable {
+        if(!VRState.VR_INITIALIZED && !loaded(client)){
+            VRState.VR_ENABLED=false;
+            invoke();
+            return null;
+        }
         uploaded=0;rebuilt=false;
         FRAME.locate(width,height,poses);
         QuestRenderer.ready=null;
@@ -117,8 +133,25 @@ public final class QuestLoop {
         }else invoke();
         // Vivecraft deliberately delays initialization for one connecting frame.
         if(!VRState.VR_INITIALIZED && VRState.VR_ENABLED) return null;
-        if(!VRState.VR_INITIALIZED) throw new IllegalStateException("Vivecraft initialization failed. See latest.log");
+        if(!VRState.VR_INITIALIZED){
+            // Vivecraft already shows its own error screen. Return to the desktop
+            // window, where the player can read it, and keep it for Export log.
+            java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),"\nVivecraft did not start: "+failure(mc.field_1755)+"\n",
+                java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
+            QuestProvider.clearControls();
+            FRAME.invalidate();
+            Gles.exitVr();
+            return null;
+        }
         return takePair();
+    }
+    private static String failure(Object screen){
+        try{
+            var field=screen.getClass().getDeclaredField("error");
+            field.setAccessible(true);
+            String text=((net.minecraft.class_2561)field.get(screen)).getString();
+            return text.substring(0,Math.min(1500,text.length()));
+        }catch(ReflectiveOperationException | RuntimeException e){return "see latest.log";}
     }
     private static long[] takePair(){
         var renderer=QuestRenderer.ready;

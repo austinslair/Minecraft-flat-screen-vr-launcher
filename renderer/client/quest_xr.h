@@ -489,7 +489,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_dev_voxyquest_runtime_XrProbe_startLoa
     JavaVM* vm=nullptr;
     env->GetJavaVM(&vm);
     info.applicationVM=vm;
-    info.applicationContext=env->NewGlobalRef(context); // The loader may keep it.
+    static jobject kept=nullptr; // The loader may keep it.
+    if(!kept) kept=env->NewGlobalRef(context);
+    info.applicationContext=kept;
     XrResult ready=xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",reinterpret_cast<PFN_xrVoidFunction*>(&init));
     if(ready==XR_SUCCESS) ready=init(reinterpret_cast<XrLoaderInitInfoBaseHeaderKHR*>(&info));
     uint32_t count=0;

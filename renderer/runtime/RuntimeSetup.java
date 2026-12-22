@@ -184,7 +184,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
                         error=line.substring(0,Math.min(180,line.length()));
                         frames="";
                         count=0;
-                    }else if(!error.isEmpty() && line.startsWith("at ") && count++<3){
+                    }else if(!error.isEmpty() && line.startsWith("at ") && count++<8){
                         frames+="\n"+line.substring(0,Math.min(125,line.length()));
                     }else if(!error.isEmpty() && line.startsWith("[")) break;
                 }

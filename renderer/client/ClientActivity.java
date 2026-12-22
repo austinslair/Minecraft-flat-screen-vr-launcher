@@ -158,7 +158,9 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         @Override public void onCreate(android.os.Bundle state){
             super.onCreate(state);
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            try{enter();entered=true;}catch(UnsatisfiedLinkError missing){setResult(2);finish();}
+            // Loads the headset runtime again on this Android thread if an earlier VR
+            // session unloaded it. The game thread may not be able to.
+            try{XrProbe.startLoader(getApplicationContext());enter();entered=true;}catch(UnsatisfiedLinkError missing){setResult(2);finish();}
         }
         @Override protected void onDestroy(){
             if(entered) leave();

@@ -141,6 +141,10 @@ for i in {1..64}; do
       done
       adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-history > history.txt
       tail -18 history.txt | cut -c1-240
+      echo "Startup timing"
+      adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-timing | head -40 | cut -c1-120
+      adb logcat -d -s VoxySetup:I | tail -2
+      grep -q "Minecraft menu ready" <(adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-timing)
       grep -E "^(GLES|Starting|Minecraft|GLFW|LWJGL|Pipeline .*failed|ERROR:)" history.txt | cut -c1-240 | sort -u | head -90 || true
       adb logcat -d -s VoxyWindow:I AndroidRuntime:E | tail -40
       grep -Fxq "LWJGL core loaded" history.txt

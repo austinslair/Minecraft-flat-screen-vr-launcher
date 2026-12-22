@@ -74,10 +74,10 @@ public final class RuntimeService extends Service {
                             continue;
                         }
                         if(firstFrame==0 && stage.startsWith("GLES presented")) firstFrame=now-begin;
-                        if(!menu && stage.startsWith("GLES presented 300")){
+                        if(!menu && Files.exists(root.resolve("client-ready"))){
                             menu=true;
                             startup="Setup "+setupMs/1000+" s   ·   First frame "+firstFrame/1000+
-                                " s   ·   300 frames "+(now-begin)/1000+" s";
+                                " s   ·   Menu "+(now-begin)/1000+" s";
                             android.util.Log.i("VoxySetup",startup);
                         }
                         else if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
@@ -118,7 +118,7 @@ public final class RuntimeService extends Service {
                     current+"  ·  "+((now-(worldStart==0?begin:worldStart))/1000)+" s";
                 if(monitoring && !label.equals(last)) report(ui,0,label);
                 last=label;
-                try{Thread.sleep(1000);}catch(InterruptedException stop){return;}
+                try{Thread.sleep(menu?1000:250);}catch(InterruptedException stop){return;}
             }
         },"client-progress").start();
     }
@@ -202,6 +202,8 @@ public final class RuntimeService extends Service {
             Files.deleteIfExists(root.resolve("stage"));
             Files.deleteIfExists(root.resolve("client-stage"));
             Files.deleteIfExists(root.resolve("client-history"));
+            Files.deleteIfExists(root.resolve("client-ready"));
+            Files.deleteIfExists(root.resolve("client-timing"));
             Files.deleteIfExists(root.resolve("hotspot.log"));
             long begin=SystemClock.elapsedRealtime();
             prepare(root,ui);

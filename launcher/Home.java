@@ -392,7 +392,13 @@ public final class Home extends Activity {
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VoxyQuest-session.txt"),7);}
         catch(ActivityNotFoundException e){notifyUser("No document picker available.");}
     }
-    private static void append(OutputStream out,File file,String title) throws IOException {
+    private void append(OutputStream out,String name,String title) throws IOException {
+        File file=null;
+        for(String v:VERSIONS){
+            File f=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),name);
+            if(f.isFile() && (file==null || f.lastModified()>file.lastModified()))file=f;
+        }
+        if(file==null)return;
         try(RandomAccessFile log=new RandomAccessFile(file,"r")){
             out.write(("\n"+title+"\n").getBytes("UTF-8"));
             log.seek(Math.max(0,log.length()-65536));
@@ -409,18 +415,9 @@ public final class Home extends Activity {
                 byte[] buf=new byte[4096];int n;
                 while((n=in.read(buf))!=-1)out.write(buf,0,n);
                 // Frame timing and headset hints only. The VR session writes no game text.
-                File session=null;
-                for(String v:VERSIONS){
-                    File f=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),"valley.log");
-                    if(f.isFile() && (session==null || f.lastModified()>session.lastModified()))session=f;
-                }
-                if(session!=null)append(out,session,"Last VR session");
-                File probe=null;
-                for(String v:VERSIONS){
-                    File f=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),"openxr.log");
-                    if(f.isFile() && (probe==null || f.lastModified()>probe.lastModified()))probe=f;
-                }
-                if(probe!=null)append(out,probe,"Headset OpenXR check");
+                append(out,"client-timing","Startup, seconds since Java started");
+                append(out,"valley.log","Last VR session");
+                append(out,"openxr.log","Headset OpenXR check");
                 runOnUiThread(()->notifyUser("Session report saved."));
             }catch(Exception e){runOnUiThread(()->notifyUser("Could not save the report."));}
         });
