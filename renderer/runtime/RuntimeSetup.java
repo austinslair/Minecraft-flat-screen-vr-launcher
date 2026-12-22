@@ -111,7 +111,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
             startedAt = System.currentTimeMillis();
             start.setEnabled(false);
             status.setText("Starting isolated runtime…");
-            bound = bindService(new Intent(this,RuntimeService.class),this,BIND_AUTO_CREATE);
+            bound = bindService(new Intent(this,RuntimeService.class),this,BIND_AUTO_CREATE|BIND_IMPORTANT);
             if (!bound) {
                 status.append("\nCould not start the Android service.");
                 release();

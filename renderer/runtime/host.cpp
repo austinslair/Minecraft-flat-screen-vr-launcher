@@ -45,7 +45,7 @@ string launch(const string& root,const string& home,const string& natives,std::v
     using Create=jint(JNICALL *)(JavaVM**,void**,void*);
     auto create=reinterpret_cast<Create>(dlsym(jvm,"JNI_CreateJavaVM"));
     if(!create) return dlerror();
-    string options[]={"-Xms256m","-Xmx1536m","-XX:ActiveProcessorCount=4","-Duser.dir="+root,"-Xrs","-Djava.awt.headless=true",
+    string options[]={"-Xms1g","-Xmx1536m","-XX:ActiveProcessorCount=4","-Duser.dir="+root,"-Xrs","-Djava.awt.headless=true",
         "-XX:ErrorFile="+root+"/hotspot.log",
         "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
@@ -63,10 +63,12 @@ string launch(const string& root,const string& home,const string& natives,std::v
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});
     for(auto& option:platform) flags.push_back({option.data(),nullptr});
-    // Keep C1 and C2, but limit background compilation on the four-core
-    // client while chunk builders and the integrated server are busy.
-    string compilers="-XX:CICompilerCount=2";
-    flags.push_back({compilers.data(),nullptr});
+    // One C1 and two C2 threads. A single C2 thread left most of startup
+    // running slow code. They sleep once the game is compiled.
+    // Minecraft, Fabric and mods load about 15,000 classes. Verifying each one
+    // again takes seconds and mods already run with full access to the game.
+    string startup[]={"-XX:CICompilerCount=3","-XX:-BytecodeVerificationRemote"};
+    for(auto& option:startup) flags.push_back({option.data(),nullptr});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;
