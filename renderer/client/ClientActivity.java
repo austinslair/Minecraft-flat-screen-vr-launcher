@@ -273,6 +273,21 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         output.getHolder().addCallback(this);
         output.getHolder().setFixedSize(gameWidth,gameHeight);
         start.setEnabled(false);
+        fastDisplay();
+    }
+    // A window otherwise stays at the display's usual rate, and VSync holds the game to it.
+    private void fastDisplay(){
+        android.view.Display display=getWindowManager().getDefaultDisplay();
+        android.view.Display.Mode now=display.getMode(),best=now;
+        for(android.view.Display.Mode mode:display.getSupportedModes()){
+            if(mode.getPhysicalWidth()==now.getPhysicalWidth() && mode.getPhysicalHeight()==now.getPhysicalHeight()
+                && mode.getRefreshRate()>best.getRefreshRate() && mode.getRefreshRate()<121) best=mode;
+        }
+        android.util.Log.i("VoxyWindow","Display "+now.getRefreshRate()+" Hz, best "+best.getRefreshRate()+" Hz");
+        if(best==now) return;
+        android.view.WindowManager.LayoutParams wanted=getWindow().getAttributes();
+        wanted.preferredDisplayModeId=best.getModeId();
+        getWindow().setAttributes(wanted);
     }
     // The game always has the shape of the window, so there are no borders.
     // Minecraft doubles its interface at 640x480, so no shape goes below that.

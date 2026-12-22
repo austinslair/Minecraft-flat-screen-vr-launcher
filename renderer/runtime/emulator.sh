@@ -483,10 +483,11 @@ if [[ $part == essential ]]; then
   game "cat logs/latest.log" > essential.log || true
   game "cat window.log" || true
   grep -E "[Ee]xception|[[:space:]]at .*essential" essential.log | cut -c1-210 | head -40 || true
-  grep -q "[[:space:]]- essential " essential.log
+  grep -qE "Reloading ResourceManager: .*[ ,]essential(,|$)" essential.log
   game "cat client-timing" | grep "Minecraft menu ready"
   adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
-  if grep -E "Error occurred in method|UnsatisfiedLinkError|ClassCastException" essential.log; then exit 1; fi
+  # On its own thread Essential looks for the Discord app, which Android does not have.
+  if grep -v "Essential Thread" essential.log | grep -E "Error occurred in method|UnsatisfiedLinkError|ClassCastException"; then exit 1; fi
   echo "Essential verified."
   exit 0
 fi
