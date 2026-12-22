@@ -8,7 +8,7 @@ Choose Minecraft 1.21.11, 1.21.10 or 1.21.8. Each version has a separate game fo
 
 Desktop FPS follows Minecraft's own video settings. With VSync on it matches the headset refresh rate. Turn VSync off and set Max Framerate to Unlimited to uncap it. VR always runs at the headset refresh rate. Settings > Export log includes VR frame timing and whether Meta Super Resolution is on.
 
-This build installs as `dev.voxyquest.launcher`. Older test builds (`dev.voxyquest.fresh` and `dev.voxyquest.meadow`) stay installed beside it. It does not import their accounts, mods or worlds. Uninstalling clears an app's private data.
+This build installs as `dev.voxyquest.voxygles`. Older test builds (`dev.voxyquest.launcher`, `dev.voxyquest.fresh` and `dev.voxyquest.meadow`) stay installed beside it. It does not import their accounts, mods or worlds. Uninstalling clears an app's private data.
 
 ## Build
 
