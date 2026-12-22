@@ -1,3 +1,4 @@
+import dev.voxyquest.runtime.SectionDraws;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -34,7 +35,9 @@ public final class VoxyDevice implements GpuDevice {
     public void close(){transfers.close();programs.clear();gl.close();}
 
     private int streamBytes;
-    final class Buffer extends GpuBuffer {
+    final class Buffer extends GpuBuffer implements Gles.Resource {
+        // A mod is about to use this buffer directly and may change it.
+        @Override public int voxyTexture(){transfers.flushUploads();gpuWritten();return id();}
         // Only CPU-produced streaming data. Fall back permanently after
         // a GPU copy into this buffer, so stale bytes can never be uploaded.
         private ByteBuffer shadow;
@@ -42,43 +45,110 @@ public final class VoxyDevice implements GpuDevice {
         ByteBuffer stream(long offset,long length){
             if(!eligible) return null;
             if(shadow==null){
-                if(streamBytes+size()>8*1024*1024){
+                if(streamBytes+size()>24*1024*1024){
                     eligible=false;
                     return null;
                 }
-                shadow=ByteBuffer.allocateDirect((int)size());
+                shadow=ByteBuffer.allocateDirect((int)size()).order(java.nio.ByteOrder.nativeOrder());
                 streamBytes+=shadow.capacity();
             }
             return shadow.slice((int)offset,(int)length);
         }
         void gpuWritten(){
             eligible=false;
+            small=null;
             if(shadow!=null){
                 streamBytes-=shadow.capacity();
                 shadow=null;
             }
         }
-        int id;
+        /** What the CPU last streamed here, or null. Absolute reads only. */
+        ByteBuffer streamed(){return eligible?shadow:null;}
+        // The camera's place comes in a small buffer that is always rewritten as a whole.
+        private ByteBuffer small;
+        void remember(ByteBuffer data){
+            if(size()>256) return;
+            if(small==null) small=ByteBuffer.allocateDirect((int)size()).order(java.nio.ByteOrder.nativeOrder());
+            small.clear();
+            small.put(data.duplicate());
+        }
+        void forget(){small=null;}
+        /** The whole contents if the CPU knows them, or null. Absolute reads only. */
+        ByteBuffer known(){return eligible?shadow:small;}
+        private int name;
+        private boolean pooled,closed;
+        // A chunk section lives in one of the large shared buffers. It only gets a
+        // buffer of its own when something other than the terrain batch asks for it.
+        int section=-1;
+        private int kind;
+        int id(){
+            if(name==0 && section>=0){
+                name=Gles.copySection(section,size());
+                if(name==0) throw new IllegalStateException("Buffer allocation failed: "+size());
+            }
+            return name;
+        }
+        private void forgetName(){
+            if(name!=0) Gles.releaseBuffer(name);
+            name=0;
+        }
+        /** What a terrain batch calls these indices: a buffer, or below zero a part of a shared one. */
+        int indices(){return kind==INDICES && section>=0 && name==0?-1-section:id();}
+        boolean replaceSection(ByteBuffer data){
+            int next=addSection(data,kind);
+            if(next<0) return false;
+            SectionDraws.changes++;Gles.removeSection(section);
+            section=next;
+            forgetName();
+            return true;
+        }
+        void rewrite(ByteBuffer data){
+            int fresh=Gles.refill(id(),pooled?size():0,size(),data);
+            if(fresh==0) throw new IllegalStateException("Buffer rewrite failed");
+            name=fresh;
+            pooled=true;
+            if(section>=0){SectionDraws.changes++;Gles.removeSection(section);section=-1;}
+        }
         boolean mapped;
+        Buffer(int section,int kind,int usage,long size){
+            super(usage,size);
+            this.section=section;
+            this.kind=kind;
+        }
         Buffer(int usage,long size,ByteBuffer data){
             super(usage,size);
             gl.check();
-            eligible=data==null && size<=1024*1024 && (usage&USAGE_MAP_WRITE)!=0
+            eligible=data==null && size<=4*1024*1024 && (usage&USAGE_MAP_WRITE)!=0
                 && (usage&USAGE_MAP_READ)==0;
-            id=Gles.buffer(size,data);
-            if(id==0) throw new IllegalStateException("Buffer allocation failed: "+size);
+            name=Gles.buffer(size,data);
+            if(name==0) throw new IllegalStateException("Buffer allocation failed: "+size);
         }
-        public boolean isClosed(){return id==0;}
+        public boolean isClosed(){return closed;}
         public void close(){
             if(mapped) throw new IllegalStateException("Close mapping first");
-            if(id!=0){
+            if(!closed){
+                closed=true;
                 gl.check();
                 transfers.discard(this);
                 gpuWritten();
-                Gles.releaseBuffer(id);
-                id=0;
+                forgetName();
+                if(section>=0){SectionDraws.changes++;Gles.removeSection(section);section=-1;}
             }
         }
+    }
+    // The plain block format: 32 bytes, with the light coordinates at 24. A shader
+    // pack changes the format, so its sections keep separate buffers.
+    private static final int SECTION_USAGE=40,INDEX_USAGE=72;
+    private static final int INDICES=2,HOLES=3;
+    private static Texture atlas; // The block atlas, until the renderer has looked at it.
+    private static final boolean SECTIONS=!Boolean.getBoolean("voxy.separateSections") && VoxyDevice.class.getResource("/net/irisshaders/iris/Iris.class")==null;
+    private static int addSection(ByteBuffer data,int kind){
+        SectionDraws.changes++;
+        if(kind==HOLES && SECTIONS && atlas!=null){
+            if(!atlas.isClosed()) Gles.atlas(atlas.id(),atlas.getWidth(0),atlas.getHeight(0));
+            atlas=null;
+        }
+        return !SECTIONS?-1:kind==INDICES?Gles.addSection(data,1,-1,kind):Gles.addSection(data,32,24,kind);
     }
     public GpuBuffer createBuffer(Supplier<String> label,int usage,long bytes){
         return new Buffer(usage,bytes,null);
@@ -86,17 +156,55 @@ public final class VoxyDevice implements GpuDevice {
     public GpuBuffer createBuffer(Supplier<String> label,int usage,ByteBuffer src){
         var data=src.slice();
         if(!data.isDirect()) data=ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
+        String name=SECTIONS && (usage==SECTION_USAGE || usage==INDEX_USAGE) && label!=null?label.get():null;
+        if(name!=null && name.startsWith("Section vertex buffer")){
+            int kind=name.contains("translucent")?1:name.contains("cutout")?HOLES:0;
+            int section=addSection(data,kind);
+            if(section>=0) return new Buffer(section,kind,usage,data.remaining());
+        }
+        if(name!=null && name.startsWith("Section index buffer")){
+            int section=addSection(data,INDICES);
+            if(section>=0) return new Buffer(section,INDICES,usage,data.remaining());
+        }
         return new Buffer(usage,data.remaining(),data);
     }
+    // Shader mods remember texture numbers and use them on their own.
+    private static final boolean DEFER=!Boolean.getBoolean("voxy.separateSections") && VoxyDevice.class.getResource("/net/irisshaders/iris/Iris.class")==null;
     final class Texture extends GpuTexture implements Gles.Resource {
-        public int voxyTexture(){gl.check();return id;}
-        int id;
+        public int voxyTexture(){gl.check();return id();}
+        private int name;
+        final int role; // 1 is a finished eye picture, 2 is where Vivecraft draws the world.
+        /** The texture for anything but a whole new pass, with its contents up to date. */
+        int id(){
+            if(clearing) settle();
+            return name;
+        }
+        // Minecraft clears targets that it often leaves unused, in the middle of drawing
+        // the world. On a tiled GPU each of those costs a full store and load of the
+        // picture. So a clear waits for the next pass, or never happens.
+        boolean clearing;
+        int clearColor;
+        float clearDepth;
+        boolean depth(){return getFormat()==TextureFormat.DEPTH32;}
+        void clearLater(int color,float depth){
+            clearing=true;clearColor=color;clearDepth=depth;
+            if(!DEFER) settle();
+        }
+        private void settle(){
+            clearing=false;
+            if(name!=0 && !Gles.clear(depth()?0:name,clearColor,depth()?name:0,clearDepth,0,0,-1,-1))
+                throw new IllegalStateException("Framebuffer clear failed");
+        }
+        /** For a pass that takes over the waiting clear itself. */
+        int target(){clearing=false;return name;}
         final int physicalLevels;
         int mip(int level){return Math.min(physicalLevels-1,level);}
         Texture(int usage,String label,TextureFormat format,int w,int h,int layers,int levels){
             super(usage,label,format,w,h,
                 (usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0 && layers==1?6:layers,levels);
             gl.check();
+            if(label!=null && label.endsWith("textures/atlas/blocks.png")) atlas=this;
+            role=label==null?0:label.startsWith("L Eye") || label.startsWith("R Eye")?1:label.startsWith("3D Render")?2:0;
             boolean cube=(usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
             if(cube && layers==1) layers=6;
             if(w<=0 || h<=0 || w>gl.maxTexture || h>gl.maxTexture || layers<1 ||
@@ -110,11 +218,20 @@ public final class VoxyDevice implements GpuDevice {
             };
             // Animation frames inherit the atlas level count, even beyond 1x1.
             physicalLevels=Math.min(levels,32-Integer.numberOfLeadingZeros(Math.max(w,h)));
-            id=Gles.texture(internal,w,h,layers,physicalLevels,cube);
-            if(id==0) throw new IllegalStateException("Texture allocation failed: "+label);
+            name=Gles.texture(internal,w,h,layers,physicalLevels,cube);
+            if(name==0) throw new IllegalStateException("Texture allocation failed: "+label);
         }
-        public boolean isClosed(){return id==0;}
-        public void close(){if(id!=0){gl.check();Gles.releaseTexture(id);id=0;}}
+        /** Trades pictures with a texture of the same kind. False changes nothing. */
+        boolean trade(Texture other){
+            if(!DEFER || other==this || clearing || other.clearing || name==0 || other.name==0 || getFormat()!=other.getFormat()
+                || getWidth(0)!=other.getWidth(0) || getHeight(0)!=other.getHeight(0) || getDepthOrLayers()!=1 || other.getDepthOrLayers()!=1
+                || physicalLevels!=1 || other.physicalLevels!=1) return false;
+            int mine=name;
+            name=other.name;other.name=mine;
+            return true;
+        }
+        public boolean isClosed(){return name==0;}
+        public void close(){if(name!=0){gl.check();Gles.releaseTexture(name);name=0;}}
     }
     public GpuTexture createTexture(Supplier<String> label,int usage,TextureFormat format,int w,int h,int layers,int levels){
         return createTexture(label==null?null:label.get(),usage,format,w,h,layers,levels);
@@ -137,7 +254,8 @@ public final class VoxyDevice implements GpuDevice {
             throw new IllegalArgumentException("Invalid texture view");
         return new View(texture,base,levels);
     }
-    final class Sampler extends fzf {
+    final class Sampler extends fzf implements Gles.Resource {
+        @Override public int voxyTexture(){return id;}
         private final AddressMode u,v;
         private final FilterMode min,mag;
         private final int anisotropy;

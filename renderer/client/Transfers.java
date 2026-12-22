@@ -1,5 +1,6 @@
 import dev.voxyquest.runtime.ClientEntry;
 import dev.voxyquest.runtime.ClientPlatform;
+import dev.voxyquest.runtime.GlBridge;
 import com.mojang.blaze3d.buffers.*;
 import com.mojang.blaze3d.systems.*;
 import com.mojang.blaze3d.textures.*;
@@ -11,7 +12,7 @@ import java.util.function.Supplier;
 import org.lwjgl.system.MemoryUtil;
 
 /** GLES 3 transfers for Minecraft 1.21.11. All native work runs on the owning thread. */
-final class Transfers implements CommandEncoder {
+final class Transfers implements CommandEncoder, GlBridge.Encoder {
     private final Gles gl;
     final IdentityHashMap<com.mojang.blaze3d.vertex.VertexFormat,int[]> layouts=new IdentityHashMap<>();
     // The x86 emulator exercises the GPU round trip. Never stall the headset
@@ -53,7 +54,7 @@ final class Transfers implements CommandEncoder {
         var b=pendingUpload;
         if(b==null) return;
         pendingUpload=null;
-        if(!Gles.write(b.id,start,b.stream(start,end-start)))
+        if(!Gles.write(b.id(),start,b.stream(start,end-start)))
             throw new IllegalStateException("Stream upload failed");
     }
     public void writeToBuffer(GpuBufferSlice dst,ByteBuffer src){
@@ -66,7 +67,17 @@ final class Transfers implements CommandEncoder {
             dirty(b,(int)dst.offset(),(int)dst.offset()+src.remaining());
             return;
         }
-        if(!Gles.write(b.id,dst.offset(),direct(src)))
+        // Minecraft and Vivecraft draw many shapes from one buffer that they rewrite
+        // before each draw. The Quest driver can keep reading the old contents, which
+        // put the VR menu on the floor's shape. A rewrite always gets new storage.
+        if(dst.offset()==0 && dst.length()==b.size()){
+            if(b.section>=0 && b.replaceSection(direct(src))) return;
+            b.rewrite(direct(src));
+            b.remember(src);
+            return;
+        }
+        b.forget();
+        if(!Gles.write(b.id(),dst.offset(),direct(src)))
             throw new IllegalStateException("Buffer write failed");
     }
     public void copyToBuffer(GpuBufferSlice src,GpuBufferSlice dst){
@@ -75,7 +86,7 @@ final class Transfers implements CommandEncoder {
         if(src.length()>dst.length()) throw new IllegalArgumentException("Buffer copy exceeds slice");
         flushUploads();
         b.gpuWritten();
-        if(!Gles.copy(a.id,src.offset(),b.id,dst.offset(),src.length()))
+        if(!Gles.copy(a.id(),src.offset(),b.id(),dst.offset(),src.length()))
             throw new IllegalStateException("Buffer copy failed");
     }
     public GpuBuffer.MappedView mapBuffer(GpuBuffer b,boolean read,boolean write){
@@ -88,7 +99,7 @@ final class Transfers implements CommandEncoder {
            (write && (b.usage()&GpuBuffer.USAGE_MAP_WRITE)==0))
             throw new IllegalArgumentException("Unsupported buffer map");
         var stream=read?null:b.stream(slice.offset(),slice.length());
-        var bytes=stream!=null?stream:Gles.map(b.id,slice.offset(),slice.length(),read,write);
+        var bytes=stream!=null?stream:Gles.map(b.id(),slice.offset(),slice.length(),read,write);
         if(bytes==null) throw new IllegalStateException("Buffer map failed");
         bytes.order(ByteOrder.nativeOrder());
         b.mapped=true;
@@ -108,7 +119,7 @@ final class Transfers implements CommandEncoder {
                     dirty(b,(int)slice.offset(),(int)(slice.offset()+slice.length()));
                     return;
                 }
-                if(!Gles.unmap(b.id)) throw new IllegalStateException("Buffer mapping invalidated");
+                if(!Gles.unmap(b.id())) throw new IllegalStateException("Buffer mapping invalidated");
             }
         };
     }
@@ -120,7 +131,7 @@ final class Transfers implements CommandEncoder {
     }
     private void upload(GpuTexture t,ByteBuffer data,int channels,int stride,
                         int level,int layer,int x,int y,int width,int height){
-        int id=texture(t).id;
+        int id=texture(t).id();
         if(level<0 || level>=t.getMipLevels() || layer<0 || layer>=t.getDepthOrLayers() ||
            width<=0 || height<=0 || x<0 || y<0 || x>t.getWidth(level)-width || y>t.getHeight(level)-height)
             throw new IllegalArgumentException("Texture upload outside destination");
@@ -150,7 +161,7 @@ final class Transfers implements CommandEncoder {
                 int scratch=Gles.texture(0x8058,1,1,1,1,false);
                 if(scratch==0) throw new IllegalStateException("No copy target");
                 try{
-                    if(!Gles.blit(texture(t).id,scratch,0,0,0,0,0,0,1,1,false))
+                    if(!Gles.blit(texture(t).id(),scratch,0,0,0,0,0,0,1,1,false))
                         throw new IllegalStateException("Texture copy failed");
                     try(var fence=createFence()){
                         if(!fence.awaitCompletion(1_000_000_000L)) throw new IllegalStateException("Copy timed out");
@@ -171,7 +182,7 @@ final class Transfers implements CommandEncoder {
     int attachment(GpuTexture t){
         if(t==null) return 0;
         if(t.getDepthOrLayers()!=1) throw new UnsupportedOperationException("Layered framebuffer");
-        return texture(t).id;
+        return texture(t).id();
     }
     public void clearColorTexture(GpuTexture t,int color){
         clearColorAndDepthTextures(t,color,null,1);
@@ -181,11 +192,27 @@ final class Transfers implements CommandEncoder {
     }
     public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z){
         if(t==null) Objects.requireNonNull(depth);
+        if((t==null || t.getDepthOrLayers()==1 && t.getMipLevels()==1) && (depth==null || depth.getDepthOrLayers()==1 && depth.getMipLevels()==1)){
+            if(t!=null) texture(t).clearLater(color,0);
+            if(depth!=null) texture(depth).clearLater(0,(float)z);
+            return;
+        }
         clearColorAndDepthTextures(t,color,depth,z,0,0,-1,-1); // Whole target, no scissor.
     }
     public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z,int x,int y,int w,int h){
         if(!Gles.clear(attachment(t),color,attachment(depth),(float)z,x,y,w,h))
             throw new IllegalStateException("Framebuffer clear failed");
+    }
+    // A mod is about to draw into this target with its own OpenGL calls.
+    public void foreignTarget(Object color,Object depth){
+        var c=texture((GpuTexture)color);
+        flushUploads();
+        if(Gles.beginPass(attachment(c),attachment((GpuTexture)depth),0,0,c.getWidth(0),c.getHeight(0),false,0,false,1)==0)
+            throw new IllegalStateException("Incomplete framebuffer");
+    }
+    public void foreignPipeline(Object pipeline){
+        flushUploads();
+        Pass.configure(0,(com.mojang.blaze3d.pipeline.RenderPipeline)pipeline);
     }
     // Fail at the first missing feature instead of placing blank frames in the swapchain.
     public RenderPass createRenderPass(Supplier<String> name,GpuTextureView color,OptionalInt clear){
@@ -193,7 +220,7 @@ final class Transfers implements CommandEncoder {
     }
     public RenderPass createRenderPass(Supplier<String> name,GpuTextureView color,OptionalInt clear,GpuTextureView depth,OptionalDouble z){
         gl.check();
-        return new Pass(this,gl,programs,color,clear,depth,z);
+        return new Pass(this,gl,programs,name,color,clear,depth,z);
     }
     public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level){
         copyTextureToBuffer(t,dst,offset,done,level,0,0,t.getWidth(level),t.getHeight(level));
@@ -208,7 +235,7 @@ final class Transfers implements CommandEncoder {
         var target=buffer(dst.slice(offset,4L*w*h));
         flushUploads();
         target.gpuWritten();
-        if(!Gles.readback(attachment(t),texture(t).mip(level),target.id,offset,x,y,w,h))
+        if(!Gles.readback(attachment(t),texture(t).mip(level),target.id(),offset,x,y,w,h))
             throw new IllegalStateException("Readback failed: "+t.getLabel());
         pending.addLast(new Readback(createFence(),done));
     }

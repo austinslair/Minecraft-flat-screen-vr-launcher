@@ -7,6 +7,7 @@
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
+#include "threads.h"
 
 namespace {
 using std::string;
@@ -41,21 +42,25 @@ string launch(const string& root,const string& home,const string& natives,std::v
 #ifdef __ANDROID__
     for(auto name:{"libverify.so","libjava.so","libjimage.so","libzip.so","libnet.so","libnio.so"})
         if(!open(name)) return dlerror();
+    // Java's font library needs this one, and Android does not search Java's folder for it.
+    // Loaded once, it is found by name. Only mods draw with Java's fonts.
+    dlopen((lib+"libfreetype.so").c_str(),RTLD_NOW|RTLD_LOCAL);
 #endif
     using Create=jint(JNICALL *)(JavaVM**,void**,void*);
     auto create=reinterpret_cast<Create>(dlsym(jvm,"JNI_CreateJavaVM"));
     if(!create) return dlerror();
-    string options[]={"-Xms256m","-Xmx1536m","-XX:ActiveProcessorCount=4","-Duser.dir="+root,"-Xrs","-Djava.awt.headless=true",
+    // A world of 32 chunks needs 1.2 GB by itself. With 1.5 GB the game stood still for a
+    // second again and again to clean up. Up to 16 chunks it still aims for 1.5 GB, see QuestLoop.
+    long memory=long(sysconf(_SC_PHYS_PAGES))/1024*sysconf(_SC_PAGESIZE)/1024; // MB
+    string heap="-Xmx"+string(memory>7000?"2560m":memory>5000?"2048m":"1536m");
+    string options[]={"-Xms1g",heap,"-XX:SoftMaxHeapSize=1536m","-XX:ActiveProcessorCount=4","-Duser.dir="+root,"-Xrs","-Djava.awt.headless=true",
         "-XX:ErrorFile="+root+"/hotspot.log",
         "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
     if(natives.empty()) return "Missing native libraries";
-    string platform[]={"--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
+    string platform[]={"--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED","--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
         "-javaagent:"+root+"/bootstrap.jar","-Djava.library.path="+natives,"-Dorg.lwjgl.librarypath="+natives,
-        "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true",
-        // World transitions can request a full GC while an XR frame is open.
-        // Let G1 perform that work concurrently. The pause target is advisory.
-        "-XX:+UseG1GC","-XX:+ExplicitGCInvokesConcurrent","-XX:MaxGCPauseMillis=35"
+        "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true"
 #ifdef __aarch64__
         ,"-Dvoxy.quest=true"
 #endif
@@ -63,14 +68,44 @@ string launch(const string& root,const string& home,const string& natives,std::v
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});
     for(auto& option:platform) flags.push_back({option.data(),nullptr});
-    // Keep C1 and C2, but limit background compilation on the four-core
-    // client while chunk builders and the integrated server are busy.
-    string compilers="-XX:CICompilerCount=2";
-    flags.push_back({compilers.data(),nullptr});
+    // At 120 Hz a frame lasts 8 ms. G1 stops the game for 15 to 40 ms every few
+    // seconds. Shenandoah does nearly all of that work beside the game. The menu
+    // deletes the trial file. After two starts that never got there, go back to G1.
+    const string trial=root+"/shenandoah-trial",off=root+"/shenandoah-off";
+    int starts=0;
+    if(auto file=std::fopen(trial.c_str(),"r")){
+        if(std::fscanf(file,"%d",&starts)!=1) starts=0;
+        std::fclose(file);
+    }
+    if(starts>=2) if(auto file=std::fopen(off.c_str(),"w")) std::fclose(file);
+    const bool smooth=access(off.c_str(),F_OK)!=0;
+    if(!smooth) std::remove(trial.c_str());
+    else if(auto file=std::fopen(trial.c_str(),"w")){
+        std::fprintf(file,"%d\n",starts+1);
+        std::fclose(file);
+    }
+    // Pacing holds back a thread that allocates quickly, which was the render thread
+    // whenever chunks arrived. The heap has room to spare without it.
+    string collector[]={"-XX:+UnlockExperimentalVMOptions",smooth?"-XX:+UseShenandoahGC":"-XX:+UseG1GC","-XX:+ExplicitGCInvokesConcurrent",
+        smooth?"-XX:ConcGCThreads=1":"-XX:MaxGCPauseMillis=10",smooth?"-XX:-ShenandoahPacing":"-XX:G1NewSizePercent=3",
+        // Shenandoah turns this on, and Android kills a process that asks for its memory policy.
+        "-XX:-UseNUMA",
+        // Five collections ran before the menu: one for class data, four to learn how
+        // the game allocates. The heap is nearly empty then.
+        "-XX:MetaspaceSize=192m",smooth?"-XX:ShenandoahInitFreeThreshold=30":"-XX:+UseTLAB"};
+    for(auto& option:collector) flags.push_back({option.data(),nullptr});
+    // One C1 and two C2 threads. A single C2 thread left most of startup
+    // running slow code. They sleep once the game is compiled.
+    // Minecraft, Fabric and mods load thousands of classes. Skip verifying each one,
+    // because mods already run with full access to the game.
+    string startup[]={"-XX:CICompilerCount=3","-XX:+UnlockDiagnosticVMOptions","-XX:-BytecodeVerificationRemote",
+        "-XX:+WhiteBoxAPI"}; // See Warmup.java.
+    for(auto& option:startup) flags.push_back({option.data(),nullptr});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;
     stage("OpenJDK startup");
+    threads::start();
     int status=create(&vm,reinterpret_cast<void**>(&env),&args);
     if(status!=JNI_OK) return "Java VM startup failed "+std::to_string(status);
     string result="OpenJDK could not run Minecraft";

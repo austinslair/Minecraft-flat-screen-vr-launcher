@@ -5,6 +5,7 @@ import java.lang.instrument.Instrumentation;
 import java.security.ProtectionDomain;
 import java.util.Properties;
 import jdk.internal.org.objectweb.asm.*;
+import org.lwjgl.glfw.GLFW;
 import static org.lwjgl.glfw.GLFW.*;
 
 /**
@@ -16,6 +17,9 @@ public final class ClientPlatform implements ClassFileTransformer {
     private static final String PLATFORM="dev/voxyquest/runtime/ClientPlatform";
     private static final String RENDER="com/mojang/blaze3d/systems/RenderSystem";
     private static final String DEVICE="(JIZLjava/lang/Object;Z)Lcom/mojang/blaze3d/systems/GpuDevice;";
+    // Minecraft before 1.21.8, which draws with OpenGL itself. See classic/Classic.java.
+    private static final String CLASSIC="voxy.classic";
+    private final boolean classic=Boolean.getBoolean(CLASSIC);
     private final String windowClass,deviceClass;
     ClientPlatform(String window,String device){
         windowClass=window.replace('.','/');
@@ -28,29 +32,100 @@ public final class ClientPlatform implements ClassFileTransformer {
         try(var in=ClientPlatform.class.getResourceAsStream("/client.properties")){
             names.load(in);
         }
+        if(Boolean.parseBoolean(names.getProperty("classic"))) System.setProperty(CLASSIC,"true");
+        Preload.vm=vm;
+        Warmup.begin();
         vm.addTransformer(new VivecraftHooks());
+        if(!Boolean.getBoolean(CLASSIC)) vm.addTransformer(new ModHooks());
         vm.addTransformer(new ClientPlatform(names.getProperty("window")));
     }
 
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
-        boolean backend=RENDER.equals(name);
+        if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
+        if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);
+        if("net/minecraft/class_5798".equals(name)) return unguarded(bytes);
+        if("net/minecraft/class_156$class_158".equals(name) || name!=null && name.endsWith("/universal/UDesktop")) return links(bytes);
+        if(name!=null && type==null && loader!=null && loader.getClass().getName().endsWith("KnotClassLoader")) Preload.loaded(loader,name,domain);
+        boolean backend=!classic && RENDER.equals(name);
+        boolean screen=classic && "net/minecraft/class_276".equals(name);
 
         boolean indexed="net/minecraft/class_7669".equals(name);
-        if(!backend && !indexed && !windowClass.equals(name)) return null;
+        boolean files=classic && "net/minecraft/class_1065".equals(name); // The asset pack up to 1.19.2.
+        // Older versions swap buffers in RenderSystem. 1.21.5 binds its context in GlDevice.
+        boolean flip=classic && (RENDER.equals(name) || "net/minecraft/class_10865".equals(name));
+        boolean splash="net/minecraft/class_425".equals(name);
+        boolean clipboard="net/minecraft/class_3674".equals(name);
+        if(!splash && !clipboard && !backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
+        if(splash){
+            // With everything loaded, this screen stays two more seconds to fade away.
+            reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+                @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                    return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                        @Override public void visitLdcInsn(Object value){super.visitLdcInsn(value.equals(1000f)?(Object)20f:value);}
+                    };
+                }
+            },0);
+            return writer.toByteArray();
+        }
+        if(clipboard){
+            reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+                @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                    return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                        @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
+                            boolean ours=owner.equals("org/lwjgl/glfw/GLFW") && (
+                                call.equals("glfwGetClipboardString") && descriptor.equals("(J)Ljava/lang/String;") ||
+                                call.equals("glfwSetClipboardString") && descriptor.equals("(JLjava/nio/ByteBuffer;)V"));
+                            super.visitMethodInsn(op,ours?PLATFORM:owner,call,descriptor,iface);
+                        }
+                    };
+                }
+            },0);
+            return writer.toByteArray();
+        }
         var visitor=new ClassVisitor(Opcodes.ASM9,writer){
             int redirects;
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                if(screen && method.equals("method_1237")){ // RenderTarget.blitToScreen
+                    redirects++;
+                    var out=super.visitMethod(flags,method,desc,sig,errors);
+                    out.visitCode();
+                    out.visitVarInsn(Opcodes.ALOAD,0);
+                    if(desc.equals("()V")){ // 1.21.5 wraps the texture in an object.
+                        out.visitMethodInsn(Opcodes.INVOKEVIRTUAL,name,"method_30277","()Lcom/mojang/blaze3d/textures/GpuTexture;",false);
+                        out.visitTypeInsn(Opcodes.CHECKCAST,"net/minecraft/class_10868");
+                        out.visitMethodInsn(Opcodes.INVOKEVIRTUAL,"net/minecraft/class_10868","method_68427","()I",false);
+                        out.visitVarInsn(Opcodes.ALOAD,0);
+                        out.visitFieldInsn(Opcodes.GETFIELD,name,"field_1482","I");
+                        out.visitVarInsn(Opcodes.ALOAD,0);
+                        out.visitFieldInsn(Opcodes.GETFIELD,name,"field_1481","I");
+                    }else{
+                        out.visitMethodInsn(Opcodes.INVOKEVIRTUAL,name,"method_30277","()I",false);
+                        out.visitVarInsn(Opcodes.ILOAD,1);
+                        out.visitVarInsn(Opcodes.ILOAD,2);
+                    }
+                    out.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Classic","show","(III)V",false);
+                    out.visitInsn(Opcodes.RETURN);
+                    out.visitMaxs(3,desc.equals("()V")?1:desc.equals("(II)V")?3:4);
+                    out.visitEnd();
+                    return null;
+                }
                 // GLFW supplies events only. presentTexture already swapped the EGL surface.
                 var target=new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
                     @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
                         if(op==Opcodes.INVOKESTATIC && owner.equals("org/lwjgl/glfw/GLFW")){
-                            if(call.equals("glfwSwapBuffers") && descriptor.equals("(J)V")){
+                            if((call.equals("glfwSwapBuffers") || classic && call.equals("glfwMakeContextCurrent")) && descriptor.equals("(J)V")){
                                 super.visitInsn(Opcodes.POP2);
                                 return;
                             }
+                            if(flip && call.equals("glfwSetWindowSizeLimits")){
+                                // It reports a resize before the game has a render target.
+                                for(int i=0;i<3;i++) super.visitInsn(Opcodes.POP2);
+                                return;
+                            }
+                            if(call.equals("glfwWaitEventsTimeout") && descriptor.equals("(D)V")) owner=PLATFORM;
                             if(call.equals("glfwSwapInterval") && descriptor.equals("(I)V")){
                                 // EGL owns presentation. Pass on the player's VSync option.
                                 super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles",
@@ -74,6 +149,21 @@ public final class ClientPlatform implements ClassFileTransformer {
                         }
                     };
                 }
+                if(screen || flip) return target;
+                if(files) return new MethodVisitor(Opcodes.ASM9,target){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
+                        if(owner.equals("java/io/File") && call.equals("exists")){
+                            redirects++;
+                            if(method.equals("method_14411")){ // Listed, so it can be fetched. Do not fetch it yet.
+                                super.visitInsn(Opcodes.POP);
+                                super.visitInsn(Opcodes.ICONST_1);
+                                return;
+                            }
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","resolveFile","(Ljava/io/File;)Ljava/io/File;",false);
+                        }
+                        super.visitMethodInsn(op,owner,call,descriptor,iface);
+                    }
+                };
                 if(backend){
                     if(!method.equals("initRenderer") || !(desc.equals("(JIZLnet/minecraft/class_12289;Z)V") || desc.equals("(JIZLjava/util/function/BiFunction;Z)V"))) return target;
                     // Remove only NEW/DUP and replace the matching constructor
@@ -99,7 +189,7 @@ public final class ClientPlatform implements ClassFileTransformer {
                         }
                     };
                 }
-                if(!method.equals("<init>")) return target;
+                // Mods such as Sodium move this call out of the constructor.
                 return new MethodVisitor(Opcodes.ASM9,target){
                     @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
                         if(op==Opcodes.INVOKESTATIC && owner.equals("org/lwjgl/glfw/GLFW") &&
@@ -112,32 +202,158 @@ public final class ClientPlatform implements ClassFileTransformer {
             }
         };
         reader.accept(visitor,0);
-        if(visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
+        if(!flip && visitor.redirects<1 || (backend || indexed && !classic) && visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
         return writer.toByteArray();
     }
 
+    // Minecraft and mods also ask whether a key is down right now: Shift for moving whole
+    // stacks, F3 for its shortcuts. GLFW cannot know, because Android has the keyboard.
+    private static byte[] polled(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                boolean key=method.equals("glfwGetKey");
+                if(!key && !method.equals("glfwGetMouseButton") || !desc.equals("(JI)I")) return out;
+                out.visitCode();
+                out.visitVarInsn(Opcodes.ILOAD,2);
+                out.visitMethodInsn(Opcodes.INVOKESTATIC,PLATFORM,key?"keyDown":"buttonDown","(I)I",false);
+                out.visitInsn(Opcodes.IRETURN);
+                out.visitMaxs(1,3);
+                out.visitEnd();
+                return null;
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    // Every chunk section has three of these. They only crash the game with a report when two
+    // threads change one section at once. At 32 chunks they were a tenth of all memory.
+    private static byte[] unguarded(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                boolean make=method.equals("<init>") && desc.equals("(Ljava/lang/String;)V");
+                if(!make && !(desc.equals("()V") && (method.equals("method_39935") || method.equals("method_39937")))) return out;
+                out.visitCode();
+                if(make){
+                    out.visitVarInsn(Opcodes.ALOAD,0);
+                    out.visitMethodInsn(Opcodes.INVOKESPECIAL,"java/lang/Object","<init>","()V",false);
+                }
+                out.visitInsn(Opcodes.RETURN);
+                out.visitMaxs(make?1:0,make?2:1);
+                out.visitEnd();
+                return null;
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    // Minecraft and Essential open a web page by starting xdg-open, which Android does not have.
+    private static byte[] links(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(owner.equals("java/lang/Runtime") && call.equals("exec") && args.equals("([Ljava/lang/String;)Ljava/lang/Process;"))
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,PLATFORM,"exec","(Ljava/lang/Runtime;[Ljava/lang/String;)Ljava/lang/Process;",false);
+                        else super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                };
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    public static Process exec(Runtime system,String[] command) throws java.io.IOException {
+        if(command.length!=2 || !command[0].equals("xdg-open") || !command[1].matches("(?i)https?://.+")) return system.exec(command);
+        Gles.browse(command[1]);
+        return new Process(){ // One that has already ended well.
+            @Override public java.io.OutputStream getOutputStream(){return java.io.OutputStream.nullOutputStream();}
+            @Override public java.io.InputStream getInputStream(){return java.io.InputStream.nullInputStream();}
+            @Override public java.io.InputStream getErrorStream(){return java.io.InputStream.nullInputStream();}
+            @Override public int waitFor(){return 0;}
+            @Override public int exitValue(){return 0;}
+            @Override public void destroy(){}
+        };
+    }
+    private static final boolean[] keys=new boolean[GLFW_KEY_LAST+1],buttons=new boolean[GLFW_MOUSE_BUTTON_LAST+1];
+    public static int keyDown(int key){return key>=0 && key<keys.length && keys[key]?GLFW_PRESS:GLFW_RELEASE;}
+    public static int buttonDown(int button){return button>=0 && button<buttons.length && buttons[button]?GLFW_PRESS:GLFW_RELEASE;}
+    private static int modifiers(){
+        int held=0;
+        for(int i=0;i<4;i++) if(keys[GLFW_KEY_LEFT_SHIFT+i] || keys[GLFW_KEY_RIGHT_SHIFT+i]) held|=1<<i;
+        return held;
+    }
+
     static long window;
+    // Minecraft waits here for its frame limit. The event-only window returns at once, and
+    // the wait became a loop that kept a core busy in menus and while loading.
+    public static void glfwWaitEventsTimeout(double seconds){
+        if(seconds>0){
+            long from=System.nanoTime();
+            java.util.concurrent.locks.LockSupport.parkNanos((long)(Math.min(seconds,.1)*1e9));
+            Gles.rested(System.nanoTime()-from);
+        }
+        glfwPollEvents();
+    }
+    // The event-only GLFW window has no clipboard of the system. Vivecraft's
+    // Copy, Cut and Paste keys and Ctrl+C, X and V all end up here.
+    public static String glfwGetClipboardString(long handle){
+        String text=Gles.clipboard(null);
+        return text!=null?text:GLFW.glfwGetClipboardString(handle);
+    }
+    public static void glfwSetClipboardString(long handle,java.nio.ByteBuffer text){
+        GLFW.glfwSetClipboardString(handle,text);
+        Gles.clipboard(org.lwjgl.system.MemoryUtil.memUTF8(org.lwjgl.system.MemoryUtil.memAddress(text)));
+    }
     // Touches carry absolute positions. While Minecraft holds the cursor to
     // look around, follow only the drag so a new touch never snaps the camera.
     private static double cursorX,cursorY;
     private static int lastX=-1,lastY;
-    private static void moveCursor(int x,int y,boolean touch){
-        boolean looking=lastX>=0 && glfwGetInputMode(window,GLFW_CURSOR)==GLFW_CURSOR_DISABLED;
-        if(!looking){cursorX=x;cursorY=y;}
-        else if(!touch){cursorX+=x-lastX;cursorY+=y-lastY;}
-        lastX=x;lastY=y;
-        if(looking && touch) return;
+    private static boolean captured,pointing;
+    private static long edgeTime;
+    private static boolean looking(){
+        return glfwGetInputMode(window,GLFW_CURSOR)==GLFW_CURSOR_DISABLED;
+    }
+    private static void cursor(double x,double y){
+        cursorX=x;cursorY=y;
         var cursor=glfwSetCursorPosCallback(window,null);
         if(cursor!=null){
             glfwSetCursorPosCallback(window,cursor);
-            cursor.invoke(window,cursorX,cursorY);
+            cursor.invoke(window,x,y);
         }
     }
+    private static void moveCursor(int x,int y,boolean touch){
+        boolean look=lastX>=0 && looking();
+        int dx=x-lastX,dy=y-lastY;
+        lastX=x;lastY=y;
+        if(look && touch) return;
+        if(look) cursor(cursorX+dx,cursorY+dy);
+        else cursor(x,y);
+    }
+    // A controller ray cannot be locked in place like a mouse. Keep turning while
+    // it rests against the window border, so the player can look all the way round.
+    private static void turnAtEdge(){
+        long now=System.nanoTime();
+        double step=Math.min(.05,(now-edgeTime)/1e9)*900;
+        edgeTime=now;
+        if(!pointing || captured || lastX<0 || !looking()) return;
+        int[] w={0},h={0};
+        glfwGetWindowSize(window,w,h);
+        double bx=w[0]*.05,by=h[0]*.05;
+        double dx=lastX<bx?-step:lastX>w[0]-bx?step:0,dy=lastY<by?-step/2:lastY>h[0]-by?step/2:0;
+        if(dx!=0 || dy!=0) cursor(cursorX+dx,cursorY+dy);
+    }
+    private static boolean lockSent;
     private static void mouseButton(int button,boolean down){
+        if(button<buttons.length) buttons[button]=down;
         var mouse=glfwSetMouseButtonCallback(window,null);
         if(mouse!=null){
             glfwSetMouseButtonCallback(window,mouse);
-            mouse.invoke(window,button,down?GLFW_PRESS:GLFW_RELEASE,0);
+            mouse.invoke(window,button,down?GLFW_PRESS:GLFW_RELEASE,modifiers());
         }
     }
     private static void typed(int codepoint){
@@ -157,6 +373,19 @@ public final class ClientPlatform implements ClassFileTransformer {
     // The event-only GLFW window has no OS input. Deliver it on the game thread.
     // Wire actions match RuntimeSetup.pointer.
     public static void dispatchPointer(){
+        // Android locks and hides the real mouse whenever Minecraft wants that.
+        boolean lock=looking();
+        if(lock!=lockSent){
+            lockSent=lock;
+            Gles.lockMouse(lock);
+            if(!lock){ // Minecraft now has its cursor in the middle, and so does ClientActivity.
+                int[] w={0},h={0};
+                glfwGetWindowSize(window,w,h);
+                cursorX=w[0]/2;cursorY=h[0]/2;
+                lastX=-1;
+            }
+        }
+        turnAtEdge();
         for(int event;(event=Gles.nextPointer())>=0;){
             int action=event>>>24;
             int x=(event>>>12)&4095,y=event&4095;
@@ -165,10 +394,11 @@ public final class ClientPlatform implements ClassFileTransformer {
                 case 1 -> {moveCursor(x,y,false);mouseButton(GLFW_MOUSE_BUTTON_LEFT,false);}
                 case 2 -> moveCursor(x,y,false);
                 case 3,4,5 -> {
-                    var keys=glfwSetKeyCallback(window,null);
-                    if(keys!=null){
-                        glfwSetKeyCallback(window,keys);
-                        keys.invoke(window,x,0,action==3?GLFW_PRESS:action==4?GLFW_RELEASE:GLFW_REPEAT,y);
+                    if(x<keys.length) keys[x]=action!=4;
+                    var listener=glfwSetKeyCallback(window,null);
+                    if(listener!=null){
+                        glfwSetKeyCallback(window,listener);
+                        listener.invoke(window,x,0,action==3?GLFW_PRESS:action==4?GLFW_RELEASE:GLFW_REPEAT,y);
                     }
                 }
                 case 6 -> typed(event&0xffffff);
@@ -180,6 +410,16 @@ public final class ClientPlatform implements ClassFileTransformer {
                         glfwSetScrollCallback(window,scroll);
                         scroll.invoke(window,(x-2048)/120.0,(y-2048)/120.0);
                     }
+                }
+                case 10 -> { // The window changed shape. GLFW tells Minecraft.
+                    if(x>=320 && y>=240) glfwSetWindowSize(window,x,y);
+                }
+                case 11 -> { // Locked mouse movement. A late one must not push the cursor of a menu.
+                    if(looking()) cursor(cursorX+x-2048,cursorY+y-2048);
+                }
+                case 12 -> {
+                    captured=(x&1)!=0;pointing=(x&2)!=0;
+                    lastX=-1; // Coming back elsewhere must not turn the camera.
                 }
                 default -> {}
             }
@@ -200,6 +440,8 @@ public final class ClientPlatform implements ClassFileTransformer {
         }
         ClientEntry.stage("Minecraft event window "+width+"x"+height);
         window=handle;
+        // Only present in the classic builds.
+        if(Boolean.getBoolean(CLASSIC)) Class.forName("dev.voxyquest.runtime.Classic",true,ClientPlatform.class.getClassLoader()).getMethod("start").invoke(null);
         return handle;
     }
 }

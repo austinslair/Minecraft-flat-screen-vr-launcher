@@ -1,0 +1,192 @@
+package dev.voxyquest.runtime;
+
+import java.lang.instrument.Instrumentation;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import jdk.internal.org.objectweb.asm.*;
+
+/**
+ * Loading Minecraft's classes takes most of the startup, on one thread. Remember which
+ * classes the last start used, and load them on the other cores a little ahead of the game.
+ * Nothing is initialized here, so the game still runs its own code in its own order.
+ *
+ * Fabric asks Mixin about every class while it holds the lock of that class, and Mixin has
+ * one lock for everything and loads classes itself. Two threads can then wait for each other.
+ * So only classes without mixins are loaded here. They skip Mixin, which would return them
+ * unchanged, and each waits until all its parents need Mixin no more.
+ */
+public final class Preload {
+    static final String MENU="voxy.menu",DELEGATE="net/fabricmc/loader/impl/launch/knot/KnotClassDelegate";
+    static volatile Instrumentation vm;
+    private static final ConcurrentLinkedQueue<String> order=new ConcurrentLinkedQueue<>();
+    private static final Set<String> seen=ConcurrentHashMap.newKeySet(),plain=ConcurrentHashMap.newKeySet();
+    private static volatile boolean patched;
+    private static boolean begun;
+    private static Path file;
+    private record Entry(String name,String[] parents){}
+    private static Map<String,Entry> known=Map.of();
+    private Preload(){}
+
+    static byte[] patch(byte[] bytes){
+        ClassReader reader=new ClassReader(bytes);
+        ClassWriter writer=new ClassWriter(reader,0);
+        int[] found={0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                MethodVisitor out=super.visitMethod(flags,method,desc,sig,errors);
+                if(!method.equals("getPostMixinClassByteArray") || !desc.startsWith("(Ljava/lang/String;")) return out;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
+                        super.visitMethodInsn(op,owner,call,descriptor,iface);
+                        if(!call.equals("canTransformClass") || !descriptor.equals("(Ljava/lang/String;)Z")) return;
+                        found[0]++;
+                        super.visitVarInsn(Opcodes.ALOAD,1);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Preload","mixin","(ZLjava/lang/String;)Z",false);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+1,locals);}
+                };
+            }
+        },0);
+        if(found[0]!=1) return null; // Another Fabric Loader. Start without this.
+        patched=true;
+        return writer.toByteArray();
+    }
+    /** Fabric's question whether Mixin has to look at a class. */
+    public static boolean mixin(boolean could,String name){return could && !plain.contains(name);}
+
+    /** Every class that Fabric defines passes here, on the thread that loads it, after Mixin. */
+    static void loaded(ClassLoader loader,String name,java.security.ProtectionDomain domain){
+        name=name.replace('/','.');
+        // Mixin also makes classes up, under the same names every time. They come from no
+        // file, so only Mixin can load them.
+        boolean made=domain==null || domain.getCodeSource()==null || name.contains("$Anonymous$");
+        if(seen.add(name) && !made) order.add(name);
+        if(name.equals("net.minecraft.client.main.Main")) begin(loader);
+    }
+    private static synchronized void begin(ClassLoader loader){
+        String folder=System.getProperty("voxy.game");
+        if(begun || folder==null || !patched) return;
+        begun=true;
+        file=Path.of(folder,".voxy-classes");
+        Path used=Path.of(folder,".voxy-classes-used"),trouble=Path.of(folder,".voxy-classes-trouble");
+        List<Entry> start=new ArrayList<>(),world=new ArrayList<>();
+        try{
+            // A start with the list that never reached the menu left this file. Perhaps a mod
+            // can not take it, so do without for 2, then 4, then 8 starts and so on.
+            int failed=0,wait=0;
+            if(Files.isRegularFile(trouble)){
+                String[] f=Files.readString(trouble).trim().split(" ");
+                failed=Integer.parseInt(f[0]);wait=Integer.parseInt(f[1]);
+            }
+            if(Files.deleteIfExists(used)){failed=Math.min(failed+1,10);wait=1<<failed;}
+            if(wait>0) Files.writeString(trouble,failed+" "+(wait-1));
+            else if(Files.isRegularFile(file)){
+                Files.move(file,used,StandardCopyOption.REPLACE_EXISTING);
+                var into=start;
+                known=new HashMap<>();
+                for(String line:Files.readAllLines(used)){
+                    if(line.equals("-")){into=world;continue;}
+                    String[] f=line.split(" ");
+                    Entry e=new Entry(f[0],Arrays.copyOfRange(f,1,f.length));
+                    into.add(e);known.put(e.name,e);
+                }
+            }
+        }catch(java.io.IOException | RuntimeException unreadable){start.clear();world.clear();System.err.println("VoxyClient preload: "+unreadable);}
+        int threads=Math.max(1,Math.min(3,Runtime.getRuntime().availableProcessors()-1));
+        run("Preload",()->{
+            if(!start.isEmpty()){
+                System.err.println("VoxyClient preload: "+start.size()+" classes");
+                sort(loader);
+                var queue=new ConcurrentLinkedQueue<>(start);
+                for(int i=1;i<threads;i++) run("Preload-"+i,()->load(loader,queue,false));
+                load(loader,queue,false);
+            }
+        });
+        run("Worker-Preload",()->{
+            while(!Boolean.getBoolean(MENU)) Thread.sleep(500);
+            int count=order.size();
+            if(Files.deleteIfExists(used)) Files.deleteIfExists(trouble);
+            save(loader,count,world); // Whoever leaves from here keeps the list for the world.
+            // The first world needs thousands more. Get them while the player is in the menu.
+            load(loader,new ConcurrentLinkedQueue<>(world),true);
+            for(int seconds:new int[]{20,20,40,80,160}){
+                Thread.sleep(seconds*1000L);
+                save(loader,count,List.of());
+            }
+        });
+    }
+    private interface Job{void run() throws Exception;}
+    private static void run(String name,Job job){
+        Thread t=new Thread(()->{try{job.run();}catch(Exception | LinkageError stop){System.err.println("VoxyClient preload: "+stop);}},name);
+        t.setDaemon(true);
+        t.start();
+    }
+    /** Ask Mixin itself which classes it leaves alone. No other lock is held here. */
+    private static void sort(ClassLoader loader) throws Exception {
+        Object delegate=null;
+        for(var f:loader.getClass().getDeclaredFields()) if(f.getType().getName().equals(DELEGATE.replace('/','.'))){
+            f.setAccessible(true);delegate=f.get(loader);
+        }
+        var field=delegate.getClass().getDeclaredField("mixinTransformer");
+        field.setAccessible(true);
+        Object mixin=field.get(delegate);
+        Class<?> environment=Class.forName("org.spongepowered.asm.mixin.MixinEnvironment",true,mixin.getClass().getClassLoader());
+        Object now=environment.getMethod("getCurrentEnvironment").invoke(null);
+        var could=mixin.getClass().getMethod("couldTransformClass",environment,String.class);
+        could.setAccessible(true);
+        for(String name:known.keySet()) if(!(boolean)could.invoke(mixin,now,name)) plain.add(name);
+    }
+    /** True once loading this class can no longer lead to Mixin. */
+    private static boolean settled(String name,int depth){
+        Entry e=known.get(name);
+        if(e==null) return seen.contains(name);
+        if(depth>40 || !plain.contains(name) && !seen.contains(name)) return false;
+        for(String parent:e.parents) if(!settled(parent,depth+1)) return false;
+        return true;
+    }
+    private static void load(ClassLoader loader,Queue<Entry> queue,boolean menu) throws InterruptedException {
+        int waiting=0,rounds=0;
+        for(Entry e;(e=queue.poll())!=null;){
+            if(!menu && Boolean.getBoolean(MENU)) return;
+            if(seen.contains(e.name) || !plain.contains(e.name)) continue;
+            if(!settled(e.name,0)){
+                queue.add(e);
+                if(++waiting>queue.size()){
+                    if(menu && ++rounds>20) return;
+                    waiting=0;Thread.sleep(15);
+                }
+                continue;
+            }
+            waiting=0;
+            try{Class.forName(e.name,false,loader);}
+            catch(ClassNotFoundException | LinkageError | RuntimeException gone){} // A removed mod. The game reports what it really misses.
+        }
+    }
+    private static void save(ClassLoader loader,int menu,List<Entry> later) throws java.io.IOException {
+        Map<String,Class<?>> all=new HashMap<>();
+        for(Class<?> c:vm.getAllLoadedClasses()) if(c.getClassLoader()==loader && !c.isArray()) all.put(c.getName(),c);
+        StringBuilder out=new StringBuilder();
+        int count=0;
+        for(String name:order){
+            if(count++==menu) out.append("-\n");
+            Class<?> c=all.get(name);
+            if(c==null) continue;
+            out.append(name);
+            var parents=new ArrayList<>(List.of(c.getInterfaces()));
+            if(c.getSuperclass()!=null) parents.add(c.getSuperclass());
+            for(var p:parents) if(p.getClassLoader()==loader) out.append(' ').append(p.getName());
+            out.append('\n');
+        }
+        if(!later.isEmpty()){
+            if(count<=menu) out.append("-\n");
+            for(Entry e:later) if(!seen.contains(e.name)) out.append(e.name).append(e.parents.length>0?" ":"").append(String.join(" ",e.parents)).append('\n');
+        }
+        Path part=file.resolveSibling(".voxy-classes.part");
+        Files.writeString(part,out);
+        Files.move(part,file,StandardCopyOption.REPLACE_EXISTING);
+    }
+}

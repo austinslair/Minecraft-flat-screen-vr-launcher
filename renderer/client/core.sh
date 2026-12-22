@@ -67,10 +67,17 @@ grep -q ' glfwPollEvents$' "$work/events"
 
 # Minecraft loads the native image decoder after creating its first textures.
 cd "$work/lwjgl"
-git sparse-checkout add modules/lwjgl/stb/src
+git sparse-checkout add modules/lwjgl/stb/src modules/lwjgl/opengl/src
 cd modules/lwjgl
 "$CC" -O2 -fPIC -shared -DLWJGL_LINUX -Icore/src/main/c -Icore/src/main/c/linux -Istb/src/main/c \
   stb/src/generated/c/org_lwjgl_stb_{LibSTB,STBImage,STBImageWrite,STBImageResize}.c -lm \
   -Wl,--no-undefined,-z,max-page-size=16384 -o "$out/liblwjgl_stb.so"
 llvm-nm -D --defined-only "$out/liblwjgl_stb.so" > "$work/stb-exports"
 grep -q 'STBImageResize_nstbir_1resize_1uint8' "$work/stb-exports"
+
+# Mods call OpenGL through this. glbridge.cpp supplies the functions.
+mapfile -t gl < <(grep -LE 'WindowsLWJGL.h|X11' opengl/src/generated/c/*.c)
+"$CC" -O2 -fPIC -shared -DLWJGL_LINUX -Icore/src/main/c -Icore/src/main/c/linux -Iopengl/src/main/c "${gl[@]}" \
+  -Wl,--no-undefined,-z,max-page-size=16384,-s -o "$out/liblwjgl_opengl.so"
+llvm-nm -D --defined-only "$out/liblwjgl_opengl.so" > "$work/gl-exports"
+grep -q 'Java_org_lwjgl_opengl_GL20C_nglShaderSource' "$work/gl-exports"

@@ -1,26 +1,19 @@
 #!/usr/bin/env bash
 # Exercise the same app on a clean CI emulator, including service isolation.
-set -euo pipefail
-export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
-mkdir -p "$ANDROID_AVD_HOME"
-image='system-images;android-32;default;x86_64'
-sdkmanager "emulator" "$image" >/dev/null
-echo no | avdmanager create avd --name runtime --package "$image" --force
-emulator -list-avds
-test -f "$ANDROID_AVD_HOME/runtime.ini"
-if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-emulator -memory 4096 -avd runtime -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
-pid=$!
-trap 'kill "$pid" 2>/dev/null || true' EXIT
-for i in {1..90}; do
-  if ! kill -0 "$pid" 2>/dev/null; then tail -40 emulator.log; exit 1; fi
+# emulator.sh launcher|game|sodium|older|essential: parts that run side by side, each on its own machine.
+# boot.sh has started the emulator.
+set -eEuo pipefail
+trap 'echo "Failed at line $LINENO: $BASH_COMMAND"; adb logcat -d -b crash | tail -25 | cut -c1-200' ERR
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+part=$1
+for i in {1..150}; do
   if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then break; fi
+  if (( i==150 )); then tail -40 emulator.log; exit 1; fi
   sleep 2
 done
 adb shell input keyevent 82
 adb install build/client/VoxyQuest-Alpha.apk
-adb shell am start -W -n dev.voxyquest.fresh/dev.voxyquest.runtime.Home
+adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
 snapshot() {
   for attempt in 1 2 3 4; do
     if adb shell uiautomator dump /sdcard/screen.xml >/dev/null &&
@@ -30,19 +23,12 @@ snapshot() {
   adb logcat -d -s AndroidRuntime:E ActivityManager:W | tail -30
   return 1
 }
-snapshot
-adb exec-out screencap -p > phone.png
-adb shell wm size 640x410
-sleep 3
-snapshot
-grep -q 'text="LIBRARY"' screen.xml
-adb exec-out screencap -p > home.png
 tap_label() {
   local x y
   read -r x y < <(python3 - "$1" <<'PY'
 import re,sys
 from xml.etree import ElementTree
-v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('text')==sys.argv[1])
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if sys.argv[1].lower() in (t.get('text','').lower(),t.get('content-desc','').lower()))
 a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
 print((a+c)//2,(b+d)//2)
 PY
@@ -50,47 +36,219 @@ PY
   adb shell input tap "$x" "$y"
   snapshot
 }
-tap_label MANAGE
-grep -q 'Rename selected profile' screen.xml
-tap_label MODS
-grep -q 'Voxy XR' screen.xml
-tap_label SETTINGS
-grep -q 'Export log' screen.xml
-tap_label LIBRARY
+# Draw the VR picture with a simulated headset: head pitch, yaw and image name.
+folder=app_voxyclient
+game() { adb shell "run-as dev.voxyquest.voxygles sh -c 'cd $folder && $1'"; }
+look() {
+  game "rm -f left.ppm right.ppm; echo $1 $2 > simulated-headset"
+  for wait in {1..120}; do
+    sleep 1
+    if game "ls right.ppm" 2>/dev/null | grep -q '^right.ppm'; then break; fi
+  done
+  if ! game "ls right.ppm" 2>/dev/null | grep -q '^right.ppm'; then
+    echo "No VR picture for $3"
+    adb shell pidof dev.voxyquest.voxygles:openjdk || echo "The game process is gone"
+    for file in client-history client-timing hotspot.log openxr.log logs/latest.log; do
+      echo "-- $file"; game "tail -n 40 $file" | cut -c1-240 || true
+    done
+    game "ls -la . crash-reports" || true
+    game "cat hs_err*" 2>/dev/null | head -120 | cut -c1-200 || true
+    adb logcat -d -b crash | tail -60 | cut -c1-200 || true
+    adb logcat -d | grep -Ei 'lowmemorykiller|lmkd|voxy|has died|libjvm' | tail -40 | cut -c1-220 || true
+    adb exec-out screencap -p > "$3" || true
+    exit 1
+  fi
+  adb exec-out "run-as dev.voxyquest.voxygles cat $folder/left.ppm" > left.ppm
+  adb exec-out "run-as dev.voxyquest.voxygles cat $folder/right.ppm" > right.ppm
+  python3 renderer/client/eyes.py left.ppm right.ppm "$3"
+}
+# Put a word on Android's clipboard. The game must be able to paste it later.
+copy_word() {
+  tap_label "Search resource packs"
+  adb shell input text frompaste
+  snapshot
+  read -r x y < <(python3 - <<'PY'
+import re
+from xml.etree import ElementTree
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('text')=='frompaste')
+a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
+print(a+45,(b+d)//2)
+PY
+)
+  adb shell input swipe "$x" "$y" "$x" "$y" 900
+  sleep 1
+  adb shell input keyevent 277
+  sleep 1
+  snapshot
+  # Cut out of the field, so it is on the clipboard now.
+  if grep -q 'text="frompaste"' screen.xml; then exit 1; fi
+}
+sleep 3
+snapshot
+if [[ $part == launcher ]]; then
+adb shell wm size 640x790
+sleep 3
+adb exec-out screencap -p > phone.png
 adb shell wm size reset
 sleep 3
 snapshot
-cat screen.xml
+grep -q 'text="Instances"' screen.xml
+adb exec-out screencap -p > home.png
+tap_label Discover
+for wait in {1..20}; do
+  if grep -q 'content-desc="Install ' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+sleep 3
+adb exec-out screencap -p > browse.png
+# A real search, download, hash check and install.
+grep -q 'content-desc="Install Fabric API"' screen.xml
+tap_label "Install Fabric API"
+for wait in {1..20}; do
+  if grep -q 'text="Installed"' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+grep -q 'text="Installed"' screen.xml
+# A modpack becomes its own instance, with every file downloaded and checked.
+tap_label Modpacks
+for wait in {1..20}; do
+  if grep -q 'content-desc="Install Fabulously Optimized"' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+sleep 3
+adb exec-out screencap -p > modpacks.png
+tap_label "Install Fabulously Optimized"
+for wait in {1..60}; do
+  if grep -q 'content-desc="Delete instance"' screen.xml; then break; fi
+  sleep 3; snapshot
+done
+grep -q 'content-desc="Delete instance"' screen.xml
+grep -q 'text="Fabulously Optimized"' screen.xml
+adb exec-out screencap -p > modpack.png
+adb shell "run-as dev.voxyquest.voxygles sh -c 'ls files/instances/i*/mods'" | tee pack.txt | wc -l
+grep -q '^sodium.*[.]jar' pack.txt
+if grep -i '^iris.*[.]jar.\?$' pack.txt; then exit 1; fi
+tap_label Discover
+tap_label "Resource packs"
+for wait in {1..20}; do
+  if grep -q 'content-desc="Install ' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+sleep 3
+adb exec-out screencap -p > resources.png
+copy_word
+adb shell input keyevent 4
+sleep 1
+snapshot
+tap_label Library
+tap_label "Open Minecraft 1.21.11"
+grep -q 'text="Fabric API"' screen.xml
+adb exec-out screencap -p > instance.png
+tap_label "Turn off"
+grep -q 'text="Turn on"' screen.xml
+adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep '[.]jar[.]disabled'
+tap_label Worlds
+grep -q 'text="No worlds yet"' screen.xml
+tap_label Settings
+grep -q 'text="Allow microphone"' screen.xml
+adb exec-out screencap -p > settings.png
+tap_label "Allow microphone"
+adb exec-out screencap -p > microphone.png
+sleep 2; snapshot
+tap_label "While using the app"
+sleep 1; snapshot
+grep -q 'text="Allowed"' screen.xml
+adb shell input swipe 700 700 700 100
+snapshot
+grep -q 'text="Export log"' screen.xml
+# Themes, the player's own colour and the layout. Every choice redraws the whole launcher.
+colour() { adb exec-out screencap | python3 -c 'import sys; d=sys.stdin.buffer.read(); w=int.from_bytes(d[:4],"little"); o=len(d)-w*int.from_bytes(d[4:8],"little")*4; print(*d[o+(w*700+215)*4:][:3])'; }
+tap_label Customize
+adb exec-out screencap -p > custom-page.png
+dark=$(colour)
+tap_label "Light theme"
+adb exec-out screencap -p > light.png
+light=$(colour)
+tap_label "Ocean theme"
+adb exec-out screencap -p > custom-ocean.png
+ocean=$(colour)
+tap_label "Your own theme"
+adb exec-out screencap -p > custom-own.png
+own=$(colour)
+# Drag the colour from one end to the other.
 read -r x y < <(python3 - <<'PY'
 import re
 from xml.etree import ElementTree
-tree = ElementTree.parse('screen.xml')
-assert tree.find(".//node[@text='Sign in with Microsoft']") is not None
-button = tree.find(".//node[@text='Play demo']")
-x,y,r,b=map(int,re.findall(r'\d+',button.get('bounds')))
-print((x+r)//2,(y+b)//2)
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('content-desc')=='Color')
+a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
+print(a+30,(b+d)//2)
 PY
 )
-adb shell input tap "$x" "$y"
+adb shell input swipe "$((x+200))" "$y" "$x" "$y" 500
+sleep 1; snapshot
+adb exec-out screencap -p > custom-red.png
+red=$(colour)
+echo "Page colours: dark $dark, light $light, ocean $ocean, own $own, red $red"
+test "$(printf '%s\n' "$dark" "$light" "$ocean" "$own" "$red" | sort -u | wc -l)" = 5
+for turn in 1 2; do adb shell input swipe 700 700 700 200; done
+sleep 1; snapshot
+tap_label Right
+tap_label List
+tap_label Glow
+adb exec-out screencap -p > custom-style.png
+tap_label Library
+adb exec-out screencap -p > custom-library.png
+tap_label Customize
+for turn in 1 2 3; do adb shell input swipe 700 700 700 200; done
+sleep 1; snapshot
+tap_label "Reset look"
+sleep 1; snapshot
+for turn in 1 2 3; do adb shell input swipe 700 200 700 700; done
+sleep 1; snapshot
+test "$(colour)" = "$dark"
+echo "Launcher verified."
+exit 0
+fi
+if [[ $part == game ]]; then
+tap_label Discover
+tap_label "Resource packs"
+for wait in {1..20}; do
+  if grep -q 'content-desc="Install ' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+copy_word
+adb shell input keyevent 4
+sleep 1
+snapshot
+tap_label Library
+tap_label "Play demo"
+sleep 2
+adb exec-out screencap -p > loading.png
 for i in {1..64}; do
   sleep 2
-  if [[ "${1:-}" == client ]]; then
+  if [[ $part == game ]]; then
     if (( i%4==0 )); then snapshot; fi
-    stage=$(adb shell run-as dev.voxyquest.fresh cat app_voxyclient/client-stage 2>/dev/null || true)
+    stage=$(adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-stage 2>/dev/null || true)
     echo "Android client stage: $stage"
     if grep -Eiq 'text="(close"|Stopped during|Runtime stopped)' screen.xml || [[ $stage == "GLES presented 60" || $stage == "GLES presented 300" || $stage == *Error* || $stage == *Exception* ]]; then
       if [[ $stage == "GLES presented "* ]]; then
         for frame_wait in {1..30}; do
-          grep -q "^GLES presented 300" <(adb shell run-as dev.voxyquest.fresh cat app_voxyclient/client-history) && break
-          adb shell pidof dev.voxyquest.fresh:openjdk >/dev/null || break
-          if adb shell run-as dev.voxyquest.fresh cat app_voxyclient/logs/latest.log 2>/dev/null | grep -q "ClassNotFoundException: io.netty"; then break; fi
+          grep -q "^GLES presented 300" <(adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-history) && break
+          adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null || break
+          if adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log 2>/dev/null | grep -q "ClassNotFoundException: io.netty"; then break; fi
           sleep 1
         done
         sleep 4
         snapshot
-        adb shell run-as dev.voxyquest.fresh cat app_voxyclient/logs/latest.log > client.log || adb shell run-as dev.voxyquest.fresh cat app_voxyclient/demo/logs/latest.log > client.log
+        adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log > client.log || adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/demo/logs/latest.log > client.log
         if grep -F "Cannot swap buffers" client.log; then exit 1; fi
       fi
+      # The loading screen also draws frames, but a tap on it does nothing.
+      for menu_wait in {1..60}; do
+        if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+        sleep 1
+      done
+      sleep 3
       if grep -iq 'content-desc="Minecraft desktop"' screen.xml; then
         adb exec-out screencap -p > welcome.png
         read -r px py < <(python3 renderer/client/tap.py)
@@ -100,13 +258,19 @@ for i in {1..64}; do
       fi
       adb exec-out screencap -p > client-screen.png
       if grep -iq 'content-desc="Minecraft desktop"' screen.xml; then
+        look 0 0 vr-menu.png
+        look -40 0 vr-menu-down.png
+        look 40 0 vr-menu-up.png
+        game "rm -f simulated-headset"
+        sleep 5
+        adb exec-out screencap -p > after-vr.png
         read -r px py < <(python3 renderer/client/tap.py world)
         adb shell input tap "$px" "$py"
         for tick in {1..60}; do
           sleep 3
-          adb shell pidof dev.voxyquest.fresh:openjdk >/dev/null || break
-          if adb shell run-as dev.voxyquest.fresh cat app_voxyclient/logs/latest.log 2>/dev/null | grep -q "ClassNotFoundException: io.netty"; then break; fi
-          if adb shell run-as dev.voxyquest.fresh cat app_voxyclient/client-history | grep -q "^GLES terrain draw"; then
+          adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null || break
+          if adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log 2>/dev/null | grep -q "ClassNotFoundException: io.netty"; then break; fi
+          if adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-history | grep -q "^GLES terrain draw"; then
             sleep 12
             snapshot
             adb exec-out screencap -p > demo.png
@@ -115,8 +279,8 @@ for i in {1..64}; do
             sleep 10
             adb exec-out screencap -p > first-world.png
             for pass_wait in {1..30}; do
-              adb shell pidof dev.voxyquest.fresh:openjdk >/dev/null || break
-              if adb shell run-as dev.voxyquest.fresh cat app_voxyclient/client-history | grep -q "^GLES terrain passes 60"; then break; fi
+              adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null || break
+              if adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-history | grep -q "^GLES terrain passes 60"; then break; fi
               sleep 2
             done
             sleep 12
@@ -125,22 +289,54 @@ for i in {1..64}; do
         done
         snapshot
         adb exec-out screencap -p > world.png
-        adb shell run-as dev.voxyquest.fresh cat app_voxyclient/logs/latest.log | grep -E 'Preparing spawn|Preparing level|joined the game|Preparing start|Loaded [0-9]+|Time elapsed' | tail -14 || true
+        # Paste into the chat what the launcher copied.
+        adb shell input keyevent 48
+        sleep 2
+        adb shell input keycombination 113 50
+        sleep 2
+        adb exec-out screencap -p > paste.png
+        adb shell input keyevent 66
+        sleep 3
+        game "cat logs/latest.log" | grep 'CHAT.*frompaste'
+        # Reshape the running game, as dragging a window corner does.
+        adb shell wm size 760x800
+        sleep 5
+        adb exec-out screencap -p > resized.png
+        adb shell wm size 1280x480
+        sleep 5
+        adb exec-out screencap -p > resized-back.png
+        adb shell wm size reset
+        sleep 4
+        adb logcat -d -s VoxyWindow:I | tail -12
+        adb logcat -d -s VoxyWindow:I | grep -q 'Mouse lock true'
+        game "cat window.log"
+        game "cat window.log" | grep -q "frame limit .*playing"
+        adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+        look 0 0 vr-world.png
+        look -40 0 vr-world-down.png
+        look 30 90 vr-world-side.png
+        game "rm -f simulated-headset"
+        sleep 4
+        adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log | grep -E 'Preparing spawn|Preparing level|joined the game|Preparing start|Loaded [0-9]+|Time elapsed' | tail -14 || true
       fi
       # Main may call System.exit before the JVM host can return an exception.
       # Keep only the startup cause and stack, never the environment dump.
       for dir in app_voxyclient app_voxyclient/demo; do
-        adb shell run-as dev.voxyquest.fresh cat "$dir/logs/latest.log" 2>/dev/null |
+        adb shell run-as dev.voxyquest.voxygles cat "$dir/logs/latest.log" 2>/dev/null |
           grep -E 'ERROR|[Ee]xception|[Ee]rror:|[Ll]ibrary|[[:space:]]at ' | tail -35 | cut -c1-210 || true
-        report=$(adb shell run-as dev.voxyquest.fresh ls "$dir/crash-reports" 2>/dev/null |
+        report=$(adb shell run-as dev.voxyquest.voxygles ls "$dir/crash-reports" 2>/dev/null |
                  tr -d '\r' | grep -E '^crash-[0-9_.-]+-client.txt$' | tail -1 || true)
         if [[ -n "$report" ]]; then
-          adb shell run-as dev.voxyquest.fresh cat "$dir/crash-reports/$report" |
+          adb shell run-as dev.voxyquest.voxygles cat "$dir/crash-reports/$report" |
             sed '/^-- /,$d' | head -55 | cut -c1-210 || true
         fi
       done
-      adb shell run-as dev.voxyquest.fresh cat app_voxyclient/client-history > history.txt
+      adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-history > history.txt
       tail -18 history.txt | cut -c1-240
+      echo "Startup timing"
+      adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-timing | head -40 | cut -c1-120
+      adb logcat -d -s VoxySetup:I | tail -2
+      grep -q "Minecraft menu ready" <(adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/client-timing)
       grep -E "^(GLES|Starting|Minecraft|GLFW|LWJGL|Pipeline .*failed|ERROR:)" history.txt | cut -c1-240 | sort -u | head -90 || true
       adb logcat -d -s VoxyWindow:I AndroidRuntime:E | tail -40
       grep -Fxq "LWJGL core loaded" history.txt
@@ -154,10 +350,10 @@ for i in {1..64}; do
       grep -q "^GLES presented 60" history.txt
       grep -q "^GLES presented 300" history.txt
       grep -qi 'content-desc="Minecraft desktop"' screen.xml
-      if grep -Eiq 'text="(Close preview|Enter Vivecraft|VR Controls|Setup [0-9])' screen.xml; then exit 1; fi
+      if grep -Eiq 'text="(Switch to VR|VR controls|Setup [0-9])' screen.xml; then exit 1; fi
       grep -q "^GLES terrain draw " history.txt
-      adb shell pidof dev.voxyquest.fresh:openjdk >/dev/null
-      adb shell run-as dev.voxyquest.fresh cat app_voxyclient/logs/latest.log > world.log
+      adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+      adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log > world.log
       if grep -E 'UnsatisfiedLinkError.*STBImageResize|Unreported exception thrown' world.log; then exit 1; fi
       echo "300 live frames and a terrain draw verified."
       exit 0
@@ -168,3 +364,176 @@ done
 cat screen.xml
 adb logcat -d | grep -Ei 'voxyquest|libjvm|libjava|fatal|linker|hotspot|java.lang|JNI DETECTED|AndroidRuntime' | tail -70 || true
 exit 1
+fi
+if [[ $part == sodium ]]; then
+  # First without mods. The second start then has a saved world and a changed set of mods.
+  tap_label "Play demo"
+  for wait in {1..150}; do
+    sleep 2
+    if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+  done
+  sleep 8
+  snapshot
+  read -r px py < <(python3 renderer/client/tap.py)
+  adb shell input tap "$px" "$py"
+  sleep 6
+  read -r px py < <(python3 renderer/client/tap.py world)
+  adb shell input tap "$px" "$py"
+  for wait in {1..150}; do
+    sleep 2
+    if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi
+  done
+  sleep 15
+  game "cat logs/latest.log" | grep "joined the game"
+  # The same world again, with a mod that draws with its own OpenGL.
+  adb shell am force-stop dev.voxyquest.voxygles
+  sleep 2
+  adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
+  sleep 3
+  snapshot
+  tap_label Discover
+  for wait in {1..20}; do
+    if grep -q 'content-desc="Install Sodium"' screen.xml; then break; fi
+    sleep 2; snapshot
+  done
+  tap_label "Install Sodium"
+  for wait in {1..20}; do
+    if adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep -q '^sodium.*[.]jar'; then break; fi
+    sleep 2
+  done
+  adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep '^sodium.*[.]jar'
+  # The demo has its own game folder. Playing the instance needs a Microsoft account.
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cp files/instances/1.21.11/mods/sodium*.jar app_voxyclient/demo/mods/'"
+  # A mod that switches Java's desktop mode on and then draws a picture. Several real ones do.
+  mkdir -p awt/probe
+  cat > awt/probe/Awt.java <<'JAVA'
+package probe;
+public class Awt {
+    public static void init() {
+        System.setProperty("java.awt.headless","false");
+        var image=new java.awt.image.BufferedImage(64,32,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var pen=image.createGraphics();
+        pen.fillRect(0,0,8,8);
+        pen.drawString("Voxy",4,24);
+        System.out.println("AWT probe "+java.awt.Toolkit.getDefaultToolkit().getClass().getSimpleName()
+            +" "+Integer.toHexString(image.getRGB(2,2))+" "+(pen.getFontMetrics().stringWidth("Voxy")>0));
+    }
+}
+JAVA
+  javac --release 21 -d awt/out awt/probe/Awt.java
+  echo '{"schemaVersion":1,"id":"awtprobe","version":"1.0.0","entrypoints":{"client":["probe.Awt::init"]}}' > awt/out/fabric.mod.json
+  jar --create --file awt/awtprobe.jar -C awt/out .
+  adb push awt/awtprobe.jar /data/local/tmp/awtprobe.jar
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > app_voxyclient/demo/mods/awtprobe.jar' < /data/local/tmp/awtprobe.jar"
+  snapshot
+  tap_label Library
+  game "rm -f client-timing client-history client-stage logs/latest.log"
+  tap_label "Play demo"
+  for wait in {1..60}; do
+    sleep 2
+    if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+  done
+  sleep 6
+  adb exec-out screencap -p > sodium-menu.png
+  read -r px py < <(python3 renderer/client/tap.py world)
+  adb shell input tap "$px" "$py"
+  for wait in {1..150}; do
+    sleep 2
+    if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi
+  done
+  sleep 25
+  adb exec-out screencap -p > sodium-world.png
+  look 0 0 sodium-vr.png
+  game "cat client-history" > sodium-history.txt || true
+  game "cat logs/latest.log" > sodium.log || true
+  grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" sodium-history.txt sodium.log | cut -c1-240 | head -30 || true
+  grep -E "[Ee]xception|[[:space:]]at " sodium.log | cut -c1-210 | head -30 || true
+  grep -q "[[:space:]]- sodium " sodium.log
+  grep "AWT probe HeadlessToolkit ffffffff true" sodium.log
+  grep -q "OpenGL for mods ready" sodium-history.txt
+  grep -q "joined the game" sodium.log
+  if grep -E "Pipeline .*failed|Game crashed" sodium-history.txt sodium.log; then exit 1; fi
+  adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+  python3 renderer/client/ground.py left.ppm
+  echo "Sodium verified."
+  exit 0
+fi
+if [[ $part == essential ]]; then
+  # A mod with its own interface, its own OpenGL and its own Java libraries.
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/k2ZPuTBm/versions/V5kejaea/Essential_1-5-3_fabric_1-21-11.jar -o essential.jar
+  echo "f8dd305576a585d6d76334f63a4c7f41e30618a8  essential.jar" | sha1sum -c
+  # The first start unpacks the game. Nothing but the folder is needed from it.
+  tap_label "Play demo"
+  for wait in {1..150}; do
+    sleep 2
+    if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+  done
+  adb shell am force-stop dev.voxyquest.voxygles
+  adb push essential.jar /data/local/tmp/essential.jar
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/essential.jar' < /data/local/tmp/essential.jar"
+  game "rm -f client-timing client-history client-stage logs/latest.log"
+  adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
+  sleep 3
+  snapshot
+  tap_label "Play demo"
+  for wait in {1..150}; do
+    sleep 2
+    if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+    if (( wait>10 )) && ! adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null; then break; fi
+  done
+  sleep 5
+  # Continue on Minecraft's welcome screen, which has none of Essential's buttons.
+  adb shell input tap 640 692
+  sleep 10
+  adb exec-out screencap -p > essential-menu.png
+  game "cat logs/latest.log" > essential.log || true
+  game "cat window.log" || true
+  grep -E "[Ee]xception|[[:space:]]at .*essential" essential.log | cut -c1-210 | head -40 || true
+  grep -qE "Reloading ResourceManager: .*[ ,]essential(,|$)" essential.log
+  game "cat client-timing" | grep "Minecraft menu ready"
+  adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+  # Android has neither the Discord app, which Essential looks for on its own thread, nor
+  # flite, the voice of Minecraft's narrator. Both do without.
+  if grep -v "Essential Thread\|flite" essential.log | grep -E "Error occurred in method|UnsatisfiedLinkError|ClassCastException"; then exit 1; fi
+  echo "Essential verified."
+  exit 0
+fi
+# An older version, which keeps the OpenGL renderer of the game itself.
+tap_label Discover
+tap_label "Choose version"
+adb exec-out screencap -p > dropdown.png
+tap_label "Minecraft 1.20.1"
+tap_label Library
+adb exec-out screencap -p > library.png
+folder=app_voxyclient-1.20.1
+tap_label "Play demo"
+for wait in {1..150}; do
+  sleep 2
+  if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+done
+sleep 8
+snapshot
+adb exec-out screencap -p > older-welcome.png
+read -r px py < <(python3 renderer/client/tap.py)
+adb shell input tap "$px" "$py"
+sleep 6
+adb exec-out screencap -p > older-menu.png
+read -r px py < <(python3 renderer/client/tap.py world)
+adb shell input tap "$px" "$py"
+for wait in {1..150}; do
+  sleep 2
+  if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi
+done
+sleep 25
+adb exec-out screencap -p > older-world.png
+game "cat client-history" > older-history.txt || true
+game "cat logs/latest.log" > older.log || true
+grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" older-history.txt older.log | cut -c1-240 | head -30 || true
+grep -E "[Ee]xception|[[:space:]]at " older.log | cut -c1-210 | head -30 || true
+look 0 0 older-vr.png
+grep -Fxq "Starting Minecraft 1.20.1 demo" older-history.txt
+grep -q "joined the game" older.log
+if grep -E "Pipeline .*failed|Game crashed" older-history.txt older.log; then exit 1; fi
+adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+python3 renderer/client/ground.py left.ppm
+echo "Minecraft 1.20.1 verified."

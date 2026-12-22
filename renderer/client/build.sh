@@ -3,8 +3,42 @@ set -euo pipefail
 dst="$PWD/build/client"
 lib="$dst/lib/$ABI"
 mkdir -p "$lib" "$dst/assets/licenses"
+# The other versions, next to everything else. Finished ones are kept between builds, under
+# a key made of all their sources. One of the emulator tests needs one of the older ones.
+classic=()
+modern=()
+if [[ "${PART:-}" == older ]]; then classic=(1.20.1); fi
+if [[ "$TARGET" == aarch64 ]]; then
+    modern=(1.21.8 1.21.10)
+    classic=(1.18.2 1.19.2 1.19.4 1.20.1 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5)
+fi
+profile() {
+    ready="$VOXY_READY/$2"
+    mkdir -p "$3/assets/$2"
+    if [[ -f "$ready/done" ]]; then
+        cp "$ready"/*.{jar,txt} "$3/assets/$2/"
+        echo "Kept profile $2"
+        return
+    fi
+    log="build/profile-$2.log"
+    if ! python3 "renderer/client/$1.py" "$2" "$ABI" > "$log" 2>&1; then cat "$log"; return 1; fi
+    tail -n 1 "$log"
+    cp "build/gles-$2/assets/"{bootstrap.jar,client.txt,index.txt,objects.txt,libraries.txt,voxyxr.jar,fabric.txt} "$3/assets/$2/"
+    rm -rf "$ready"
+    mkdir -p "$ready"
+    cp "$3/assets/$2"/* "$ready/"
+    touch "$ready/done"
+}
+export -f profile
+export ABI VOXY_READY="$RUNNER_TEMP/ready"
+{
+    for version in "${modern[@]}"; do echo profiles "$version" "$dst"; done
+    for version in "${classic[@]}"; do echo classic "$version" "$dst"; done
+} | xargs -r -P 4 -L 1 bash -c 'set -e; profile "$@"' _ &
+versions=$!
 cp "$RUNNER_TEMP/bindings-$ABI"/* "$lib/"
 cp "$RUNNER_TEMP/audio-$ABI"/{libopenal.so,OpenAL-Soft.txt} "$lib/"
+cp "$RUNNER_TEMP/glsl-$ABI"/{libvoxyglsl.so,glslang.txt,SPIRV-Cross.txt} "$lib/"
 mv "$lib/"*.txt "$dst/assets/licenses"
 case "$TARGET" in
   aarch64) jna=android-aarch64; expected=3355b63c87ad50b6d04ef0c600c206680c792d39;;
@@ -19,12 +53,12 @@ test -s "$lib/libjnidispatch.so"
 curl -fsSL --retry 3 "$base/LICENSE" -o "$dst/assets/licenses/JNA.txt"
 cp /usr/share/common-licenses/Apache-2.0 "$dst/assets/licenses/Apache-2.0.txt"
 sed -i '1iPremain-Class: dev.voxyquest.runtime.ClientPlatform' "$dst/client.mf"
-javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,VivecraftHooks,Gles}.java
+javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,Preload,Warmup,Workers,VivecraftHooks,ModHooks,GlBridge,Gles,SectionDraws}.java
 javac --release 21 -proc:none -cp "$dst/classes:$dst/client.jar:$dst/libraries/*" -d "$dst/classes/device" renderer/client/{VoxyDevice,Transfers,Programs,Pass}.java
 (
     vr="$dst/vivecraft"
     python3 renderer/client/vivecraft/resolve.py "$dst"
-    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestGraphics,QuestFrame,QuestProvider,TouchInput,PoseTest}.java renderer/client/vivecraft/QuestRenderer.java renderer/client/QuestLoop.java
+    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestEyes,QuestGraphics,QuestFrame,QuestProvider,QuestItems,QuestTerrain,QuestCull,TouchInput,PoseTest}.java renderer/client/vivecraft/QuestRenderer.java renderer/client/QuestLoop.java
     javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$vr/loader/*" -d "$vr/check" renderer/client/{FabricCheck,VivecraftHooks}.java
     echo 'Premain-Class: dev.voxyquest.runtime.VivecraftHooks' > "$vr/check.mf"
     jar cfm "$vr/check.jar" "$vr/check.mf" -C "$vr/check" .
@@ -40,20 +74,14 @@ xr=()
 if [[ "$TARGET" == aarch64 ]]; then
     loader="$PWD/renderer/quest/openxr.sh"
     (cd "$dst" && bash "$loader")
-    xr=(-DVOXY_XR -I"$dst/prefab/modules/headers/include" renderer/stereo.cpp -L"$lib" -lopenxr_loader -llog)
+    xr=(-DVOXY_XR -I"$dst/prefab/modules/headers/include" renderer/stereo.cpp -L"$lib" -lopenxr_loader)
 fi
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
-    -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ renderer/client/gpu.cpp "${xr[@]}" \
-    -landroid -lEGL -lGLESv3 -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxygpu.so"
+    -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ renderer/client/{gpu,glbridge}.cpp "${xr[@]}" \
+    -landroid -llog -lEGL -lGLESv3 -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxygpu.so"
 jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$dst" client.properties
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ \
     renderer/runtime/host.cpp -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxyhost.so"
-if [[ "$TARGET" == aarch64 ]]; then
-    for version in 1.21.8 1.21.10; do
-        python3 renderer/client/profiles.py "$version" "$ABI"
-        mkdir -p "$dst/assets/$version"
-        cp "build/gles-$version/assets/"{bootstrap.jar,client.txt,index.txt,objects.txt,libraries.txt,voxyxr.jar,fabric.txt} "$dst/assets/$version/"
-    done
-fi
+wait "$versions"
 bash renderer/runtime/package.sh "$dst"

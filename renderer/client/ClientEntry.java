@@ -13,6 +13,17 @@ public final class ClientEntry {
         Files.writeString(Path.of("client-history"),value+"\n",java.nio.file.StandardOpenOption.CREATE,
                           java.nio.file.StandardOpenOption.APPEND);
         System.err.println("VoxyClient "+value);
+        time(value);
+    }
+    // Seconds since Java started. Fabric loads a second copy of this class, so
+    // the start time lives in a system property.
+    public static void time(String value) throws java.io.IOException {
+        if(value.startsWith("GLES cache") || value.startsWith("GLES uniform") || value.startsWith("GLES sampler")) return;
+        long begin=Long.getLong("voxy.begin",0);
+        if(begin==0) System.setProperty("voxy.begin",Long.toString(begin=System.currentTimeMillis()));
+        long ms=System.currentTimeMillis()-begin;
+        Files.writeString(Path.of("client-timing"),ms/1000+"."+ms/100%10+" "+value+"\n",
+            java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
     }
     private static void verifyEvents() throws Exception {
         glfwInitHint(GLFW_PLATFORM,GLFW_PLATFORM_NULL);
@@ -66,7 +77,12 @@ public final class ClientEntry {
                 game=Path.of(session[0]).toRealPath();
                 if(!Files.isDirectory(game)) throw new IllegalArgumentException("Missing instance");
             }
+            System.setProperty("voxy.game",game.toString());
             var assets=Files.createDirectories(root.resolve("assets"));
+            // Java has no desktop to draw on here. It keeps its first answer to this question, so ask
+            // before a mod sets the property to false and AWT looks for its missing X11 library.
+            System.setProperty("java.awt.headless","true");
+            java.awt.GraphicsEnvironment.isHeadless();
             var names=new Properties();
             try(var input=ClientEntry.class.getResourceAsStream("/client.properties")){
                 names.load(input);
@@ -83,6 +99,12 @@ public final class ClientEntry {
             String version=names.getProperty("minecraftVersion","1.21.11");
             var mods=new java.util.StringJoiner(java.io.File.pathSeparator);
             mods.add(root.resolve("vivecraft.jar").toString()).add(root.resolve("voxyxr.jar").toString());
+            // Mods may draw with desktop OpenGL. GlBridge then has to create its context.
+            System.setProperty("org.lwjgl.opengl.explicitInit","true");
+            try(var jars=Files.list(Files.createDirectories(game.resolve("mods")))){
+                if("true".equals(names.getProperty("classic")) || jars.map(p->p.getFileName().toString()).anyMatch(n->!n.startsWith(".") && n.endsWith(".jar") && !n.equalsIgnoreCase("Vivecraft.jar")))
+                    System.setProperty(ModHooks.ACTIVE,"true");
+            }
             if(session!=null){
                 if(!version.equals(session[1])) throw new IllegalArgumentException("Wrong instance version");
                 // Select the official Vivecraft build in memory. Leave the launcher's
@@ -98,6 +120,8 @@ public final class ClientEntry {
                     }
                 }
             }
+            // Sodium for older versions insists on the exact LWJGL release of that version. The app has 3.3.3 for all.
+            if(System.getProperty("sodium.checks.issue2561")==null) System.setProperty("sodium.checks.issue2561","false");
             System.setProperty("fabric.addMods",mods.toString());
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
             stage("Starting Fabric Loader with Vivecraft 1.3.19");

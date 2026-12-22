@@ -15,17 +15,20 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     private boolean bound;
     private Messenger service;
     // 0 touch, 1 lift, 2 move, 3 key down, 4 key up, 5 key repeat, 6 character,
-    // 7 button down, 8 button up, 9 scroll. IDs 16 to 18 are display requests.
+    // 7 button down, 8 button up, 9 scroll, 10 window size, 11 locked mouse movement,
+    // 12 pointer state. IDs 16 to 18 are display requests.
     protected void pointer(int action,int x,int y){
         if(service==null || !bound) return;
         try{service.send(Message.obtain(null,(action<6?10:24)+action,x,y));}
         catch(RemoteException ignored){onServiceDisconnected(null);}
     }
     protected void progressChanged(String step){}
+    protected void mouseLocked(boolean locked){}
     protected void requestImmersive(){
         if(!bound || service==null) return;
         Message request=Message.obtain(null,17);
         request.replyTo=progress;
+        request.getData().putString("clipboard",RuntimeService.clipboard(this));
         try{service.send(request);}catch(RemoteException failure){onServiceDisconnected(null);}
     }
     protected void suspendDisplay(){
@@ -62,6 +65,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         for(String line:detail.split("\n")){
             String symbol=line.trim().split("[:( ]",2)[0];
             if(line.matches("Android exit reason [0-9]+ +status -?[0-9]+")) safe.append("\n").append(line);
+            else if(line.matches("Mod: [\\w .+()\\[\\]!-]{1,100}")) safe.append("\n").append(line);
             else if(symbol.matches("[a-zA-Z0-9_.$/]+(Error|Exception|Throwable)")) safe.append("\n").append(symbol);
             else if(line.startsWith("at ") && line.contains("(")){
                 String frame=line.substring(3,line.indexOf('('));
@@ -71,6 +75,12 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         reportStage(safe.toString());
     }
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
+        if(message.what==2){mouseLocked(message.arg1!=0);return true;}
+        if(message.what==4){
+            try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(message.getData().getString("link"))));}
+            catch(RuntimeException nothing){android.widget.Toast.makeText(this,"No browser can open this link",android.widget.Toast.LENGTH_LONG).show();}
+            return true;
+        }
         String step=message.getData().getString("step","Minecraft stopped");
         status.setText(step);
         progressChanged(step);
@@ -93,15 +103,15 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         panel.setOrientation(LinearLayout.VERTICAL);
         int pad = (int)(24*getResources().getDisplayMetrics().density);
         panel.setPadding(pad,pad,pad,pad);
-        panel.setBackgroundColor(0xff0b1b27);
+        panel.setBackground(Ui.shape(this,Ui.CARD,18));
         TextView title = new TextView(this);
         title.setText("VoxyQuest");
         title.setTextSize(26);
-        title.setTextColor(0xff8ff7ce);
+        title.setTextColor(Ui.BRIGHT);
         panel.addView(title);
         status = new TextView(this);
         status.setTextSize(17);
-        status.setTextColor(0xffcce7dc);
+        status.setTextColor(Ui.TEXT);
         status.setPadding(0,pad,0,pad);
         status.setText(description());
         panel.addView(status);
@@ -111,7 +121,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
             startedAt = System.currentTimeMillis();
             start.setEnabled(false);
             status.setText("Starting isolated runtime…");
-            bound = bindService(new Intent(this,RuntimeService.class),this,BIND_AUTO_CREATE);
+            bound = bindService(new Intent(this,RuntimeService.class),this,BIND_AUTO_CREATE|BIND_IMPORTANT);
             if (!bound) {
                 status.append("\nCould not start the Android service.");
                 release();
@@ -173,22 +183,27 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
                 String error="",frames="";
                 boolean active=f==newest;
                 int count=0;
+                java.util.List<String> trace=new java.util.ArrayList<>();
                 for(String raw:new String(chunk,java.nio.charset.StandardCharsets.UTF_8).split("\n")){
                     String line=raw.trim();
                     if(f==newest && (line.startsWith("-- ") || line.startsWith("A detailed walkthrough"))) break;
                     if(line.contains("Unreported exception thrown") || line.contains("Reported exception thrown")
                             || line.contains("Encountered an unexpected exception")) active=true;
                     if(!active || line.length()>2048) continue;
+                    trace.add(line);
                     if(line.startsWith("Caused by: ") || (error.isEmpty() && line.matches("[\\w.$/]+(?:Exception|Error|Throwable)(?::.*)?"))){
                         if(line.matches("(?i).*(token|authorization|bearer|password|https?://).*")) line=line.split(": ",2)[0];
                         error=line.substring(0,Math.min(180,line.length()));
                         frames="";
                         count=0;
-                    }else if(!error.isEmpty() && line.startsWith("at ") && count++<3){
+                    }else if(!error.isEmpty() && line.startsWith("at ") && count++<8){
                         frames+="\n"+line.substring(0,Math.min(125,line.length()));
                     }else if(!error.isEmpty() && line.startsWith("[")) break;
                 }
-                if(!error.isEmpty()) return error+frames;
+                if(!error.isEmpty()){
+                    String mod=Blame.mod(trace,game.resolve("mods").toFile());
+                    return (mod.isEmpty()?"":"Mod: "+mod+"\n")+error+frames;
+                }
             }catch(IOException ignored){}
         }
         return "";

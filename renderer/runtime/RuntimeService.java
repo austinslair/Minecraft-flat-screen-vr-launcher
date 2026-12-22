@@ -18,6 +18,45 @@ public final class RuntimeService extends Service {
     private static native void enqueuePointer(int action,int x,int y);
     private static native int detachPreview(int command);
     private static native boolean bindDisplay(android.view.Surface surface);
+    private static volatile Messenger screen;
+    private static void lockMouse(boolean locked){
+        Messenger ui=screen;
+        if(ui!=null) try{ui.send(Message.obtain(null,2,locked?1:0,0));}catch(RemoteException ignored){}
+    }
+    // Android shows the clipboard only to the app in front, so keep the last text seen.
+    private static volatile String copied;
+    private static android.content.Context app;
+    static String clipboard(android.content.Context context){
+        try{
+            android.content.ClipData data=context.getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
+            if(data==null || data.getItemCount()==0) return null;
+            String text=String.valueOf(data.getItemAt(0).coerceToText(context));
+            return text.length()>60000?text.substring(0,60000):text;
+        }catch(RuntimeException unavailable){return null;}
+    }
+    static void remember(String text){if(text!=null) copied=text;}
+    private static String clipboard(String copy){
+        if(app==null) return null;
+        if(copy!=null){
+            copied=copy;
+            app.getSystemService(android.content.ClipboardManager.class)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Minecraft",copy));
+            return copy;
+        }
+        remember(clipboard(app));
+        return copied;
+    }
+    private static String link(String address){
+        Messenger ui=screen;
+        if(ui==null || address==null || address.length()>8000 || !address.matches("(?i)https?://.+")) return null;
+        Message message=Message.obtain(null,4);
+        Bundle data=new Bundle();
+        data.putString("link",address);
+        message.setData(data);
+        try{ui.send(message);}catch(RemoteException ignored){}
+        return null;
+    }
+    @Override public void onCreate(){super.onCreate();app=getApplicationContext();}
     private static final String prefix="voxyclient/";
     private String profile="";
     private InputStream asset(String name) throws IOException {
@@ -74,10 +113,10 @@ public final class RuntimeService extends Service {
                             continue;
                         }
                         if(firstFrame==0 && stage.startsWith("GLES presented")) firstFrame=now-begin;
-                        if(!menu && stage.startsWith("GLES presented 300")){
+                        if(!menu && Files.exists(root.resolve("client-ready"))){
                             menu=true;
                             startup="Setup "+setupMs/1000+" s   ·   First frame "+firstFrame/1000+
-                                " s   ·   300 frames "+(now-begin)/1000+" s";
+                                " s   ·   Menu "+(now-begin)/1000+" s";
                             android.util.Log.i("VoxySetup",startup);
                         }
                         else if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
@@ -118,7 +157,7 @@ public final class RuntimeService extends Service {
                     current+"  ·  "+((now-(worldStart==0?begin:worldStart))/1000)+" s";
                 if(monitoring && !label.equals(last)) report(ui,0,label);
                 last=label;
-                try{Thread.sleep(1000);}catch(InterruptedException stop){return;}
+                try{Thread.sleep(menu?1000:250);}catch(InterruptedException stop){return;}
             }
         },"client-progress").start();
     }
@@ -128,7 +167,7 @@ public final class RuntimeService extends Service {
             if(displayReady) enqueuePointer(message.what-10,message.arg1,message.arg2);
             return true;
         }
-        if(message.what>=30 && message.what<=33){
+        if(message.what>=30 && message.what<=36){
             if(displayReady) enqueuePointer(message.what-24,message.arg1,message.arg2);
             return true;
         }
@@ -138,6 +177,7 @@ public final class RuntimeService extends Service {
                 return true;
             }
             Messenger reply=message.replyTo;
+            remember(message.getData().getString("clipboard"));
             detachPreview(1);
             Handler handler=new Handler(Looper.getMainLooper());
             handler.post(new Runnable(){
@@ -169,8 +209,9 @@ public final class RuntimeService extends Service {
         if (!started) {
             if(message.what!=2){report(ui,1,"Unknown launch request");return true;}
             started = true;
+            screen=ui;
             String version=message.getData().getString("voxyVersion");
-            if("1.21.8".equals(version) || "1.21.10".equals(version)) profile=version+"/";
+            if(version!=null && !version.equals(Home.VERSIONS[0]) && Home.kind(version)>0) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");
             String[] session=message.getData().getStringArray("instanceSession");
             new Thread(() -> check(ui,surface,session),"runtime-check").start();
@@ -202,6 +243,8 @@ public final class RuntimeService extends Service {
             Files.deleteIfExists(root.resolve("stage"));
             Files.deleteIfExists(root.resolve("client-stage"));
             Files.deleteIfExists(root.resolve("client-history"));
+            Files.deleteIfExists(root.resolve("client-ready"));
+            Files.deleteIfExists(root.resolve("client-timing"));
             Files.deleteIfExists(root.resolve("hotspot.log"));
             long begin=SystemClock.elapsedRealtime();
             prepare(root,ui);
@@ -209,10 +252,11 @@ public final class RuntimeService extends Service {
             android.util.Log.i("VoxySetup","Verified files and Java ready in "+ready+" ms");
             report(ui,0,"Starting Java 21");
             String natives=installNative(root).toString();
-            hasOpenXR=Files.isRegularFile(Paths.get(natives,"libopenxr_loader.so"));
-            if(hasOpenXR)
-                System.load(natives+"/libopenxr_loader.so");
+            // Packaged as a normal native library. libvoxygpu.so links to it by name.
+            try{System.loadLibrary("openxr_loader");hasOpenXR=true;}
+            catch(UnsatisfiedLinkError emulator){hasOpenXR=false;}
             System.load(natives+"/libvoxygpu.so");
+            if(hasOpenXR) XrProbe.run(getApplicationContext(),root);
             if(surface==null || !surface.isValid() || !bindDisplay(surface)) throw new IOException("Display unavailable");
             surface.release();
             displayReady=true;
