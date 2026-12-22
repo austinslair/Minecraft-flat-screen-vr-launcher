@@ -241,7 +241,11 @@ final class Ui {
                 case "mic":c.drawRoundRect(9,3,15,14,3,3,paint);c.drawArc(5,6,19,18,0,180,false,paint);path(c,12,18,12,21);break;
                 case "image":c.drawRoundRect(3,4,21,20,2,2,paint);c.drawCircle(8.5f,9.5f,1.5f,paint);path(c,4,18,10,13,13,16,16,12,20.5f,17);break;
                 case "folder":path(c,3,6,9,6,11,8.5f,21,8.5f,21,19,3,19,3,6);break;
-                case "paint":path(c,14,10,20,4);path(c,9,9.5f,14.5f,15,12,17.5f,6.5f,12,9,9.5f);path(c,6.5f,12,3.5f,15.5f,8.5f,20.5f,12,17.5f);break;
+                case "look":
+                    c.drawCircle(12,12,9,paint);
+                    for(int i=0;i<4;i++) c.drawCircle(12+5*(float)Math.cos(Math.PI*(1.1+i*.27)),12+5*(float)Math.sin(Math.PI*(1.1+i*.27)),.7f,paint);
+                    c.drawCircle(14.5f,16,1.8f,paint);
+                    break;
                 case "plus":path(c,12,5,12,19);path(c,5,12,19,12);break;
                 case "log":path(c,6,3,14,3,19,8,19,21,6,21,6,3);path(c,9,13,16,13);path(c,9,17,14,17);break;
                 default:c.drawCircle(12,12,8,paint);
@@ -386,14 +390,19 @@ final class Ui {
         private final java.util.function.IntConsumer move;
         private final Runnable done;
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int value;
+        private int value,applied;
         Slider(Context c,String about,int value,int most,Shade shade,java.util.function.IntConsumer move,Runnable done){
             super(c);
-            this.value=value;this.most=most;this.shade=shade;this.move=move;this.done=done;
+            this.value=applied=value;this.most=most;this.shade=shade;this.move=move;this.done=done;
             setContentDescription(about);
             setFocusable(true);setClickable(true);
         }
         private float inset(){return dp(getContext(),13);}
+        /** Later, not inside the touch: this redraws the page, which cancels the touch it comes from. */
+        private void finish(){
+            if(applied==value) return;
+            applied=value;post(done);
+        }
         private void set(int to){
             to=Math.max(0,Math.min(most,to));
             if(to==value) return;
@@ -403,8 +412,8 @@ final class Ui {
             switch(e.getActionMasked()){
                 case MotionEvent.ACTION_DOWN:getParent().requestDisallowInterceptTouchEvent(true);
                 case MotionEvent.ACTION_MOVE:set(Math.round((e.getX()-inset())/(getWidth()-2*inset())*most));return true;
-                case MotionEvent.ACTION_UP:performClick();done.run();return true;
-                case MotionEvent.ACTION_CANCEL:done.run();return true;
+                case MotionEvent.ACTION_UP:performClick();finish();return true;
+                case MotionEvent.ACTION_CANCEL:finish();return true;
             }
             return super.onTouchEvent(e);
         }
@@ -416,7 +425,7 @@ final class Ui {
         }
         @Override public boolean onKeyUp(int key,KeyEvent e){
             if(key!=KeyEvent.KEYCODE_DPAD_LEFT && key!=KeyEvent.KEYCODE_DPAD_RIGHT) return super.onKeyUp(key,e);
-            done.run();
+            finish();
             return true;
         }
         @Override protected void onDraw(Canvas c){

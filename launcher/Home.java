@@ -979,7 +979,7 @@ public final class Home extends Activity {
         LinearLayout r=wide?Ui.row(this):Ui.column(this);
         Ui.Mini mini=new Ui.Mini(this,palette(Palette.CUSTOM,prefs.getInt("accent",-1)));
         LinearLayout bars=Ui.column(this);
-        slider(bars,"Colour","hue",265,360,v->Palette.hsv(v,.7f,.95f),mini);
+        slider(bars,"Color","hue",265,360,v->Palette.hsv(v,.7f,.95f),mini);
         slider(bars,"Strength","strength",70,100,v->Palette.hsv(prefs.getInt("hue",265),v/100f*.8f,.8f),mini);
         slider(bars,"Brightness","brightness",45,100,v->Palette.of(Palette.CUSTOM,prefs.getInt("hue",265),prefs.getInt("strength",70),v,-1).base,mini);
         if(wide){
@@ -1000,8 +1000,8 @@ public final class Home extends Activity {
         heading(body,"Theme");
         themes(body);
         if(prefs.getInt("theme",0)==Palette.CUSTOM) mixer(body);
-        setting(body,"Buttons","The colour of Play and everything selected.",
-            Ui.dropdown(this,"Choose button colour",Palette.BUTTONS,prefs.getInt("accent",-1)+1,Ui.RAISED,i->paint("accent",i-1)));
+        setting(body,"Buttons","The color of Play and everything selected.",
+            Ui.dropdown(this,"Choose button color",Palette.BUTTONS,prefs.getInt("accent",-1)+1,Ui.RAISED,i->paint("accent",i-1)));
         heading(body,"Style");
         choice(body,"Corners","The shape of cards and buttons.","corners",1,"Square","Rounded","Round");
         setting(body,"Lettering","The font of the launcher.",
@@ -1018,8 +1018,8 @@ public final class Home extends Activity {
         choice(body,"Instances","How the library shows them.","list",0,"Grid","List");
         heading(body,"Pictures");
         setting(body,"Cover picture","The picture at the top of the library.",
-            Ui.dropdown(this,"Choose cover",prefs.getInt("cover",0)==1?new String[]{"Meadow","My own picture","Plain colour","Choose another picture"}:
-                new String[]{"Meadow","My own picture","Plain colour"},prefs.getInt("cover",0),Ui.RAISED,i->{if(i%2==1) pick(COVER);else paint("cover",i);}));
+            Ui.dropdown(this,"Choose cover",prefs.getInt("cover",0)==1?new String[]{"Meadow","My own picture","Plain color","Choose another picture"}:
+                new String[]{"Meadow","My own picture","Plain color"},prefs.getInt("cover",0),Ui.RAISED,i->{if(i%2==1) pick(COVER);else paint("cover",i);}));
         choice(body,"Background","What is behind every page. Cover uses your cover picture.","backdrop",0,"Plain","Glow","Cover");
         setting(body,"Start over","Back to the look the launcher came with. Nothing else changes.",
             Ui.button(this,null,"Reset look",Ui.RAISED,Ui.BRIGHT,()->{

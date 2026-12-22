@@ -3,7 +3,7 @@
 # emulator.sh launcher|game|sodium|older: four parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
-trap 'echo "Failed at line $LINENO: $BASH_COMMAND"' ERR
+trap 'echo "Failed at line $LINENO: $BASH_COMMAND"; adb logcat -d -b crash | tail -25 | cut -c1-200' ERR
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 part=$1
 for i in {1..150}; do
@@ -179,7 +179,7 @@ own=$(colour)
 read -r x y < <(python3 - <<'PY'
 import re
 from xml.etree import ElementTree
-v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('content-desc')=='Colour')
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if t.get('content-desc')=='Color')
 a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
 print(a+30,(b+d)//2)
 PY
