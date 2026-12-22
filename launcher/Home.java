@@ -200,14 +200,14 @@ public final class Home extends Activity {
     private void library(LinearLayout body){
         FrameLayout hero=new FrameLayout(this);
         hero.addView(new Ui.Banner(this,art),new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout front=wide?Ui.row(this):Ui.column(this);
-        front.setGravity(wide?Gravity.BOTTOM:Gravity.BOTTOM|Gravity.START);
+        LinearLayout front=roomy?Ui.row(this):Ui.column(this);
+        front.setGravity(roomy?Gravity.BOTTOM:Gravity.BOTTOM|Gravity.START);
         Ui.pad(front,wide?24:16,wide?22:16);
         LinearLayout name=Ui.column(this);
-        Ui.add(name,Ui.text(this,prefs.contains("played."+version)?"Jump back in":"Ready to play",13,Ui.GREEN,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
+        Ui.add(name,Ui.text(this,prefs.contains("played."+version)?"Jump back in":"Ready to play",13,0xffd5dde4,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
         Ui.add(name,Ui.line(this,title(version),wide?30:24,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
         Ui.add(name,Ui.line(this,"Fabric  ·  Vivecraft  ·  "+played(version),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
-        if(wide) Ui.add(front,name,0,Ui.WRAP,1,0,0,16,0);
+        if(roomy) Ui.add(front,name,0,Ui.WRAP,1,0,0,16,0);
         else Ui.add(front,name,Ui.FILL,Ui.WRAP,0,0,0,0,12);
         LinearLayout act=Ui.row(this);
         Ui.add(act,modeChoice(),Ui.WRAP,Ui.WRAP,0,0,0,10,0);
@@ -227,9 +227,9 @@ public final class Home extends Activity {
             LinearLayout r=Ui.row(this);
             for(int j=0;j<columns;j++){
                 View c=i+j<cards.size()?cards.get(i+j):new View(this);
-                Ui.add(r,c,0,Ui.WRAP,1,j==0?0:7,0,j==columns-1?0:7,14);
+                Ui.add(r,c,0,Ui.WRAP,1,j==0?0:7,0,j==columns-1?0:7,0);
             }
-            Ui.add(body,r,Ui.FILL,Ui.WRAP,0,0,0,0,0);
+            Ui.add(body,r,Ui.FILL,Ui.WRAP,0,0,0,0,14);
         }
     }
     private LinearLayout tile(int kind,String name,String detail,String more){

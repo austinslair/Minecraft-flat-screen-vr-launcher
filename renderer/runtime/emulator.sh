@@ -9,6 +9,10 @@ sdkmanager "emulator" "$image" >/dev/null
 echo no | avdmanager create avd --name runtime --package "$image" --force
 emulator -list-avds
 test -f "$ANDROID_AVD_HOME/runtime.ini"
+# A landscape screen like a Quest window.
+config="$ANDROID_AVD_HOME/runtime.avd/config.ini"
+sed -i -E '/^hw\.lcd\.(width|height|density) *=/d' "$config"
+printf 'hw.lcd.width=1280\nhw.lcd.height=800\nhw.lcd.density=160\n' >> "$config"
 if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
 emulator -memory 4096 -avd runtime -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
 pid=$!
@@ -30,10 +34,10 @@ snapshot() {
   adb logcat -d -s AndroidRuntime:E ActivityManager:W | tail -30
   return 1
 }
-snapshot
+adb shell wm size 640x790
+sleep 3
 adb exec-out screencap -p > phone.png
-# The shape of a Quest window, without Android's bars about 16:9.
-adb shell wm size 1280x792
+adb shell wm size reset
 sleep 3
 snapshot
 grep -q 'text="Instances"' screen.xml
@@ -154,12 +158,14 @@ for i in {1..64}; do
         snapshot
         adb exec-out screencap -p > world.png
         # Reshape the running game, as dragging a window corner does.
-        adb shell wm size 760x980
+        adb shell wm size 760x800
         sleep 5
         adb exec-out screencap -p > resized.png
-        adb shell wm size 1280x792
+        adb shell wm size 1280x480
         sleep 5
         adb exec-out screencap -p > resized-back.png
+        adb shell wm size reset
+        sleep 4
         adb logcat -d -s VoxyWindow:I | grep -q 'Mouse lock true'
         adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
         look 0 0 vr-world.png

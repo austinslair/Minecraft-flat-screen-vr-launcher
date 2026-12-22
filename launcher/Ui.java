@@ -33,12 +33,19 @@ final class Ui {
     static TextView text(Context c,CharSequence value,float size,int color,boolean bold){
         TextView t=new TextView(c);
         t.setText(value);t.setTextSize(size);t.setTextColor(color);
-        t.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
+        t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
         return t;
     }
     static TextView line(Context c,CharSequence value,float size,int color,boolean bold){
         TextView t=text(c,value,size,color,bold);
         t.setSingleLine();t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+    /** A short label. Never cut, and a little wider so the last letter always fits. */
+    static TextView label(Context c,CharSequence value,float size,int color){
+        TextView t=text(c,value,size,color,true);
+        t.setMaxLines(1);
+        t.setMinimumWidth((int)Math.ceil(t.getPaint().measureText(value.toString()))+dp(c,2));
         return t;
     }
     static LinearLayout row(Context c){
@@ -71,7 +78,7 @@ final class Ui {
         pad(b,14,0);
         b.setMinimumHeight(dp(c,40));
         if(icon!=null) add(b,new Icon(c,icon,ink),18,18,0,0,0,label==null?0:8,0);
-        if(label!=null) add(b,line(c,label,14.5f,ink,true),WRAP,WRAP,0,0,0,0,0);
+        if(label!=null) add(b,label(c,label,14.5f,ink),WRAP,WRAP,0,0,0,0,0);
         else b.setContentDescription(icon);
         click(b,run);
         return b;
@@ -88,10 +95,11 @@ final class Ui {
         pad(box,3,3);
         for(int i=0;i<names.length;i++){
             final int index=i;
-            TextView t=line(c,names[i],13.5f,i==on?GREEN:TEXT,true);
+            TextView t=label(c,names[i],13.5f,i==on?GREEN:TEXT);
             t.setGravity(Gravity.CENTER);
             t.setBackground(pressable(c,i==on?GREEN_SOFT:0,8));
-            pad(t,14,0);
+            t.setMinimumWidth(t.getMinimumWidth()+dp(c,28));
+            pad(t,12,0);
             t.setSelected(i==on);
             click(t,()->pick.accept(index));
             add(box,t,WRAP,34,0,0,0,0,0);
@@ -237,7 +245,7 @@ final class Ui {
                 c.drawBitmap(image,new Rect(x,y,x+sw,y+sh),new Rect(0,0,w,h),paint);
             }
             Paint fade=new Paint();
-            fade.setShader(new LinearGradient(0,0,0,h,new int[]{0x10101114,0x50101114,0xe6101114},new float[]{0,.45f,1},Shader.TileMode.CLAMP));
+            fade.setShader(new LinearGradient(0,0,0,h,new int[]{0x10101114,0x90101114,0xf0101114},new float[]{0,.5f,1},Shader.TileMode.CLAMP));
             c.drawRect(0,0,w,h,fade);
         }
     }
