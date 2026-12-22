@@ -12,9 +12,30 @@ import android.widget.*;
 
 /** The launcher's look: colours, text, buttons, line icons and block art. No layout resources. */
 final class Ui {
-    static final int BASE=0xff16181c,SIDE=0xff101114,CARD=0xff26292f,RAISED=0xff34363c,LINE=0xff33363d,
-        TEXT=0xffb0bac5,BRIGHT=0xffecf9fb,DIM=0xff80878f,GREEN=0xff1bd96a,GREEN_INK=0xff06170c,
-        GREEN_SOFT=0x331bd96a,RED=0xffff496e;
+    static int BASE,SIDE,CARD,RAISED,TEXT,BRIGHT,DIM,ACCENT,ACCENT_INK,ACCENT_SOFT;
+    static final int RED=0xffff496e;
+    static final String[] THEMES={"Dark","Black","Midnight","Nether","Light"};
+    private static final int[][] LOOKS={
+        {0xff16181c,0xff101114,0xff26292f,0xff34363c,0xffb0bac5,0xffecf9fb,0xff80878f},
+        {0xff000000,0xff0a0a0b,0xff17181b,0xff2a2c31,0xffb0bac5,0xffffffff,0xff7c828a},
+        {0xff121826,0xff0c111c,0xff1f283b,0xff303c55,0xffaebbd0,0xfff0f5ff,0xff7d8ba5},
+        {0xff1d1214,0xff140c0e,0xff321f22,0xff492e32,0xffcbb3b0,0xfffff1ec,0xff9a7e7b},
+        {0xfff1f2f5,0xffe1e4e9,0xffffffff,0xffdde1e7,0xff46505c,0xff14181d,0xff6a737e}};
+    static final String[] ACCENTS={"Emerald","Diamond","Lapis","Amethyst","Cherry","Redstone","Copper","Gold"};
+    static final int[] TONES={0xff1bd96a,0xff4fd6d2,0xff5aa2ff,0xffa98bff,0xffff8bbd,0xffff6464,0xfff59a56,0xfff2c545};
+    static {paint(0,0);}
+    static int mix(int color,float f){
+        return Color.rgb((int)(Color.red(color)*f),(int)(Color.green(color)*f),(int)(Color.blue(color)*f));
+    }
+    static void paint(int theme,int accent){
+        int[] l=LOOKS[theme<0||theme>=LOOKS.length?0:theme];
+        BASE=l[0];SIDE=l[1];CARD=l[2];RAISED=l[3];TEXT=l[4];BRIGHT=l[5];DIM=l[6];
+        int tone=TONES[accent<0||accent>=TONES.length?0:accent];
+        boolean light=theme==4; // Accent text needs a darker tone on white.
+        ACCENT=light?mix(tone,.55f):tone;
+        ACCENT_INK=light?0xffffffff:mix(tone,.13f);
+        ACCENT_SOFT=ACCENT&0xffffff|0x33000000;
+    }
     static final int FILL=-1,WRAP=-2;
     private Ui(){}
 
@@ -27,7 +48,7 @@ final class Ui {
     static Drawable pressable(Context c,int color,float radius){
         ColorStateList tint=new ColorStateList(new int[][]{{android.R.attr.state_pressed},
             {android.R.attr.state_focused},{android.R.attr.state_hovered},{}},
-            new int[]{0x40ffffff,0x30ffffff,0x18ffffff,0x18ffffff});
+            new int[]{BRIGHT&0xffffff|0x40000000,BRIGHT&0xffffff|0x30000000,BRIGHT&0xffffff|0x18000000,BRIGHT&0xffffff|0x18000000});
         return new RippleDrawable(tint,shape(c,color,radius),shape(c,0xffffffff,radius));
     }
     static TextView text(Context c,CharSequence value,float size,int color,boolean bold){
@@ -95,9 +116,9 @@ final class Ui {
         pad(box,3,3);
         for(int i=0;i<names.length;i++){
             final int index=i;
-            TextView t=label(c,names[i],13.5f,i==on?GREEN:TEXT);
+            TextView t=label(c,names[i],13.5f,i==on?ACCENT:TEXT);
             t.setGravity(Gravity.CENTER);
-            t.setBackground(pressable(c,i==on?GREEN_SOFT:0,8));
+            t.setBackground(pressable(c,i==on?ACCENT_SOFT:0,8));
             t.setMinimumWidth(t.getMinimumWidth()+dp(c,28));
             pad(t,12,0);
             t.setSelected(i==on);
@@ -105,6 +126,49 @@ final class Ui {
             add(box,t,WRAP,34,0,0,0,0,0);
         }
         return box;
+    }
+    /** A button that shows the current choice and opens the whole list under it. */
+    static LinearLayout dropdown(Context c,String about,String[] names,int on,int color,java.util.function.IntConsumer pick){
+        LinearLayout b=row(c);
+        b.setBackground(pressable(c,color,10));
+        pad(b,14,0);
+        b.setMinimumHeight(dp(c,40));
+        TextView now=add(b,line(c,on<0?about:names[on],14,BRIGHT,true),WRAP,WRAP,0,0,0,10,0);
+        now.setMaxWidth(dp(c,230));
+        add(b,new Icon(c,"down",TEXT),16,16,0,0,0,0,0);
+        b.setContentDescription(about);
+        click(b,()->{
+            LinearLayout list=column(c);
+            pad(list,6,6);
+            PopupWindow menu=new PopupWindow(c);
+            View chosen=null;
+            for(int i=0;i<names.length;i++){
+                final int index=i;
+                LinearLayout r=row(c);
+                r.setBackground(pressable(c,i==on?ACCENT_SOFT:0,8));
+                pad(r,12,0);
+                add(r,line(c,names[i],14.5f,i==on?ACCENT:BRIGHT,i==on),0,WRAP,1,0,0,10,0);
+                if(i==on){add(r,new Icon(c,"check",ACCENT),18,18,0,0,0,0,0);chosen=r;}
+                click(r,()->{menu.dismiss();if(index!=on) pick.accept(index);});
+                add(list,r,FILL,40,0,0,0,0,0);
+            }
+            ScrollView scroll=new ScrollView(c);
+            scroll.addView(list);
+            GradientDrawable back=shape(c,CARD,12);
+            back.setStroke(dp(c,1),RAISED);
+            scroll.setBackground(back);
+            scroll.setClipToOutline(true);
+            menu.setContentView(scroll);
+            menu.setBackgroundDrawable(new ColorDrawable(0));
+            menu.setFocusable(true);
+            menu.setElevation(dp(c,12));
+            menu.setWidth(Math.max(b.getWidth(),dp(c,230)));
+            menu.setHeight(Math.min(dp(c,names.length*40+12),Math.max(dp(c,132),Math.min(dp(c,460),menu.getMaxAvailableHeight(b)-dp(c,8)))));
+            menu.showAsDropDown(b,0,dp(c,4));
+            final View start=chosen;
+            if(start!=null) scroll.post(()->scroll.scrollTo(0,Math.max(0,start.getTop()-scroll.getHeight()/2)));
+        });
+        return b;
     }
     interface Fill{void into(LinearLayout body,Dialog dialog);}
     static Dialog sheet(Activity host,String title,Fill fill){
@@ -172,6 +236,11 @@ final class Ui {
                 case "mods":path(c,12,3,20,7.5f,20,16.5f,12,21,4,16.5f,4,7.5f,12,3);path(c,4,7.5f,12,12,20,7.5f);path(c,12,12,12,21);break;
                 case "vr":c.drawRoundRect(3,7,21,18,3,3,paint);path(c,9,18,12,14.5f,15,18);break;
                 case "window":c.drawRoundRect(3,4,21,18,2,2,paint);path(c,8,21,16,21);break;
+                case "down":path(c,6,9,12,15,18,9);break;
+                case "import":path(c,12,3,12,14);path(c,7,9.5f,12,14.5f,17,9.5f);path(c,3,14,3,20,21,20,21,14);break;
+                case "mic":c.drawRoundRect(9,3,15,14,3,3,paint);c.drawArc(5,6,19,18,0,180,false,paint);path(c,12,18,12,21);break;
+                case "image":c.drawRoundRect(3,4,21,20,2,2,paint);c.drawCircle(8.5f,9.5f,1.5f,paint);path(c,4,18,10,13,13,16,16,12,20.5f,17);break;
+                case "folder":path(c,3,6,9,6,11,8.5f,21,8.5f,21,19,3,19,3,6);break;
                 case "plus":path(c,12,5,12,19);path(c,5,12,19,12);break;
                 case "log":path(c,6,3,14,3,19,8,19,21,6,21,6,3);path(c,9,13,16,13);path(c,9,17,14,17);break;
                 default:c.drawCircle(12,12,8,paint);
@@ -230,6 +299,7 @@ final class Ui {
         private final Bitmap image;
         private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Path round=new Path();
+        private final int TONE=ACCENT;
         Banner(Context c,Bitmap image){super(c);this.image=image;}
         @Override protected void onSizeChanged(int w,int h,int ow,int oh){
             round.reset();
@@ -239,7 +309,7 @@ final class Ui {
         @Override protected void onDraw(Canvas c){
             int w=getWidth(),h=getHeight();
             c.clipPath(round);
-            c.drawColor(CARD);
+            c.drawColor(mix(TONE,.55f));
             if(image!=null){
                 float scale=Math.max(w/(float)image.getWidth(),h/(float)image.getHeight());
                 int sw=(int)(w/scale),sh=(int)(h/scale);

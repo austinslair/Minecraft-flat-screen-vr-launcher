@@ -82,7 +82,7 @@ look() {
   adb exec-out "run-as dev.voxyquest.voxygles cat $folder/right.ppm" > right.ppm
   python3 renderer/client/eyes.py left.ppm right.ppm "$3"
 }
-tap_label "Browse mods"
+tap_label Discover
 for wait in {1..20}; do
   if grep -q 'content-desc="Install ' screen.xml; then break; fi
   sleep 2; snapshot
@@ -97,6 +97,42 @@ for wait in {1..20}; do
   sleep 2; snapshot
 done
 grep -q 'text="Installed"' screen.xml
+# A modpack becomes its own instance, with every file downloaded and checked.
+tap_label Modpacks
+for wait in {1..20}; do
+  if grep -q 'content-desc="Install Fabulously Optimized"' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+sleep 3
+adb exec-out screencap -p > modpacks.png
+tap_label "Install Fabulously Optimized"
+for wait in {1..60}; do
+  if grep -q 'content-desc="Delete instance"' screen.xml; then break; fi
+  sleep 3; snapshot
+done
+grep -q 'content-desc="Delete instance"' screen.xml
+grep -q 'text="Fabulously Optimized"' screen.xml
+adb exec-out screencap -p > modpack.png
+adb shell "run-as dev.voxyquest.voxygles sh -c 'ls files/instances/i*/mods'" | tee pack.txt | wc -l
+grep -q '^sodium.*[.]jar' pack.txt
+if grep -i '^iris.*[.]jar.\?$' pack.txt; then exit 1; fi
+tap_label Discover
+tap_label "Resource packs"
+for wait in {1..20}; do
+  if grep -q 'content-desc="Install ' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+sleep 3
+adb exec-out screencap -p > resources.png
+# Put a word on Android's clipboard. The game must be able to paste it later.
+tap_label "Search resource packs"
+adb shell input text frompaste
+adb shell input keycombination 113 29
+adb shell input keycombination 113 52
+sleep 1
+adb shell input keyevent 4
+sleep 1
+snapshot
 tap_label Library
 tap_label "Open Minecraft 1.21.11"
 grep -q 'text="Fabric API"' screen.xml
@@ -107,8 +143,20 @@ adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep '
 tap_label Worlds
 grep -q 'text="No worlds yet"' screen.xml
 tap_label Settings
-grep -q 'text="Export log"' screen.xml
+grep -q 'text="Allow microphone"' screen.xml
 adb exec-out screencap -p > settings.png
+tap_label "Allow microphone"
+adb exec-out screencap -p > microphone.png
+tap_label "While using the app"
+grep -q 'text="Allowed"' screen.xml
+tap_label Theme
+tap_label Light
+adb exec-out screencap -p > light.png
+tap_label Theme
+tap_label Dark
+adb shell input swipe 700 700 700 100
+snapshot
+grep -q 'text="Export log"' screen.xml
 tap_label Library
 tap_label "Play demo"
 sleep 2
@@ -178,6 +226,15 @@ for i in {1..64}; do
         done
         snapshot
         adb exec-out screencap -p > world.png
+        # Paste into the chat what the launcher copied.
+        adb shell input keyevent 48
+        sleep 2
+        adb shell input keycombination 113 50
+        sleep 2
+        adb exec-out screencap -p > paste.png
+        adb shell input keyevent 66
+        sleep 3
+        game "cat logs/latest.log" | grep 'CHAT.*frompaste'
         # Reshape the running game, as dragging a window corner does.
         adb shell wm size 760x800
         sleep 5
@@ -239,7 +296,7 @@ for i in {1..64}; do
       adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
       sleep 3
       snapshot
-      tap_label "Browse mods"
+      tap_label Discover
       for wait in {1..20}; do
         if grep -q 'content-desc="Install Sodium"' screen.xml; then break; fi
         sleep 2; snapshot
@@ -288,8 +345,10 @@ for i in {1..64}; do
       adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
       sleep 3
       snapshot
-      tap_label "Browse mods"
-      tap_label 1.20.1
+      tap_label Discover
+      tap_label "Choose version"
+      adb exec-out screencap -p > dropdown.png
+      tap_label "Minecraft 1.20.1"
       tap_label Library
       adb exec-out screencap -p > library.png
       folder=app_voxyclient-1.20.1

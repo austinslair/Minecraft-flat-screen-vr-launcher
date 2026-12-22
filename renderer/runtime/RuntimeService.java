@@ -23,6 +23,30 @@ public final class RuntimeService extends Service {
         Messenger ui=screen;
         if(ui!=null) try{ui.send(Message.obtain(null,2,locked?1:0,0));}catch(RemoteException ignored){}
     }
+    // Android shows the clipboard only to the app in front, so keep the last text seen.
+    private static volatile String copied;
+    private static android.content.Context app;
+    static String clipboard(android.content.Context context){
+        try{
+            android.content.ClipData data=context.getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
+            if(data==null || data.getItemCount()==0) return null;
+            String text=String.valueOf(data.getItemAt(0).coerceToText(context));
+            return text.length()>60000?text.substring(0,60000):text;
+        }catch(RuntimeException unavailable){return null;}
+    }
+    static void remember(String text){if(text!=null) copied=text;}
+    private static String clipboard(String copy){
+        if(app==null) return null;
+        if(copy!=null){
+            copied=copy;
+            app.getSystemService(android.content.ClipboardManager.class)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Minecraft",copy));
+            return copy;
+        }
+        remember(clipboard(app));
+        return copied;
+    }
+    @Override public void onCreate(){super.onCreate();app=getApplicationContext();}
     private static final String prefix="voxyclient/";
     private String profile="";
     private InputStream asset(String name) throws IOException {
@@ -143,6 +167,7 @@ public final class RuntimeService extends Service {
                 return true;
             }
             Messenger reply=message.replyTo;
+            remember(message.getData().getString("clipboard"));
             detachPreview(1);
             Handler handler=new Handler(Looper.getMainLooper());
             handler.post(new Runnable(){

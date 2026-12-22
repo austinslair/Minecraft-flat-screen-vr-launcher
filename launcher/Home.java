@@ -24,7 +24,7 @@ public final class Home extends Activity {
     private Microsoft auth;
     private Microsoft.Player player;
     private SharedPreferences prefs;
-    private String version;
+    private String id,version; // The chosen instance and its Minecraft version.
     private boolean vr,busy,opening;
     private Dialog prompt;
 
@@ -38,20 +38,17 @@ public final class Home extends Activity {
     private void notifyUser(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        getWindow().setStatusBarColor(Ui.SIDE);
-        getWindow().setNavigationBarColor(Ui.SIDE);
+        prefs=getSharedPreferences("home",0);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         auth=new Microsoft(this);
-        prefs=getSharedPreferences("home",0);
-        version=prefs.getString("version",VERSIONS[0]);
-        if(!Arrays.asList(VERSIONS).contains(version)) version=VERSIONS[0];
+        select(prefs.getString("version",VERSIONS[0]));
         vr=prefs.getBoolean("vr",false);
-        try(InputStream stream=getAssets().open("meadow.webp")){art=BitmapFactory.decodeStream(stream);}
-        catch(IOException missing){}
+        if(state==null) clearLeftovers();
+        look();
         root=new FrameLayout(this);
-        root.setBackgroundColor(Ui.BASE);
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol) v.post(this::update);});
         setContentView(root);
+        if(prefs.getBoolean("reopen",false)){page="settings";prefs.edit().remove("reopen").apply();}
         if(auth.remembered()) connect(true,false);
     }
 
@@ -60,9 +57,10 @@ public final class Home extends Activity {
     private String drawn="";
     private void update(){
         if(root==null || root.getWidth()==0 || isDestroyed()) return;
+        root.setBackgroundColor(Ui.BASE);
         width=(int)(root.getWidth()/getResources().getDisplayMetrics().density);
         wide=width>=600;roomy=width>=860;
-        String now=page+version+tab;
+        String now=page+id+tab+type;
         int keep=scroll!=null && now.equals(drawn)?scroll.getScrollY():0;
         drawn=now;
         LinearLayout frame=wide?Ui.row(this):Ui.column(this);
@@ -72,6 +70,7 @@ public final class Home extends Activity {
         LinearLayout body=Ui.column(this);
         Ui.pad(body,wide?26:14,wide?22:14);
         scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        if(job!=null) working(body);
         if(page.equals("browse")) browse(body);
         else if(page.equals("settings")) settings(body);
         else if(page.equals("instance")) instance(body);
@@ -90,7 +89,7 @@ public final class Home extends Activity {
     }
     private void go(String where){page=where;update();}
 
-    private static final String[][] NAV={{"library","Library"},{"browse","Browse mods"},{"settings","Settings"}};
+    private static final String[][] NAV={{"library","Library"},{"browse","Discover"},{"settings","Settings"}};
     private LinearLayout sidebar(){
         LinearLayout side=Ui.column(this);
         side.setBackgroundColor(Ui.SIDE);
@@ -104,15 +103,14 @@ public final class Home extends Activity {
         if(roomy){
             Ui.add(side,Ui.text(this,"INSTANCES",11.5f,Ui.DIM,true),Ui.WRAP,Ui.WRAP,0,10,18,0,8);
             // The versions this player uses. The library has the rest.
-            List<String> recent=new ArrayList<>(Arrays.asList(VERSIONS));
-            recent.removeIf(v->!prefs.contains("played."+v) && !v.equals(version) && !v.equals(VERSIONS[0]));
+            List<String> recent=shown();
             recent.sort((a,b)->Long.compare(prefs.getLong("played."+b,0),prefs.getLong("played."+a,0)));
             for(final String v:recent.subList(0,Math.min(5,recent.size()))){
-                boolean on=page.equals("instance") && version.equals(v);
+                boolean on=page.equals("instance") && id.equals(v);
                 LinearLayout r=Ui.row(this);
                 r.setBackground(Ui.pressable(this,on?Ui.CARD:0,10));
                 Ui.pad(r,10,0);
-                Ui.add(r,new Ui.Block(this,kind(v)),24,24,0,0,0,10,0);
+                Ui.add(r,face(v),24,24,0,0,0,10,0);
                 Ui.add(r,Ui.line(this,title(v),14,on?Ui.BRIGHT:Ui.TEXT,on),0,Ui.WRAP,1,0,0,0,0);
                 Ui.click(r,()->openInstance(v));
                 Ui.add(side,r,Ui.FILL,42,0,0,0,0,2);
@@ -126,10 +124,10 @@ public final class Home extends Activity {
         boolean on=page.equals(item[0]) || (item[0].equals("library") && page.equals("instance") && !roomy);
         LinearLayout r=Ui.row(this);
         r.setGravity(label?Gravity.CENTER_VERTICAL:Gravity.CENTER);
-        r.setBackground(Ui.pressable(this,on?Ui.GREEN_SOFT:0,12));
+        r.setBackground(Ui.pressable(this,on?Ui.ACCENT_SOFT:0,12));
         if(label) Ui.pad(r,12,0);
-        Ui.add(r,new Ui.Icon(this,item[0],on?Ui.GREEN:Ui.TEXT),22,22,0,0,0,0,0);
-        if(label) Ui.add(r,Ui.line(this,item[1],15,on?Ui.GREEN:Ui.TEXT,true),Ui.WRAP,Ui.WRAP,0,12,0,0,0);
+        Ui.add(r,new Ui.Icon(this,item[0],on?Ui.ACCENT:Ui.TEXT),22,22,0,0,0,0,0);
+        if(label) Ui.add(r,Ui.line(this,item[1],15,on?Ui.ACCENT:Ui.TEXT,true),Ui.WRAP,Ui.WRAP,0,12,0,0,0);
         r.setContentDescription(item[1]);
         r.setSelected(on);
         Ui.click(r,()->go(item[0]));
@@ -151,10 +149,10 @@ public final class Home extends Activity {
         r.setGravity(label?Gravity.CENTER_VERTICAL:Gravity.CENTER);
         r.setBackground(Ui.pressable(this,label?Ui.CARD:0,12));
         if(label) Ui.pad(r,10,0);
-        TextView face=Ui.text(this,player==null?"":player.name.substring(0,1).toUpperCase(Locale.ROOT),16,Ui.GREEN_INK,true);
+        TextView face=Ui.text(this,player==null?"":player.name.substring(0,1).toUpperCase(Locale.ROOT),16,Ui.ACCENT_INK,true);
         face.setGravity(Gravity.CENTER);
         if(player!=null){
-            face.setBackground(Ui.shape(this,Ui.GREEN,8));
+            face.setBackground(Ui.shape(this,Ui.ACCENT,8));
             Ui.add(r,face,32,32,0,0,0,0,0);
         }else Ui.add(r,new Ui.Icon(this,"user",Ui.TEXT),24,24,0,0,0,0,0);
         if(label){
@@ -169,9 +167,67 @@ public final class Home extends Activity {
     }
 
     // ---- Library
-    private String title(String v){return prefs.getString("label."+v,"Minecraft "+v);}
+    static final String CUSTOM="instances";
+    /** Instances the player made or imported. The ids start with the time, so they sort by age. */
+    private List<String> custom(){return new ArrayList<>(new TreeSet<>(prefs.getStringSet(CUSTOM,Collections.emptySet())));}
+    private List<String> all(){
+        List<String> all=custom();
+        all.addAll(Arrays.asList(VERSIONS));
+        return all;
+    }
+    /** The library: own instances, the newest version and every version in use. */
+    private List<String> shown(){
+        List<String> all=all();
+        all.removeIf(v->kind(v)>0 && !v.equals(id) && !prefs.contains("played."+v) && !prefs.contains("label."+v)
+            && worlds(v).length==0 && Mods.files(new File(game(v),"mods"),".jar")==0);
+        return all;
+    }
+    private String[] titles(List<String> ids){
+        String[] names=new String[ids.size()];
+        for(int i=0;i<names.length;i++) names[i]=title(ids.get(i));
+        return names;
+    }
+    private void select(String v){
+        if(kind(v)<0 && !custom().contains(v)) v=VERSIONS[0];
+        id=v;version=minecraft(v);
+        prefs.edit().putString("version",v).apply();
+    }
+    private String minecraft(String v){return kind(v)>=0?v:prefs.getString("mc."+v,VERSIONS[0]);}
+    private String register(String name,String minecraft,File ready) throws IOException {
+        String made="i"+Long.toString(System.currentTimeMillis(),36);
+        File to=game(made);
+        if(ready==null?!new File(to,"mods").mkdirs():!ready.renameTo(to)) throw new IOException("Could not create the game folder");
+        Set<String> list=new HashSet<>(prefs.getStringSet(CUSTOM,Collections.emptySet()));
+        list.add(made);
+        prefs.edit().putStringSet(CUSTOM,list).putString("mc."+made,minecraft).putString("label."+made,name).commit();
+        return made;
+    }
+    private static final String PART=".new";
+    /** An import the headset or the player stopped half way. */
+    private void clearLeftovers(){
+        final File part=game(PART),file=new File(getCacheDir(),"import");
+        store.submit(()->{Packs.delete(part);Packs.delete(file);});
+    }
+    private String title(String v){return prefs.getString("label."+v,"Minecraft "+minecraft(v));}
+    /** The instance's picture: the pack's icon or a block. */
+    private View face(String v){
+        File icon=new File(game(v),"icon.png");
+        if(!prefs.contains("icon."+v) && icon.isFile()){
+            Bitmap image=icons.get(icon.getPath());
+            if(image==null && (image=BitmapFactory.decodeFile(icon.getPath()))!=null) icons.put(icon.getPath(),image);
+            if(image!=null){
+                FrameLayout holder=new FrameLayout(this);
+                show(holder,image);
+                return holder;
+            }
+        }
+        return new Ui.Block(this,prefs.getInt("icon."+v,kind(v)>=0?kind(v):(v.hashCode()&0x7fffffff)%14));
+    }
+    private LinearLayout picker(String about,List<String> ids,int color){
+        return Ui.dropdown(this,about,titles(ids),ids.indexOf(id),color,i->{select(ids.get(i));update();});
+    }
     private File game(String v){return new File(getFilesDir(),"instances/"+v);}
-    private File modFolder(){return new File(game(version),"mods");}
+    private File modFolder(){return new File(game(id),"mods");}
     private File[] worlds(String v){
         File[] found=new File(game(v),"saves").listFiles(f->new File(f,"level.dat").isFile());
         if(found==null) return new File[0];
@@ -188,13 +244,13 @@ public final class Home extends Activity {
     }
     static int kind(String v){return Arrays.asList(VERSIONS).indexOf(v);}
     private void openInstance(String v){
-        version=v;prefs.edit().putString("version",v).apply();
+        select(v);
         page="instance";update();
     }
     private LinearLayout playButton(boolean large){
-        LinearLayout b=Ui.button(this,"play",opening?"Starting…":busy?"Signing in…":"Play",Ui.GREEN,Ui.GREEN_INK,()->play(false));
+        LinearLayout b=Ui.button(this,"play",opening?"Starting…":busy?"Signing in…":"Play",Ui.ACCENT,Ui.ACCENT_INK,()->play(false));
         if(large) Ui.pad(b,28,0);
-        b.setContentDescription("Play "+version);
+        b.setContentDescription("Play "+title(id));
         return b;
     }
     private LinearLayout modeChoice(){
@@ -209,9 +265,10 @@ public final class Home extends Activity {
         front.setGravity(roomy?Gravity.BOTTOM:Gravity.BOTTOM|Gravity.START);
         Ui.pad(front,wide?24:16,wide?22:16);
         LinearLayout name=Ui.column(this);
-        Ui.add(name,Ui.text(this,prefs.contains("played."+version)?"Jump back in":"Ready to play",13,0xffd5dde4,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(name,Ui.line(this,title(version),wide?30:24,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(name,Ui.line(this,"Fabric  ·  Vivecraft  ·  "+played(version),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
+        Ui.add(name,Ui.text(this,prefs.contains("played."+id)?"Jump back in":"Ready to play",13,0xffd5dde4,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
+        Ui.add(name,Ui.line(this,title(id),wide?30:24,0xffffffff,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
+        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  Vivecraft  ·  "+played(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,12);
+        Ui.add(name,picker("Choose version",all(),Ui.CARD),Ui.WRAP,40,0,0,0,0,0);
         if(roomy) Ui.add(front,name,0,Ui.WRAP,1,0,0,16,0);
         else Ui.add(front,name,Ui.FILL,Ui.WRAP,0,0,0,0,12);
         LinearLayout act=Ui.row(this);
@@ -219,11 +276,15 @@ public final class Home extends Activity {
         Ui.add(act,playButton(true),Ui.WRAP,46,0,0,0,0,0);
         Ui.add(front,act,Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         hero.addView(front,new FrameLayout.LayoutParams(-1,-1));
-        Ui.add(body,hero,Ui.FILL,wide?236:220,0,0,0,0,24);
+        Ui.add(body,hero,Ui.FILL,wide?(roomy?250:290):280,0,0,0,0,24);
 
-        Ui.add(body,Ui.text(this,"Instances",19,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,2,0,0,12);
+        LinearLayout head=Ui.row(this);
+        Ui.add(head,Ui.line(this,"Instances",19,Ui.BRIGHT,true),0,Ui.WRAP,1,2,0,8,0);
+        Ui.add(head,Ui.button(this,"import","Import",Ui.RAISED,Ui.BRIGHT,this::importSheet),Ui.WRAP,40,0,0,0,8,0);
+        Ui.add(head,Ui.button(this,"plus","New instance",Ui.RAISED,Ui.BRIGHT,this::createSheet),Ui.WRAP,40,0,0,0,0,0);
+        Ui.add(body,head,Ui.FILL,Ui.WRAP,0,0,0,0,12);
         List<View> cards=new ArrayList<>();
-        for(String v:VERSIONS) cards.add(card(v));
+        for(String v:shown()) cards.add(card(v));
         cards.add(demoCard());
         int room=width-(wide?(roomy?210:68)+52:28);
         int columns=Math.max(1,Math.min(4,room/(wide?190:300)));
@@ -237,7 +298,7 @@ public final class Home extends Activity {
             Ui.add(body,r,Ui.FILL,Ui.WRAP,0,0,0,0,14);
         }
     }
-    private LinearLayout tile(int kind,String name,String detail,String more){
+    private LinearLayout tile(View icon,String name,String detail,String more){
         LinearLayout c=Ui.row(this);
         c.setBackground(Ui.pressable(this,Ui.CARD,14));
         Ui.pad(c,14,14);
@@ -245,7 +306,7 @@ public final class Home extends Activity {
         back.setBackground(Ui.shape(this,Ui.SIDE,12));
         int inset=dp(8);
         back.setPadding(inset,inset,inset,inset);
-        back.addView(new Ui.Block(this,kind));
+        back.addView(icon);
         Ui.add(c,back,58,58,0,0,0,12,0);
         LinearLayout t=Ui.column(this);
         Ui.add(t,Ui.line(this,name,15.5f,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,2);
@@ -256,13 +317,13 @@ public final class Home extends Activity {
     }
     private View card(String v){
         int count=worlds(v).length;
-        LinearLayout c=tile(kind(v),title(v),"Fabric "+v,count==0?played(v):count+(count==1?" world":" worlds")+"  ·  "+played(v));
+        LinearLayout c=tile(face(v),title(v),"Fabric "+minecraft(v),count==0?played(v):count+(count==1?" world":" worlds")+"  ·  "+played(v));
         c.setContentDescription("Open "+title(v));
         Ui.click(c,()->openInstance(v));
         return c;
     }
     private View demoCard(){
-        LinearLayout c=tile(VERSIONS.length,"Play demo","Trial world  ·  "+version,"No account needed");
+        LinearLayout c=tile(new Ui.Block(this,VERSIONS.length),"Play demo","Trial world  ·  "+version,"No account needed");
         Ui.click(c,()->play(true));
         return c;
     }
@@ -278,31 +339,273 @@ public final class Home extends Activity {
         icon.setBackground(Ui.shape(this,Ui.CARD,16));
         int inset=dp(10);
         icon.setPadding(inset,inset,inset,inset);
-        icon.addView(new Ui.Block(this,kind(version)));
+        icon.addView(face(id));
         int size=wide?76:56;
         Ui.add(top,icon,size,size,0,0,0,14,0);
         LinearLayout name=Ui.column(this);
-        Ui.add(name,Ui.line(this,title(version),wide?24:19,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,3);
-        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  "+played(version),13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+        Ui.add(name,Ui.line(this,title(id),wide?24:19,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,3);
+        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  "+played(id),13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
         Ui.add(top,name,0,Ui.WRAP,1,0,0,8,0);
         LinearLayout edit=Ui.button(this,"edit",null,Ui.CARD,Ui.TEXT,this::rename);
-        edit.setContentDescription("Rename");
+        edit.setContentDescription("Edit instance");
         Ui.pad(edit,11,0);
         Ui.add(top,edit,Ui.WRAP,42,0,0,0,wide?10:0,0);
+        if(kind(id)<0){
+            LinearLayout trash=Ui.button(this,"trash",null,Ui.CARD,Ui.RED,this::discard);
+            trash.setContentDescription("Delete instance");
+            Ui.pad(trash,11,0);
+            Ui.add(top,trash,Ui.WRAP,42,0,wide?0:8,0,wide?10:0,0);
+        }
         LinearLayout act=Ui.row(this);
         Ui.add(act,modeChoice(),Ui.WRAP,Ui.WRAP,0,0,0,10,0);
         Ui.add(act,playButton(wide),wide?Ui.WRAP:0,44,wide?0:1,0,0,0,0);
         if(roomy) Ui.add(top,act,Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         Ui.add(body,top,Ui.FILL,Ui.WRAP,0,0,0,0,16);
         if(!roomy) Ui.add(body,act,wide?Ui.WRAP:Ui.FILL,Ui.WRAP,0,0,0,0,16);
-        LinearLayout bar=Ui.row(this);
-        Ui.add(bar,Ui.choice(this,new String[]{"Mods","Worlds"},tab.equals("worlds")?1:0,i->{
-            tab=i==1?"worlds":"mods";update();
-        }),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
-        Ui.add(bar,new View(this),0,1,1,0,0,0,0);
-        if(tab.equals("mods")) Ui.add(bar,Ui.button(this,"plus","Add mods",Ui.RAISED,Ui.BRIGHT,()->go("browse")),Ui.WRAP,40,0,0,0,0,0);
+        LinearLayout bar=wide?Ui.row(this):Ui.column(this);
+        String[] tabs={"mods","packs","worlds"};
+        Ui.add(bar,Ui.choice(this,new String[]{"Mods","Resource packs","Worlds"},Arrays.asList(tabs).indexOf(tab),i->{
+            tab=tabs[i];update();
+        }),Ui.WRAP,Ui.WRAP,0,0,0,0,wide?0:10);
+        if(wide) Ui.add(bar,new View(this),0,1,1,0,0,0,0);
+        LinearLayout more=Ui.row(this);
+        boolean world=tab.equals("worlds");
+        Ui.add(more,Ui.button(this,"import",world?"Import world":"From file",Ui.RAISED,Ui.BRIGHT,
+            world?()->worldSheet():()->pick(tab.equals("mods")?MOD:PACK)),Ui.WRAP,40,0,0,0,world?0:8,0);
+        if(!world) Ui.add(more,Ui.button(this,"plus","Add",Ui.RAISED,Ui.BRIGHT,()->discover(tab.equals("mods")?0:2)),Ui.WRAP,40,0,0,0,0,0);
+        Ui.add(bar,more,Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         Ui.add(body,bar,Ui.FILL,Ui.WRAP,0,0,0,0,14);
-        if(tab.equals("worlds")) worldList(body);else modList(body);
+        if(world) worldList(body);else if(tab.equals("packs")) packList(body);else modList(body);
+    }
+    private void discover(int what){type=what;topic=0;page="browse";update();}
+    private void packList(LinearLayout body){
+        File folder=new File(game(id),"resourcepacks");
+        File[] found=folder.listFiles(f->!f.getName().startsWith(".") && (f.isDirectory() || f.getName().endsWith(".zip")));
+        if(found==null || found.length==0){
+            empty(body,"image","No resource packs yet","Find textures, fonts and sounds for Minecraft "+version+".","Browse resource packs",()->discover(2));
+            return;
+        }
+        Arrays.sort(found);
+        for(File f:found){
+            String name=f.getName().replaceAll("\\.zip$","");
+            LinearLayout r=item(body,letter(name),name,"Turn on in Minecraft: Options, Resource Packs");
+            LinearLayout trash=Ui.button(this,"trash",null,0,Ui.RED,()->confirm("Remove "+name+"?","The resource pack is deleted from "+title(id)+".","Remove",()->{Packs.delete(f);update();}));
+            trash.setContentDescription("Remove "+name);
+            Ui.pad(trash,10,0);
+            Ui.add(r,trash,Ui.WRAP,38,0,0,0,0,0);
+        }
+    }
+    private void confirm(String title,String detail,String action,Runnable run){
+        Ui.sheet(this,title,(box,d)->{
+            Ui.add(box,Ui.text(this,detail,14.5f,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+            LinearLayout b=Ui.buttons(box);
+            Ui.add(b,Ui.button(this,null,"Cancel",Ui.RAISED,Ui.BRIGHT,d::dismiss),Ui.WRAP,42,0,0,0,10,0);
+            Ui.add(b,Ui.button(this,null,action,Ui.RED,0xff26040b,()->{d.dismiss();run.run();}),Ui.WRAP,42,0,0,0,0,0);
+        });
+    }
+    private void discard(){
+        final String gone=id;
+        int count=worlds(gone).length;
+        confirm("Delete "+title(gone)+"?","Its mods, settings and "+(count==0?"files":count==1?"1 world":count+" worlds")+" are deleted from this headset. This cannot be undone.","Delete",()->{
+            Set<String> list=new HashSet<>(prefs.getStringSet(CUSTOM,Collections.emptySet()));
+            list.remove(gone);
+            prefs.edit().putStringSet(CUSTOM,list).remove("mc."+gone).remove("label."+gone).remove("icon."+gone).remove("played."+gone).commit();
+            final File folder=game(gone);
+            store.submit(()->Packs.delete(folder));
+            select(VERSIONS[0]);
+            go("library");
+        });
+    }
+    private void createSheet(){
+        final String[] pick={version};
+        Ui.sheet(this,"New instance",(box,d)->{
+            EditText input=field("Name");
+            input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+            Ui.add(box,input,Ui.FILL,48,0,0,0,0,12);
+            Ui.add(box,versionRow(pick),Ui.FILL,42,0,0,0,0,0);
+            LinearLayout b=Ui.buttons(box);
+            Ui.add(b,Ui.button(this,null,"Cancel",Ui.RAISED,Ui.BRIGHT,d::dismiss),Ui.WRAP,42,0,0,0,10,0);
+            Ui.add(b,Ui.button(this,null,"Create",Ui.ACCENT,Ui.ACCENT_INK,()->{
+                String name=input.getText().toString().trim();
+                try{
+                    String made=register(name.isEmpty()?"Minecraft "+pick[0]:name,pick[0],null);
+                    d.dismiss();tab="mods";openInstance(made);
+                }catch(IOException e){notifyUser(e.getMessage()+".");}
+            }),Ui.WRAP,42,0,0,0,0,0);
+        });
+    }
+    private LinearLayout versionRow(String[] pick){
+        LinearLayout holder=Ui.row(this);
+        String[] names=new String[VERSIONS.length];
+        for(int i=0;i<names.length;i++) names[i]="Minecraft "+VERSIONS[i];
+        holder.addView(Ui.dropdown(this,"Minecraft version",names,kind(pick[0]),Ui.RAISED,i->{
+            pick[0]=VERSIONS[i];
+            ((ViewGroup)holder.getParent()).post(()->{
+                ViewGroup box=(ViewGroup)holder.getParent();
+                int at=box.indexOfChild(holder);
+                box.removeViewAt(at);
+                LinearLayout next=versionRow(pick);
+                box.addView(next,at,holder.getLayoutParams());
+            });
+        }),new LinearLayout.LayoutParams(-2,dp(40)));
+        return holder;
+    }
+
+    // ---- Import
+    private static final int WORLD=8,WORLD_FOLDER=9,INSTANCE=10,MOD=11,PACK=12,COVER=13,MIC=14;
+    private final ExecutorService store=Executors.newSingleThreadExecutor();
+    private String job;
+    private TextView jobText;
+    private void working(LinearLayout body){
+        LinearLayout r=Ui.row(this);
+        r.setBackground(Ui.shape(this,Ui.CARD,12));
+        Ui.pad(r,14,10);
+        ProgressBar wait=new ProgressBar(this);
+        wait.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        Ui.add(r,wait,26,26,0,0,0,12,0);
+        jobText=Ui.add(r,Ui.line(this,job,14,Ui.BRIGHT,true),0,Ui.WRAP,1,0,0,0,0);
+        Ui.add(body,r,Ui.FILL,Ui.WRAP,0,0,0,0,14);
+    }
+    private interface Work{String run(java.util.function.Consumer<String> progress) throws Exception;}
+    /** One long job at a time, away from sign-in and the screen. It returns what to tell the player. */
+    private void start(String name,Work work){
+        if(job!=null){notifyUser("Wait until this is done: "+job);return;}
+        job=name;update();
+        store.submit(()->{
+            String result;
+            try{result=work.run(step->runOnUiThread(()->{
+                if(job==null) return;
+                job=name+"  ·  "+step;
+                if(jobText!=null) jobText.setText(job);
+            }));}
+            catch(Packs.Unversioned ask){result=null;}
+            catch(Exception e){result=(e instanceof IOException && e.getMessage()!=null?e.getMessage():"This file could not be imported")+".";}
+            final String text=result;
+            runOnUiThread(()->{job=null;if(isDestroyed()) return;if(text!=null) notifyUser(text);update();});
+        });
+    }
+    private void pick(int what){
+        Intent ask=what==WORLD_FOLDER?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):
+            new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(what==COVER?"image/*":"*/*");
+        try{startActivityForResult(ask,what);}
+        catch(ActivityNotFoundException e){notifyUser("No file picker available.");}
+    }
+    private void option(LinearLayout box,Dialog d,String icon,String name,String detail,int what){
+        LinearLayout r=Ui.row(this);
+        r.setBackground(Ui.pressable(this,Ui.RAISED,12));
+        Ui.pad(r,14,11);
+        Ui.add(r,new Ui.Icon(this,icon,Ui.ACCENT),24,24,0,0,0,14,0);
+        LinearLayout t=Ui.column(this);
+        Ui.add(t,Ui.text(this,name,15,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,1);
+        Ui.add(t,Ui.text(this,detail,12.5f,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+        Ui.add(r,t,0,Ui.WRAP,1,0,0,0,0);
+        r.setContentDescription(name);
+        Ui.click(r,()->{d.dismiss();pick(what);});
+        Ui.add(box,r,Ui.FILL,Ui.WRAP,0,0,0,0,10);
+    }
+    private void importSheet(){
+        Ui.sheet(this,"Import",(box,d)->{
+            option(box,d,"mods","Instance or modpack","A .mrpack, a Prism or MultiMC export, or a zipped .minecraft folder",INSTANCE);
+            option(box,d,"world","World from a zip","Goes into "+title(id),WORLD);
+            option(box,d,"folder","World from a folder","The folder with level.dat in it. Goes into "+title(id),WORLD_FOLDER);
+        });
+    }
+    private void worldSheet(){
+        Ui.sheet(this,"Import world",(box,d)->{
+            option(box,d,"world","World from a zip","One or more Java Edition worlds",WORLD);
+            option(box,d,"folder","World from a folder","The folder with level.dat in it",WORLD_FOLDER);
+        });
+    }
+    private static String unsettled(Packs.Pack pack){
+        if(pack.off.isEmpty()) return ".";
+        List<String> few=pack.off.subList(0,Math.min(3,pack.off.size()));
+        return ". Turned off because they can't run here: "+String.join(", ",few)+(pack.off.size()>3?" and "+(pack.off.size()-3)+" more.":".");
+    }
+    private String finish(Packs.Pack pack,File part,Bitmap icon) throws IOException {
+        new File(part,"mods").mkdirs();
+        if(icon!=null) try(OutputStream out=new FileOutputStream(new File(part,"icon.png"))){icon.compress(Bitmap.CompressFormat.PNG,100,out);}
+        String name=pack.name.trim().isEmpty()?"Imported":pack.name.trim();
+        final String made=register(name.length()>40?name.substring(0,40).trim():name,pack.version,part);
+        runOnUiThread(()->{if(!isDestroyed()){select(made);tab="mods";page="instance";}});
+        return name+" is ready"+unsettled(pack);
+    }
+    private void importInstance(Uri uri,File file,String name,String minecraft){
+        final File part=game(PART);
+        start("Importing "+name,progress->{
+            boolean keep=false;
+            try{
+                if(uri!=null){
+                    progress.accept("Reading the file");
+                    Packs.copy(getContentResolver(),uri,file);
+                }
+                Packs.delete(part);
+                return finish(Packs.open(file,name,part,minecraft,progress),part,null);
+            }catch(Packs.Unversioned ask){
+                keep=true;
+                runOnUiThread(()->askVersion(file,name));
+                throw ask;
+            }finally{
+                Packs.delete(part);
+                if(!keep) file.delete();
+            }
+        });
+    }
+    private void askVersion(File file,String name){
+        final String[] pick={version};
+        if(isDestroyed()) return;
+        Ui.sheet(this,"Which Minecraft is this for?",(box,d)->{
+            Ui.add(box,Ui.text(this,"This game folder does not say. Its mods only work with the right version.",14.5f,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,12);
+            Ui.add(box,versionRow(pick),Ui.FILL,42,0,0,0,0,0);
+            LinearLayout b=Ui.buttons(box);
+            Ui.add(b,Ui.button(this,null,"Import",Ui.ACCENT,Ui.ACCENT_INK,()->{d.dismiss();importInstance(null,file,name,pick[0]);}),Ui.WRAP,42,0,0,0,0,0);
+        });
+    }
+    private void imported(int what,Uri uri){
+        final File saves=new File(game(id),"saves"),folder=new File(game(id),what==MOD?"mods":"resourcepacks");
+        final File file=new File(getCacheDir(),"import");
+        final String into=title(id);
+        final ContentResolver from=getContentResolver();
+        if(what==COVER){
+            start("Setting the cover",progress->{
+                Bitmap image=ImageDecoder.decodeBitmap(ImageDecoder.createSource(from,uri),(decoder,info,source)->{
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    int most=Math.max(info.getSize().getWidth(),info.getSize().getHeight());
+                    if(most>1920) decoder.setTargetSize(Math.max(1,info.getSize().getWidth()*1920/most),Math.max(1,info.getSize().getHeight()*1920/most));
+                });
+                try(OutputStream out=openFileOutput("cover.jpg",0)){image.compress(Bitmap.CompressFormat.JPEG,90,out);}
+                prefs.edit().putInt("cover",1).commit();
+                runOnUiThread(this::look);
+                return null;
+            });
+        }else if(what==INSTANCE){
+            final String name=Packs.name(from,uri);
+            importInstance(uri,file,name,null);
+        }else start(what==MOD || what==PACK?"Adding a file":"Importing a world",progress->{
+            if(what==WORLD || what==WORLD_FOLDER){
+                List<String> names;
+                if(what==WORLD_FOLDER) names=Packs.folder(from,uri,saves);
+                else try{
+                    Packs.copy(from,uri,file);
+                    names=Packs.worlds(file,Packs.name(from,uri),saves);
+                }finally{file.delete();}
+                runOnUiThread(()->{tab="worlds";page="instance";});
+                return (names.size()==1?names.get(0)+" is":names.size()+" worlds are")+" in "+into+" now.";
+            }
+            String name=Packs.name(from,uri);
+            if(!name.endsWith(what==MOD?".jar":".zip")) throw new IOException(what==MOD?"Mods are .jar files":"Resource packs are .zip files");
+            if(!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Could not create the folder");
+            File target=Packs.inside(folder,name),part=new File(folder,".import.part");
+            try{
+                Packs.copy(from,uri,part);
+                if(what==MOD){
+                    String mod=Mods.describe(part).id;
+                    if(mod==null) throw new IOException("This is not a Fabric mod");
+                    if(mod.equals("vivecraft")) throw new IOException("Vivecraft is already included");
+                }
+                Mods.place(part,target,what==MOD);
+            }finally{part.delete();}
+            return name+" added to "+into+".";
+        });
     }
     private LinearLayout item(LinearLayout list,View icon,String name,String detail){
         LinearLayout r=Ui.row(this);
@@ -317,7 +620,7 @@ public final class Home extends Activity {
         return r;
     }
     private View letter(String name){
-        TextView t=Ui.text(this,name.isEmpty()?"?":name.substring(0,1).toUpperCase(Locale.ROOT),18,Ui.BRIGHT,true);
+        TextView t=Ui.text(this,name.isEmpty()?"?":name.substring(0,1).toUpperCase(Locale.ROOT),18,0xffffffff,true);
         t.setGravity(Gravity.CENTER);
         int[] tones={0xff3b5d8a,0xff6a4a86,0xff2f6f5b,0xff8a5a3b,0xff7a3f52};
         t.setBackground(Ui.shape(this,tones[(name.hashCode()&0x7fffffff)%tones.length],10));
@@ -325,7 +628,7 @@ public final class Home extends Activity {
     }
     private void modList(LinearLayout body){
         View vive=letter("Vivecraft");
-        Ui.add(item(body,vive,"Vivecraft","1.3.19  ·  VR support, always on"),new Ui.Icon(this,"check",Ui.GREEN),22,22,0,0,0,8,0);
+        Ui.add(item(body,vive,"Vivecraft","1.3.19  ·  VR support, always on"),new Ui.Icon(this,"check",Ui.ACCENT),22,22,0,0,0,8,0);
         List<Mods.Installed> mods=Mods.list(modFolder());
         for(Mods.Installed m:mods){
             LinearLayout r=item(body,letter(m.name),m.name,(m.version.isEmpty()?"":m.version+"  ·  ")+(m.enabled?"On":"Off"));
@@ -340,25 +643,19 @@ public final class Home extends Activity {
             Ui.pad(trash,10,0);
             Ui.add(r,trash,Ui.WRAP,38,0,0,0,0,0);
         }
-        if(mods.isEmpty()) empty(body,"mods","No extra mods yet","Find mods that work with Minecraft "+version+".","Browse mods",()->go("browse"));
+        if(mods.isEmpty()) empty(body,"mods","No extra mods yet","Find mods that work with Minecraft "+version+".","Find mods",()->discover(0));
     }
     private void remove(Mods.Installed m){
-        Ui.sheet(this,"Remove "+m.name+"?",(box,d)->{
-            Ui.add(box,Ui.text(this,"The mod file is deleted from "+title(version)+".",14.5f,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
-            LinearLayout b=Ui.buttons(box);
-            Ui.add(b,Ui.button(this,null,"Cancel",Ui.RAISED,Ui.BRIGHT,d::dismiss),Ui.WRAP,42,0,0,0,10,0);
-            Ui.add(b,Ui.button(this,null,"Remove",Ui.RED,0xff26040b,()->{
-                d.dismiss();
-                if(!m.file.delete()) notifyUser("Could not remove this mod.");
-                update();
-            }),Ui.WRAP,42,0,0,0,0,0);
+        confirm("Remove "+m.name+"?","The mod file is deleted from "+title(id)+".","Remove",()->{
+            if(!m.file.delete()) notifyUser("Could not remove this mod.");
+            update();
         });
     }
     private void worldList(LinearLayout body){
-        File[] found=worlds(version);
+        File[] found=worlds(id);
         for(File w:found) item(body,new Ui.Block(this,(w.getName().hashCode()&0x7fffffff)%3),w.getName(),
             "Played "+ago(new File(w,"level.dat").lastModified()));
-        if(found.length==0) empty(body,"world","No worlds yet","Worlds you create in Minecraft "+version+" show up here.",null,null);
+        if(found.length==0) empty(body,"world","No worlds yet","Worlds you create in "+title(id)+" show up here. You can also bring one from your computer.","Import a world",this::worldSheet);
     }
     private void empty(LinearLayout body,String icon,String title,String detail,String action,Runnable run){
         LinearLayout box=Ui.card(this);
@@ -368,20 +665,38 @@ public final class Home extends Activity {
         Ui.add(box,Ui.text(this,title,16.5f,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,4);
         TextView t=Ui.add(box,Ui.text(this,detail,13.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         t.setGravity(Gravity.CENTER);
-        if(action!=null) Ui.add(box,Ui.button(this,null,action,Ui.GREEN,Ui.GREEN_INK,run),Ui.WRAP,42,0,0,16,0,0);
+        if(action!=null) Ui.add(box,Ui.button(this,null,action,Ui.ACCENT,Ui.ACCENT_INK,run),Ui.WRAP,42,0,0,16,0,0);
         Ui.add(body,box,Ui.FILL,Ui.WRAP,0,0,4,0,0);
     }
     private void rename(){
-        Ui.sheet(this,"Rename "+title(version),(box,d)->{
+        final int[] block={-1};
+        Ui.sheet(this,"Edit "+title(id),(box,d)->{
             EditText input=field("Minecraft "+version);
             input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(28)});
-            input.setText(title(version));input.selectAll();
-            Ui.add(box,input,Ui.FILL,48,0,0,0,0,0);
+            input.setText(title(id));input.selectAll();
+            Ui.add(box,input,Ui.FILL,48,0,0,0,0,14);
+            List<View> tiles=new ArrayList<>();
+            for(int i=0;i<14;i++){
+                if(i%7==0) Ui.add(box,Ui.row(this),Ui.FILL,50,0,0,0,0,4);
+                final int kind=i;
+                Ui.Block tile=new Ui.Block(this,i);
+                tile.setPadding(0,0,0,0);
+                tile.setContentDescription("Block "+(i+1));
+                tile.setBackground(Ui.pressable(this,0,10));
+                Ui.click(tile,()->{
+                    block[0]=kind;
+                    for(int j=0;j<tiles.size();j++) tiles.get(j).setBackground(Ui.pressable(this,j==kind?Ui.ACCENT_SOFT:0,10));
+                });
+                tiles.add(tile);
+                Ui.add((LinearLayout)box.getChildAt(box.getChildCount()-1),tile,0,46,1,2,0,2,0);
+            }
             LinearLayout b=Ui.buttons(box);
             Ui.add(b,Ui.button(this,null,"Cancel",Ui.RAISED,Ui.BRIGHT,d::dismiss),Ui.WRAP,42,0,0,0,10,0);
-            Ui.add(b,Ui.button(this,null,"Save",Ui.GREEN,Ui.GREEN_INK,()->{
+            Ui.add(b,Ui.button(this,null,"Save",Ui.ACCENT,Ui.ACCENT_INK,()->{
                 String name=input.getText().toString().trim();
-                prefs.edit().putString("label."+version,name.isEmpty()?null:name).apply();
+                SharedPreferences.Editor save=prefs.edit().putString("label."+id,name.isEmpty()?null:name);
+                if(block[0]>=0) save.putInt("icon."+id,block[0]);
+                save.apply();
                 d.dismiss();update();
             }),Ui.WRAP,42,0,0,0,0,0);
         });
@@ -396,34 +711,54 @@ public final class Home extends Activity {
 
     // ---- Browse Modrinth
     private String query="",found,problem;
+    private int type,topic,sort=0;
+    private boolean any=true,last; // Modpacks for every version. No more results.
     private boolean searching;
     private int searchTicket;
     private List<Mods.Project> results=new ArrayList<>();
     private final Set<String> installing=new HashSet<>(),added=new HashSet<>();
     private final Map<String,Bitmap> icons=new ConcurrentHashMap<>();
-    private void search(){
-        final int ticket=++searchTicket;
-        final String words=query,on=version;
-        searching=true;problem=null;found=words+"/"+on;
+    private String wantedVersion(){return type==1 && any?null:version;}
+    private String request(){return type+"/"+topic+"/"+sort+"/"+wantedVersion()+"/"+query;}
+    private void search(boolean more){
+        final int ticket=++searchTicket,what=type,order=sort,from=more?results.size():0;
+        final String words=query,on=wantedVersion(),about=topic==0?null:Mods.topics(type)[topic-1];
+        searching=true;problem=null;found=request();
+        if(!more) results=new ArrayList<>();
         web.submit(()->{
             List<Mods.Project> list=null;String error=null;
-            try{list=Mods.search(words,on);}
+            try{list=Mods.search(what,words,on,about,order,from);}
             catch(Exception e){error="Could not reach Modrinth. Check your connection.";}
             final List<Mods.Project> hits=list;final String failed=error;
             runOnUiThread(()->{
                 if(ticket!=searchTicket) return;
                 searching=false;problem=failed;
-                results=hits==null?new ArrayList<>():hits;
+                last=hits==null || hits.size()<Mods.PAGE;
+                if(hits!=null) results.addAll(hits);
                 if(page.equals("browse")) update();
             });
         });
     }
+    private static String[] names(String first,String[] slugs){
+        String[] out=new String[slugs.length+1];
+        out[0]=first;
+        for(int i=0;i<slugs.length;i++){
+            String t=slugs[i].equals("8x-")?"8x or lower":slugs[i].equals("512x+")?"512x or higher":slugs[i].replace('-',' ');
+            out[i+1]=t.substring(0,1).toUpperCase(Locale.ROOT)+t.substring(1);
+        }
+        return out;
+    }
     private void browse(LinearLayout body){
-        if(!(query+"/"+version).equals(found)) search();
-        Ui.add(body,Ui.text(this,"Browse mods",wide?26:22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(body,Ui.text(this,"From Modrinth. Installs into "+title(version)+".",13.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,0,0,0,14);
+        if(!request().equals(found)) search(false);
+        String[] kinds={"Mods","Modpacks","Resource packs"},what={"mods","modpacks","resource packs"};
+        Ui.add(body,Ui.text(this,"Discover",wide?26:22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
+        Ui.add(body,Ui.text(this,type==1?"From Modrinth. Each modpack becomes its own instance.":"From Modrinth. Installs into "+title(id)+".",13.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,0,0,0,14);
+        LinearLayout tabs=Ui.row(this);
+        Ui.add(tabs,Ui.choice(this,kinds,type,i->{type=i;topic=0;update();}),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
+        Ui.add(body,tabs,Ui.FILL,Ui.WRAP,0,0,0,0,10);
         LinearLayout bar=Ui.row(this);
-        EditText input=field("Search mods");
+        EditText input=field("Search "+what[type]);
+        input.setContentDescription("Search "+what[type]);
         input.setText(query);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         Runnable run=()->{
@@ -431,36 +766,46 @@ public final class Home extends Activity {
             getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(input.getWindowToken(),0);
             update();
         };
-        input.setOnEditorActionListener((v,id,key)->{
-            if(id!=EditorInfo.IME_ACTION_SEARCH && (key==null || key.getAction()!=KeyEvent.ACTION_DOWN)) return false;
+        input.setOnEditorActionListener((v,action,key)->{
+            if(action!=EditorInfo.IME_ACTION_SEARCH && (key==null || key.getAction()!=KeyEvent.ACTION_DOWN)) return false;
             run.run();return true;
         });
         Ui.add(bar,input,0,46,1,0,0,10,0);
-        LinearLayout find=Ui.button(this,"search",null,Ui.GREEN,Ui.GREEN_INK,run);
+        LinearLayout find=Ui.button(this,"search",null,Ui.ACCENT,Ui.ACCENT_INK,run);
         find.setContentDescription("Search");
         Ui.add(bar,find,Ui.WRAP,46,0,0,0,0,0);
         Ui.add(body,bar,Ui.FILL,Ui.WRAP,0,0,0,0,10);
-        LinearLayout versions=Ui.choice(this,VERSIONS,kind(version),i->{
-            version=VERSIONS[i];prefs.edit().putString("version",version).apply();update();
-        });
+        LinearLayout filters=Ui.row(this);
+        if(type==1){
+            String[] versions=new String[VERSIONS.length+1];
+            versions[0]="Any version";
+            for(int i=0;i<VERSIONS.length;i++) versions[i+1]="Minecraft "+VERSIONS[i];
+            Ui.add(filters,Ui.dropdown(this,"Choose version",versions,any?0:kind(version)+1,Ui.CARD,i->{any=i==0;if(i>0) select(VERSIONS[i-1]);update();}),Ui.WRAP,40,0,0,0,8,0);
+        }else Ui.add(filters,picker("Choose version",all(),Ui.CARD),Ui.WRAP,40,0,0,0,8,0);
+        Ui.add(filters,Ui.dropdown(this,"Category",names("All categories",Mods.topics(type)),topic,Ui.CARD,i->{topic=i;update();}),Ui.WRAP,40,0,0,0,8,0);
+        Ui.add(filters,Ui.dropdown(this,"Sort by",Mods.SORTS,sort,Ui.CARD,i->{sort=i;update();}),Ui.WRAP,40,0,0,0,8,0);
+        if(topic!=0 || sort!=0 || !query.isEmpty()) Ui.add(filters,Ui.button(this,null,"Clear",0,Ui.ACCENT,()->{topic=0;sort=0;query="";update();}),Ui.WRAP,40,0,0,0,0,0);
         HorizontalScrollView strip=new HorizontalScrollView(this);
         strip.setHorizontalScrollBarEnabled(false);
-        strip.addView(versions);
-        View picked=versions.getChildAt(kind(version));
-        strip.post(()->strip.scrollTo(Math.max(0,picked.getLeft()-(strip.getWidth()-picked.getWidth())/2),0));
+        strip.addView(filters);
         Ui.add(body,strip,Ui.FILL,Ui.WRAP,0,0,0,0,14);
+        for(Mods.Project p:results) project(body,p);
         if(searching){
             ProgressBar wait=new ProgressBar(this);
-            wait.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.GREEN));
+            wait.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
             LinearLayout center=Ui.row(this);
             center.setGravity(Gravity.CENTER);
-            Ui.add(center,wait,44,44,0,0,40,0,0);
+            Ui.add(center,wait,44,44,0,0,results.isEmpty()?40:8,0,8);
             Ui.add(body,center,Ui.FILL,Ui.WRAP,0,0,0,0,0);
-            return;
         }
-        if(problem!=null){empty(body,"browse","No connection",problem,"Try again",()->{found=null;update();});return;}
-        if(results.isEmpty()){empty(body,"search","No mods found","Try another name.",null,null);return;}
-        for(Mods.Project p:results) project(body,p);
+        else if(problem!=null) empty(body,"browse","No connection",problem,"Try again",()->{search(!results.isEmpty());update();});
+        else if(results.isEmpty()) empty(body,"search","No "+what[type]+" found","Try another name, category or version.",null,null);
+        else if(!last){
+            LinearLayout center=Ui.row(this);
+            center.setGravity(Gravity.CENTER);
+            Ui.add(center,Ui.button(this,null,"Show more",Ui.RAISED,Ui.BRIGHT,()->{search(true);update();}),Ui.WRAP,42,0,0,4,0,8);
+            Ui.add(body,center,Ui.FILL,Ui.WRAP,0,0,0,0,0);
+        }
     }
     private void project(LinearLayout body,Mods.Project p){
         LinearLayout r=Ui.row(this);
@@ -477,12 +822,12 @@ public final class Home extends Activity {
         Ui.add(t,about,Ui.FILL,Ui.WRAP,0,0,0,0,3);
         Ui.add(t,Ui.line(this,count(p.downloads)+" downloads",12,Ui.DIM,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
         Ui.add(r,t,0,Ui.WRAP,1,0,0,12,0);
-        String blocked=Mods.blocked(p.slug,version),key=p.id+"/"+version;
+        String blocked=type==0?Mods.blocked(p.slug,version):null,key=p.id+"/"+(type==1?wantedVersion():id);
         if(blocked!=null) Ui.add(r,Ui.text(this,blocked,12.5f,Ui.DIM,true),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         else if(installing.contains(key)) Ui.add(r,Ui.text(this,"Installing…",13.5f,Ui.TEXT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
-        else if(added.contains(key)) Ui.add(r,Ui.text(this,"Installed",13.5f,Ui.GREEN,true),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
+        else if(added.contains(key)) Ui.add(r,Ui.text(this,"Installed",13.5f,Ui.ACCENT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         else{
-            LinearLayout b=Ui.button(this,"download",wide?"Install":null,Ui.GREEN,Ui.GREEN_INK,()->install(p,key));
+            LinearLayout b=Ui.button(this,"download",wide?"Install":null,Ui.ACCENT,Ui.ACCENT_INK,()->install(p,key));
             b.setContentDescription("Install "+p.title);
             Ui.add(r,b,Ui.WRAP,40,0,0,0,0,0);
         }
@@ -513,16 +858,18 @@ public final class Home extends Activity {
         holder.addView(v);
     }
     private void install(Mods.Project p,String key){
+        if(type==1){installPack(p);return;}
         installing.add(key);update();
+        final int what=type;
         final String on=version;
-        final File folder=modFolder();
+        final File folder=new File(game(id),what==0?"mods":"resourcepacks");
         // One at a time, so two installs never write the same dependency.
         worker.submit(()->{
             String message;boolean done=false;
             try{
-                int files=Mods.install(p.id,on,folder);
+                int files=Mods.install(what,p.id,on,folder);
                 done=true;
-                message=p.title+" installed"+(files>1?" with "+(files-1)+" more it needs.":".");
+                message=p.title+" installed"+(files>1?" with "+(files-1)+" more it needs.":".")+(what==2?" Turn it on in Options, Resource Packs.":"");
             }catch(Exception e){message=p.title+": "+(e instanceof IOException && e.getMessage()!=null?e.getMessage():"could not be installed")+".";}
             final String text=message;final boolean ok=done;
             runOnUiThread(()->{
@@ -533,7 +880,86 @@ public final class Home extends Activity {
         });
     }
 
+    private void installPack(Mods.Project p){
+        final File file=new File(getCacheDir(),"import"),part=game(PART);
+        final String on=wantedVersion();
+        start("Installing "+p.title,progress->{
+            try{
+                progress.accept("Getting the pack");
+                Mods.pack(p.id,on,file);
+                Packs.delete(part);
+                Packs.Pack pack=Packs.open(file,p.title,part,null,progress);
+                pack.name=p.title;
+                return finish(pack,part,p.icon.isEmpty()?null:Mods.icon(p.icon));
+            }finally{Packs.delete(part);file.delete();}
+        });
+    }
+
     // ---- Settings
+    private static final int[] SIZES={85,100,115,130};
+    @Override protected void attachBaseContext(Context base){
+        super.attachBaseContext(base);
+        int size=base.getSharedPreferences("home",0).getInt("size",100);
+        if(size==100) return;
+        android.content.res.Configuration scaled=new android.content.res.Configuration();
+        scaled.densityDpi=base.getResources().getConfiguration().densityDpi*size/100;
+        applyOverrideConfiguration(scaled);
+    }
+    /** Theme, accent and cover, as chosen in Settings. */
+    private void look(){
+        Ui.paint(prefs.getInt("theme",0),prefs.getInt("accent",0));
+        getWindow().setStatusBarColor(Ui.SIDE);
+        getWindow().setNavigationBarColor(Ui.SIDE);
+        View frame=getWindow().getDecorView();
+        frame.setSystemUiVisibility(prefs.getInt("theme",0)==4?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0);
+        int cover=prefs.getInt("cover",0);
+        art=null;
+        if(cover==1) art=BitmapFactory.decodeFile(new File(getFilesDir(),"cover.jpg").getPath());
+        else if(cover==0) try(InputStream stream=getAssets().open("meadow.webp")){art=BitmapFactory.decodeStream(stream);}
+            catch(IOException missing){}
+        update();
+    }
+    private void paint(String key,int value){prefs.edit().putInt(key,value).apply();look();}
+    private void appearance(LinearLayout body){
+        heading(body,"Look");
+        setting(body,"Theme","Colours of the whole launcher.",
+            Ui.dropdown(this,"Theme",Ui.THEMES,prefs.getInt("theme",0),Ui.RAISED,i->paint("theme",i)));
+        LinearLayout tones=Ui.row(this);
+        int on=prefs.getInt("accent",0);
+        for(int i=0;i<Ui.TONES.length;i++){
+            final int index=i;
+            FrameLayout dot=new FrameLayout(this);
+            dot.setBackground(Ui.pressable(this,Ui.TONES[i],8));
+            if(i==on) dot.addView(new Ui.Icon(this,"check",0xff101114),new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));
+            dot.setContentDescription(Ui.ACCENTS[i]);
+            dot.setSelected(i==on);
+            Ui.click(dot,()->paint("accent",index));
+            Ui.add(tones,dot,30,30,0,i==0?0:3,0,3,0);
+        }
+        setting(body,"Accent colour",Ui.ACCENTS[Math.min(on,Ui.ACCENTS.length-1)]+". Used for Play and everything selected.",tones);
+        setting(body,"Cover picture","The picture at the top of the library.",
+            Ui.dropdown(this,"Cover picture",prefs.getInt("cover",0)==1?new String[]{"Meadow","My own picture","Plain colour","Choose another picture"}:
+                new String[]{"Meadow","My own picture","Plain colour"},prefs.getInt("cover",0),Ui.RAISED,i->{if(i%2==1) pick(COVER);else paint("cover",i);}));
+        int size=0;
+        while(size<SIZES.length-1 && SIZES[size]!=prefs.getInt("size",100)) size++;
+        setting(body,"Size","Text and buttons in the launcher. The game has its own setting.",
+            Ui.dropdown(this,"Size",new String[]{"Small","Normal","Large","Extra large"},size,Ui.RAISED,i->{
+                if(job!=null || !installing.isEmpty()){notifyUser("Wait until the install is done.");return;}
+                prefs.edit().putInt("size",SIZES[i]).putBoolean("reopen",true).commit();recreate();
+            }));
+    }
+    private boolean microphone(){return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+    private void appSettings(){
+        try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
+        catch(ActivityNotFoundException e){notifyUser("Open the headset's Settings, Apps, VoxyQuest, Permissions.");}
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
+        super.onRequestPermissionsResult(code,names,results);
+        if(code!=MIC) return;
+        // Android stops asking after two refusals. Only its own settings page can change that.
+        if(!microphone() && !shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) appSettings();
+        update();
+    }
     private void setting(LinearLayout body,String title,String detail,View control){
         LinearLayout r=wide?Ui.row(this):Ui.column(this);
         r.setBackground(Ui.shape(this,Ui.CARD,14));
@@ -556,11 +982,18 @@ public final class Home extends Activity {
         int saved=prefs.getInt("lines",480),on=saved==0?2:saved==720?1:0;
         setting(body,"Window sharpness","Fast gives the most FPS. Sharp draws every pixel of the window. VR is not affected.",
             Ui.choice(this,new String[]{"Fast","Balanced","Sharp"},on,i->{prefs.edit().putInt("lines",lines[i]).apply();update();}));
+        boolean mic=microphone();
+        setting(body,"Voice chat microphone",mic?"Allowed. Voice chat mods can hear you while you play.":"Voice chat mods need this to hear you. Nothing is recorded by the launcher.",
+            Ui.button(this,"mic",mic?"Allowed":"Allow microphone",mic?Ui.RAISED:Ui.ACCENT,mic?Ui.BRIGHT:Ui.ACCENT_INK,()->{
+                if(microphone()) appSettings();
+                else requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},MIC);
+            }));
+        appearance(body);
         heading(body,"Account");
         setting(body,player!=null?player.name:"Microsoft account",busy?"Signing in…":player!=null?"Signed in. You stay signed in when the app updates.":
             "Sign in with the account that owns Minecraft: Java Edition.",
             Ui.button(this,null,busy?"Cancel":player!=null?"Sign out":auth.remembered()?"Reconnect":"Sign in",
-                player==null&&!busy?Ui.GREEN:Ui.RAISED,player==null&&!busy?Ui.GREEN_INK:Ui.BRIGHT,this::accountAction));
+                player==null&&!busy?Ui.ACCENT:Ui.RAISED,player==null&&!busy?Ui.ACCENT_INK:Ui.BRIGHT,this::accountAction));
         heading(body,"Help");
         setting(body,"Session log","Loading times, VR frame rate and errors from the last game.",
             Ui.button(this,"log","Export log",Ui.RAISED,Ui.BRIGHT,this::export));
@@ -582,7 +1015,7 @@ public final class Home extends Activity {
                 Ui.add(box,Ui.text(this,"Reconnect the account saved on this headset, or use a different one.",14.5f,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
                 LinearLayout b=Ui.buttons(box);
                 Ui.add(b,Ui.button(this,null,"Use another",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();auth.forget();connect(false,false);}),Ui.WRAP,42,0,0,0,10,0);
-                Ui.add(b,Ui.button(this,null,"Reconnect",Ui.GREEN,Ui.GREEN_INK,()->{d.dismiss();connect(true,false);}),Ui.WRAP,42,0,0,0,0,0);
+                Ui.add(b,Ui.button(this,null,"Reconnect",Ui.ACCENT,Ui.ACCENT_INK,()->{d.dismiss();connect(true,false);}),Ui.WRAP,42,0,0,0,0,0);
             });
             return;
         }
@@ -646,7 +1079,7 @@ public final class Home extends Activity {
                 data.getDescription().setExtras(extras);
                 getSystemService(ClipboardManager.class).setPrimaryClip(data);
             }),Ui.WRAP,42,0,0,0,10,0);
-            Ui.add(b,Ui.button(this,null,"Open browser",Ui.GREEN,Ui.GREEN_INK,()->{
+            Ui.add(b,Ui.button(this,null,"Open browser",Ui.ACCENT,Ui.ACCENT_INK,()->{
                 try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(address)));}
                 catch(ActivityNotFoundException missing){notifyUser("Open "+address+" on another device.");}
             }),Ui.WRAP,42,0,0,0,0,0);
@@ -663,10 +1096,10 @@ public final class Home extends Activity {
             connect(auth.remembered(),true);return;
         }
         if(demo){opening=true;update();ClientActivity.demo(this,version,vr);return;}
-        File dir=game(version),mods=modFolder();
+        File dir=game(id),mods=modFolder();
         if(!mods.isDirectory()&&!mods.mkdirs()){notifyUser("Cannot create the game folder. Check free space.");return;}
         opening=true;
-        prefs.edit().putLong("played."+version,System.currentTimeMillis()).apply();
+        prefs.edit().putLong("played."+id,System.currentTimeMillis()).apply();
         update();
         ClientActivity.play(this,new String[]{dir.getPath(),version,player.name,player.id,player.token,"false"},vr);
     }
@@ -674,7 +1107,7 @@ public final class Home extends Activity {
     @Override protected void onDestroy(){
         generation++;
         if(prompt!=null)prompt.dismiss();
-        worker.shutdownNow();web.shutdownNow();super.onDestroy();
+        worker.shutdownNow();web.shutdownNow();store.shutdownNow();super.onDestroy();
     }
     private void export(){
         if(!new File(getFilesDir(),"voxy-gles.txt").isFile()){notifyUser("Launch Minecraft once to capture a report.");return;}
@@ -698,6 +1131,10 @@ public final class Home extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code>=WORLD && code<=COVER){
+            if(result==RESULT_OK && data!=null && data.getData()!=null) imported(code,data.getData());
+            return;
+        }
         if(code!=7||result!=RESULT_OK||data==null||data.getData()==null)return;
         worker.submit(()->{
             try(InputStream in=openFileInput("voxy-gles.txt");OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){

@@ -28,6 +28,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
         if(!bound || service==null) return;
         Message request=Message.obtain(null,17);
         request.replyTo=progress;
+        request.getData().putString("clipboard",RuntimeService.clipboard(this));
         try{service.send(request);}catch(RemoteException failure){onServiceDisconnected(null);}
     }
     protected void suspendDisplay(){

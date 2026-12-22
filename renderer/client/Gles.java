@@ -175,6 +175,8 @@ public final class Gles implements AutoCloseable {
     public static native void swapInterval(int frames);
     static native void requestVr(boolean enabled);
     static native void lockMouse(boolean locked);
+    /** Android's clipboard. Copies the text first unless it is null. */
+    static native String clipboard(String copy);
     static native void exitVr();
     static native void worldBoost(boolean begin);
     static native boolean loadingFrame();

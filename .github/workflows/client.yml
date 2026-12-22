@@ -91,6 +91,12 @@ jobs:
             sodium-*.png
             older-*.png
             library.png
+            dropdown.png
+            modpack*.png
+            resources.png
+            microphone.png
+            light.png
+            paste.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'aarch64'

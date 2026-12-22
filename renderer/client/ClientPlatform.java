@@ -5,6 +5,7 @@ import java.lang.instrument.Instrumentation;
 import java.security.ProtectionDomain;
 import java.util.Properties;
 import jdk.internal.org.objectweb.asm.*;
+import org.lwjgl.glfw.GLFW;
 import static org.lwjgl.glfw.GLFW.*;
 
 /**
@@ -46,9 +47,25 @@ public final class ClientPlatform implements ClassFileTransformer {
         boolean files=classic && "net/minecraft/class_1065".equals(name); // The asset pack up to 1.19.2.
         // Older versions swap buffers in RenderSystem. 1.21.5 binds its context in GlDevice.
         boolean flip=classic && (RENDER.equals(name) || "net/minecraft/class_10865".equals(name));
-        if(!backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
+        boolean clipboard="net/minecraft/class_3674".equals(name);
+        if(!clipboard && !backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
+        if(clipboard){
+            reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+                @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                    return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                        @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
+                            boolean ours=owner.equals("org/lwjgl/glfw/GLFW") && (
+                                call.equals("glfwGetClipboardString") && descriptor.equals("(J)Ljava/lang/String;") ||
+                                call.equals("glfwSetClipboardString") && descriptor.equals("(JLjava/nio/ByteBuffer;)V"));
+                            super.visitMethodInsn(op,ours?PLATFORM:owner,call,descriptor,iface);
+                        }
+                    };
+                }
+            },0);
+            return writer.toByteArray();
+        }
         var visitor=new ClassVisitor(Opcodes.ASM9,writer){
             int redirects;
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
@@ -170,6 +187,16 @@ public final class ClientPlatform implements ClassFileTransformer {
     }
 
     static long window;
+    // The event-only GLFW window has no clipboard of the system. Vivecraft's
+    // Copy, Cut and Paste keys and Ctrl+C, X and V all end up here.
+    public static String glfwGetClipboardString(long handle){
+        String text=Gles.clipboard(null);
+        return text!=null?text:GLFW.glfwGetClipboardString(handle);
+    }
+    public static void glfwSetClipboardString(long handle,java.nio.ByteBuffer text){
+        GLFW.glfwSetClipboardString(handle,text);
+        Gles.clipboard(org.lwjgl.system.MemoryUtil.memUTF8(org.lwjgl.system.MemoryUtil.memAddress(text)));
+    }
     // Touches carry absolute positions. While Minecraft holds the cursor to
     // look around, follow only the drag so a new touch never snaps the camera.
     private static double cursorX,cursorY;

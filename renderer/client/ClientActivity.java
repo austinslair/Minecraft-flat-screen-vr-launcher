@@ -76,7 +76,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         loading.setGravity(android.view.Gravity.CENTER);
         android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setIndeterminate(true);
-        bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.GREEN));
+        bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         Ui.add(cover,bar,240,8,0,0,0,0,0);
         root.addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));
         overlay=new android.widget.ScrollView(this);
@@ -91,7 +91,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         if(!running || immersive){super.onBackPressed();return;}
         output.releasePointerCapture();
         Ui.sheet(this,"Minecraft "+version,(box,d)->{
-            Ui.add(box,Ui.button(this,"play","Resume",Ui.GREEN,Ui.GREEN_INK,d::dismiss),Ui.FILL,46,0,0,0,0,10);
+            Ui.add(box,Ui.button(this,"play","Resume",Ui.ACCENT,Ui.ACCENT_INK,d::dismiss),Ui.FILL,46,0,0,0,0,10);
             Ui.add(box,Ui.button(this,"vr","Switch to VR",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();launchVr();}),Ui.FILL,46,0,0,0,0,10);
             Ui.add(box,Ui.button(this,"settings","VR controls",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();showControls();}),Ui.FILL,46,0,0,0,0,10);
             Ui.add(box,Ui.button(this,null,"Close Minecraft",0,Ui.RED,()->{d.dismiss();finish();}),Ui.FILL,46,0,0,0,0,0);
@@ -169,6 +169,10 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             // Loads the headset runtime again on this Android thread if an earlier VR
             // session unloaded it. The game thread may not be able to.
             try{XrProbe.startLoader(getApplicationContext());enter();entered=true;}catch(UnsatisfiedLinkError missing){setResult(2);finish();}
+        }
+        @Override public void onWindowFocusChanged(boolean focused){
+            super.onWindowFocusChanged(focused);
+            if(focused) RuntimeService.remember(RuntimeService.clipboard(this));
         }
         @Override protected void onDestroy(){
             if(entered) leave();
