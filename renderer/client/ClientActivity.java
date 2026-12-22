@@ -67,6 +67,10 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         android.widget.FrameLayout root=new android.widget.FrameLayout(this);
         root.setBackgroundColor(android.graphics.Color.BLACK);
         root.addView(output,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        arrow=new Arrow(this);
+        arrow.setVisibility(android.view.View.GONE);
+        int size=(int)(30*getResources().getDisplayMetrics().density);
+        root.addView(arrow,new android.widget.FrameLayout.LayoutParams(size,size));
         cover=Ui.column(this);
         cover.setGravity(android.view.Gravity.CENTER);
         cover.setBackgroundColor(Ui.BASE);
@@ -214,7 +218,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                 getParent().requestDisallowInterceptTouchEvent(action!=android.view.MotionEvent.ACTION_UP);
                 if(event.isFromSource(android.view.InputDevice.SOURCE_MOUSE) || hovering){
                     send(2,event);
-                    int state=action==android.view.MotionEvent.ACTION_UP?0:event.getButtonState()&7;
+                    int state=action==android.view.MotionEvent.ACTION_UP?0:event.getButtonState()&MOUSE;
                     // Some pointers report a press without naming a button.
                     if(state==0 && action==android.view.MotionEvent.ACTION_DOWN) state=1;
                     if(state==0 && action==android.view.MotionEvent.ACTION_MOVE) state=mouseButtons;
@@ -250,12 +254,14 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                 restX+=dx;restY+=dy;
                 int mx=Math.max(-2047,Math.min(2047,(int)restX)),my=Math.max(-2047,Math.min(2047,(int)restY));
                 restX-=mx;restY-=my;
-                if(mx!=0 || my!=0) pointer(11,mx+2048,my+2048);
-                mouse(event.getButtonState()&7);
+                if(free) moveFree(dx,dy);
+                else if(mx!=0 || my!=0) pointer(11,mx+2048,my+2048);
+                if(output.hasPointerCapture()) mouse(event.getButtonState()&MOUSE);
                 return true;
             }
             @Override public void onPointerCaptureChange(boolean captured){
                 super.onPointerCaptureChange(captured);
+                if(!captured) free(false);
                 pointerState();
                 if(!captured) mouse(0);
             }
@@ -319,12 +325,61 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     @Override protected void mouseLocked(boolean lock){
         locked=lock;
         android.util.Log.i("VoxyWindow","Mouse lock "+lock);
-        if(lock) lockPointer();else output.releasePointerCapture();
+        free(!lock && output.hasPointerCapture());
+        if(!lock) return;
+        if(output.hasPointerCapture()) pointerState();else lockPointer();
+    }
+    // Android cannot move its own pointer, so after looking around it came back wherever it had
+    // been. Menus keep the mouse instead and move this cursor, which starts in the middle.
+    private boolean free;
+    private float freeX,freeY,pushed;
+    private android.view.View arrow;
+    private void free(boolean on){
+        free=on;
+        if(arrow!=null) arrow.setVisibility(on?android.view.View.VISIBLE:android.view.View.GONE);
+        if(!on) return;
+        freeX=output.getWidth()/2f;freeY=output.getHeight()/2f;pushed=0;
+        moveFree(0,0);
+        android.util.Log.i("VoxyWindow","Menu cursor in the middle");
+    }
+    private void moveFree(float dx,float dy){
+        float speed=getResources().getDisplayMetrics().density;
+        float x=freeX+dx*speed,y=freeY+dy*speed;
+        freeX=Math.max(0,Math.min(output.getWidth()-1,x));
+        freeY=Math.max(0,Math.min(output.getHeight()-1,y));
+        // Pushing on against the border hands the mouse back, for other windows.
+        float over=Math.abs(x-freeX)+Math.abs(y-freeY);
+        if(over>0) pushed+=over;else if(dx!=0 || dy!=0) pushed=0;
+        if(pushed>500*speed){output.releasePointerCapture();return;}
+        arrow.setTranslationX(output.getX()+freeX);
+        arrow.setTranslationY(output.getY()+freeY);
+        pointer(2,(int)(gameWidth*freeX/Math.max(1,output.getWidth())),(int)(gameHeight*freeY/Math.max(1,output.getHeight())));
+    }
+    private static final class Arrow extends android.view.View {
+        private final android.graphics.Path shape=new android.graphics.Path();
+        private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        Arrow(android.content.Context context){
+            super(context);
+            float s=context.getResources().getDisplayMetrics().density*1.3f;
+            float[] at={0,0, 0,16, 4,12.5f, 6.5f,18, 9,17, 6.5f,11.5f, 11.5f,11.5f};
+            shape.moveTo(s,s);
+            for(int i=2;i<at.length;i+=2) shape.lineTo(s+at[i]*s,s+at[i+1]*s);
+            shape.close();
+            paint.setStrokeWidth(1.4f*s);
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        }
+        @Override protected void onDraw(android.graphics.Canvas canvas){
+            paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setColor(0xff000000);
+            canvas.drawPath(shape,paint);
+            paint.setStyle(android.graphics.Paint.Style.FILL);paint.setColor(0xffffffff);
+            canvas.drawPath(shape,paint);
+        }
     }
     // Android and GLFW share the order left, right, middle.
     private int mouseButtons;
+    private static final int MOUSE=31; // And back and forward.
     private void mouse(int state){
-        for(int i=0;i<3;i++){
+        for(int i=0;i<5;i++){
             int bit=1<<i;
             if((state&bit)!=(mouseButtons&bit)) pointer((state&bit)!=0?7:8,i,0);
         }
@@ -463,11 +518,13 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         start.setEnabled(true);
         start.setOnClickListener(view -> finish());
     }
+    private int accent;
     private final android.util.SparseBooleanArray held=new android.util.SparseBooleanArray();
     private static int key(int code){
         if(code>=29 && code<=54) return 65+code-29; // A-Z
         if(code>=7 && code<=16) return 48+code-7;   // 0-9
         if(code>=131 && code<=142) return 290+code-131;
+        if(code>=144 && code<=153) return 320+code-144; // number pad
         switch(code){
             case 62:return 32;  // space
             case 111:return 256;
@@ -501,7 +558,20 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             case 123:return 269;
             case 92:return 266;
             case 93:return 267;
-            case 115:return 280;
+            case 115:return 280; // locks, print and pause
+            case 116:return 281;
+            case 143:return 282;
+            case 120:return 283;
+            case 121:return 284;
+            case 158:return 330; // number pad . / * - + enter =
+            case 154:return 331;
+            case 155:return 332;
+            case 156:return 333;
+            case 157:return 334;
+            case 160:return 335;
+            case 161:return 336;
+            case 117:return 343;
+            case 118:return 347;
             default:return -1;
         }
     }
@@ -513,11 +583,25 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         int code=key(event.getKeyCode());
         int action=event.getAction();
         if(!running || action>1) return super.dispatchKeyEvent(event);
+        if(event.getKeyCode()==android.view.KeyEvent.KEYCODE_BACK || event.getKeyCode()==android.view.KeyEvent.KEYCODE_FORWARD){
+            // Android adds these keys to the side buttons of a mouse, and sometimes to the right one.
+            if(event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return true;
+            // Some keyboards send Back for Escape. Controllers keep their own Back.
+            android.view.InputDevice from=event.getDevice();
+            if(event.getKeyCode()==android.view.KeyEvent.KEYCODE_BACK && from!=null && !from.isVirtual()
+                && from.getKeyboardType()==android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) code=256;
+        }
         // Some keyboards and tools send V without saying that Ctrl is down.
         boolean ctrl=event.isCtrlPressed() || held.get(341) || held.get(345);
         boolean shift=event.isShiftPressed() || held.get(340) || held.get(344);
         // GLFW reports text separately from keys. Accents awaiting a letter are negative.
         int character=action==0 && !ctrl?event.getUnicodeChar():0;
+        if(accent!=0 && character>=32){ // Join it to the accent typed before.
+            int joined=android.view.KeyCharacterMap.getDeadChar(accent,character);
+            if(joined!=0) character=joined;
+            accent=0;
+        }
+        if(character<0){accent=character&android.view.KeyCharacterMap.COMBINING_ACCENT_MASK;character=0;}
         boolean printable=character>=32 && character!=127;
         if(code<0 && !printable) return super.dispatchKeyEvent(event);
         if(code<0){pointer(6,character>>>12,character&4095);return true;}

@@ -307,7 +307,10 @@ for i in {1..64}; do
         adb exec-out screencap -p > resized-back.png
         adb shell wm size reset
         sleep 4
+        adb logcat -d -s VoxyWindow:I | tail -12
         adb logcat -d -s VoxyWindow:I | grep -q 'Mouse lock true'
+        game "cat window.log"
+        game "cat window.log" | grep -q "frame limit .*playing"
         adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
         look 0 0 vr-world.png
         look -40 0 vr-world-down.png

@@ -430,7 +430,7 @@ JNIEXPORT jint JNICALL Java_dev_voxyquest_runtime_RuntimeService_detachPreview(J
 static JavaVM* audioVm=nullptr;
 static jclass serviceClass=nullptr;
 static jmethodID soundMethod=nullptr,mouseMethod=nullptr;
-jmethodID clipboardMethod=nullptr;
+jmethodID clipboardMethod=nullptr,linkMethod=nullptr;
 // Cross the VM boundary with a copied ASCII digest only. Never hold the
 // display mutex while Android fetches an asset for a sound decoder.
 JNIEXPORT jboolean JNICALL GPU(fetchSound)(JNIEnv* game,jclass,jstring name){
@@ -470,8 +470,8 @@ static std::u16string plain(JNIEnv* env,jstring text){
     }
     return out;
 }
-JNIEXPORT jstring JNICALL GPU(clipboard)(JNIEnv* game,jclass,jstring copy){
-    if(!audioVm || !clipboardMethod) return nullptr;
+static jstring ask(JNIEnv* game,jmethodID method,jstring copy){
+    if(!audioVm || !method) return nullptr;
     std::u16string text=plain(game,copy);
     bool found=false;
     JNIEnv* env=nullptr;
@@ -479,13 +479,23 @@ JNIEXPORT jstring JNICALL GPU(clipboard)(JNIEnv* game,jclass,jstring copy){
     if(attach && audioVm->AttachCurrentThread(&env,nullptr)!=JNI_OK) return nullptr;
     if(!env) return nullptr;
     auto sent=copy?env->NewString(reinterpret_cast<const jchar*>(text.data()),static_cast<jsize>(text.size())):nullptr;
-    auto answer=env->ExceptionCheck()?nullptr:static_cast<jstring>(env->CallStaticObjectMethod(serviceClass,clipboardMethod,sent));
+    auto answer=env->ExceptionCheck()?nullptr:static_cast<jstring>(env->CallStaticObjectMethod(serviceClass,method,sent));
     if(env->ExceptionCheck()) env->ExceptionClear();
     else if(answer){found=true;text=plain(env,answer);}
     if(answer) env->DeleteLocalRef(answer);
     if(sent) env->DeleteLocalRef(sent);
     if(attach) audioVm->DetachCurrentThread();
     return found?game->NewString(reinterpret_cast<const jchar*>(text.data()),static_cast<jsize>(text.size())):nullptr;
+}
+JNIEXPORT jstring JNICALL GPU(clipboard)(JNIEnv* game,jclass,jstring copy){return ask(game,clipboardMethod,copy);}
+JNIEXPORT void JNICALL GPU(browse)(JNIEnv* game,jclass,jstring address){ask(game,linkMethod,address);}
+// Both on the render thread, for the exported log.
+JNIEXPORT void JNICALL GPU(rested)(JNIEnv*,jclass,jlong nanos){flatPower.rest(nanos/1e6);}
+JNIEXPORT void JNICALL GPU(scene)(JNIEnv* game,jclass,jstring name){
+    if(auto text=game->GetStringUTFChars(name,nullptr)){
+        flatPower.show(text);
+        game->ReleaseStringUTFChars(name,text);
+    }
 }
 JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay(JNIEnv* env,jclass cls,jobject surface){
     std::lock_guard<std::mutex> guard(displayLock);
@@ -503,7 +513,8 @@ JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay
         soundMethod=env->GetStaticMethodID(cls,"fetchSound","(Ljava/lang/String;)Z");
         mouseMethod=env->GetStaticMethodID(cls,"lockMouse","(Z)V");
         clipboardMethod=env->GetStaticMethodID(cls,"clipboard","(Ljava/lang/String;)Ljava/lang/String;");
-        if(!soundMethod || !mouseMethod || !clipboardMethod) return false;
+        linkMethod=env->GetStaticMethodID(cls,"link","(Ljava/lang/String;)Ljava/lang/String;");
+        if(!soundMethod || !mouseMethod || !clipboardMethod || !linkMethod) return false;
     }
     if(output){
         if(replacement) ANativeWindow_release(replacement);
@@ -571,6 +582,7 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
     if(!current) return false;
     current->settle();
     auto& state=current->state;
+    flatPower.enter();
     if(!current->bindTarget(GL_READ_FRAMEBUFFER,texture,0,0,0)) return false;
     state.framebuffer(GL_DRAW_FRAMEBUFFER,0);
     state.unclip();

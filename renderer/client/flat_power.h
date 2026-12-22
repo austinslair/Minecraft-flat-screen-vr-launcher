@@ -3,7 +3,15 @@
 // asks. VR asks through OpenXR, a window through Android. Every request is optional.
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
 #include <chrono>
+#include <cstring>
+#include <cstdlib>
+#include <ctime>
+#include <string>
+#include <vector>
+#include <dirent.h>
+#include <sched.h>
 #include <dlfcn.h>
 #include <unistd.h>
 #include <android/log.h>
@@ -17,10 +25,45 @@ class FlatPower {
     int (*report)(void*,int64_t)=nullptr;
     ANativeWindow* asked=nullptr;
     bool ready=false,running=false,fresh=true;
-    Clock::time_point resumed,shown;
+    Clock::time_point resumed,shown,resumedAt;
     // For the exported log.
-    double work=0,worst=0,span=0;
+    double worst=0,span=0,cpu=0,idle=0,outside=0,waited=0;
     int frames=0;
+    std::string scene;
+    Clock::time_point entered;
+    static double spent(){
+        timespec t{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t);
+        return t.tv_sec*1e3+t.tv_nsec/1e6;
+    }
+    double started=0;
+    static double ms(Clock::duration d){return std::chrono::duration<double,std::milli>(d).count();}
+    // This thread, and those that compile the game's code. A new screen runs slowly until they are done.
+    static std::vector<int32_t> threads(){
+        std::vector<int32_t> ids{int32_t(gettid())};
+        DIR* dir=opendir("/proc/self/task");
+        if(!dir) return ids;
+        while(auto* entry=readdir(dir)){
+            char path[64],name[32]{};
+            std::snprintf(path,sizeof(path),"/proc/self/task/%d/comm",std::atoi(entry->d_name));
+            auto file=std::fopen(path,"r");
+            if(!file) continue;
+            if(std::fgets(name,sizeof(name),file) && (!std::strncmp(name,"C1 Comp",7) || !std::strncmp(name,"C2 Comp",7))) ids.push_back(std::atoi(entry->d_name));
+            std::fclose(file);
+        }
+        closedir(dir);
+        return ids;
+    }
+    static long clock(int core){
+        char path[96];
+        long khz=0;
+        std::snprintf(path,sizeof(path),"/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq",core);
+        if(auto file=std::fopen(path,"r")){
+            if(std::fscanf(file,"%ld",&khz)!=1) khz=0;
+            std::fclose(file);
+        }
+        return khz/1000;
+    }
     void open(){
         ready=true;
         library=dlopen("libandroid.so",RTLD_NOW);
@@ -30,8 +73,11 @@ class FlatPower {
         auto manager=reinterpret_cast<void*(*)()>(dlsym(library,"APerformanceHint_getManager"));
         auto create=reinterpret_cast<void*(*)(void*,const int32_t*,size_t,int64_t)>(dlsym(library,"APerformanceHint_createSession"));
         report=reinterpret_cast<decltype(report)>(dlsym(library,"APerformanceHint_reportActualWorkDuration"));
-        const int32_t self=int32_t(gettid());
-        if(manager && create && report) if(void* service=manager()) session=create(service,&self,1,TARGET);
+        if(manager && create && report) if(void* service=manager()){
+            auto ids=threads();
+            session=create(service,ids.data(),ids.size(),TARGET);
+            if(!session) session=create(service,ids.data(),1,TARGET);
+        }
     }
     void note(const char* text){
         __android_log_print(ANDROID_LOG_INFO,"VoxyWindow","%s",text);
@@ -42,34 +88,49 @@ class FlatPower {
         }
     }
 public:
+    /** Minecraft held the frame back itself, for its frame limit. */
+    void rest(double time){waited+=time;}
+    void show(std::string name){scene=std::move(name);}
+    /** The frame is drawn. What follows until begin is the window's share. */
+    void enter(){entered=Clock::now();}
     /** Right before a frame goes to the window. */
     void finish(ANativeWindow* window,int width,int height){
         if(!ready) open();
-        char line[160];
+        char line[400];
         if(window!=asked){
             asked=window;
             int rate=setRate?setRate(window,120.f,0):-1;
             std::snprintf(line,sizeof(line),"120 Hz request %d, speed hints %s",rate,session?"on":"not available");
             note(line);
         }
-        if(!running) return;
         auto now=Clock::now();
+        resumedAt=now;
+        if(!running) return;
         int64_t took=std::chrono::duration_cast<std::chrono::nanoseconds>(now-resumed).count();
-        if(session && took>0) report(session,took);
-        work+=took/1e6;
+        const double held=std::min(waited,took/1e6);
+        waited=0;
+        if(int64_t busy=took-int64_t(held*1e6);session && busy>0) report(session,busy);
+        idle+=held;
+        cpu+=spent()-started;
+        outside+=ms(now-entered);
         double whole=std::chrono::duration<double,std::milli>(now-shown).count();
         shown=now;
         span+=whole;
         worst=std::max(worst,whole);
         if(++frames && span>=10000){
-            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, work %.1f ms, slowest %.1f ms",frames*1000/span,width,height,work/frames,worst);
+            int core=sched_getcpu();
+            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f. Slowest %.1f ms, core %d at %ld MHz, %s",
+                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,worst,core,clock(core),scene.c_str());
             note(line);
-            work=worst=span=0;frames=0;
+            worst=span=cpu=idle=outside=0;frames=0;
         }
     }
     /** Right after it. What follows until finish is the work of the next frame. */
     void begin(){
-        resumed=Clock::now();
+        auto now=Clock::now();
+        if(running) outside+=ms(now-resumedAt);
+        resumed=now;
+        started=spent();
         if(!running) shown=resumed;
         running=true;
     }

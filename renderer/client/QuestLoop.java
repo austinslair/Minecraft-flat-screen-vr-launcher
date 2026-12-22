@@ -173,6 +173,7 @@ public final class QuestLoop {
         dev.voxyquest.runtime.Workers.loading(game.field_1687==null || now-joined<8_000_000_000L);
         // Drawing the map of a world that is being made took a tenth of all CPU time.
         if(game.field_1755 instanceof net.minecraft.class_3928 && !FRAME.valid()) java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L);
+        describe(game,now);
         tell((net.minecraft.class_310)mc);
         loaded(mc);
         try{
@@ -191,6 +192,16 @@ public final class QuestLoop {
                 }
             }
         }finally{client=null;}
+    }
+    // What was on screen, and how long Java compiled meanwhile, for the exported log.
+    private static long described,compiled;
+    private static void describe(net.minecraft.class_310 game,long now){
+        if(now-described<1_000_000_000L) return;
+        described=now;
+        var screen=game.field_1755;
+        long total=java.lang.management.ManagementFactory.getCompilationMXBean().getTotalCompilationTime();
+        Gles.scene((screen!=null?screen.getClass().getName():game.field_1687!=null?"playing":"loading")+", compiling "+(total-compiled)+" ms/s");
+        compiled=total;
     }
     // The headset copy must not disturb the OpenGL state that older versions remember.
     private static final boolean CLASSIC=Boolean.getBoolean("voxy.classic");

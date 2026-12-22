@@ -43,6 +43,8 @@ public final class ClientPlatform implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
         if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
+        if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);
+        if("net/minecraft/class_156$class_158".equals(name) || name!=null && name.endsWith("/universal/UDesktop")) return links(bytes);
         if(name!=null && type==null && loader!=null && loader.getClass().getName().endsWith("KnotClassLoader")) Preload.loaded(loader,name,domain);
         boolean backend=!classic && RENDER.equals(name);
         boolean screen=classic && "net/minecraft/class_276".equals(name);
@@ -203,11 +205,74 @@ public final class ClientPlatform implements ClassFileTransformer {
         return writer.toByteArray();
     }
 
+    // Minecraft and mods also ask whether a key is down right now: Shift for moving whole
+    // stacks, F3 for its shortcuts. GLFW cannot know, because Android has the keyboard.
+    private static byte[] polled(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                boolean key=method.equals("glfwGetKey");
+                if(!key && !method.equals("glfwGetMouseButton") || !desc.equals("(JI)I")) return out;
+                out.visitCode();
+                out.visitVarInsn(Opcodes.ILOAD,2);
+                out.visitMethodInsn(Opcodes.INVOKESTATIC,PLATFORM,key?"keyDown":"buttonDown","(I)I",false);
+                out.visitInsn(Opcodes.IRETURN);
+                out.visitMaxs(1,3);
+                out.visitEnd();
+                return null;
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    // Minecraft and Essential open a web page by starting xdg-open, which Android does not have.
+    private static byte[] links(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(owner.equals("java/lang/Runtime") && call.equals("exec") && args.equals("([Ljava/lang/String;)Ljava/lang/Process;"))
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,PLATFORM,"exec","(Ljava/lang/Runtime;[Ljava/lang/String;)Ljava/lang/Process;",false);
+                        else super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                };
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    public static Process exec(Runtime system,String[] command) throws java.io.IOException {
+        if(command.length!=2 || !command[0].equals("xdg-open") || !command[1].matches("(?i)https?://.+")) return system.exec(command);
+        Gles.browse(command[1]);
+        return new Process(){ // One that has already ended well.
+            @Override public java.io.OutputStream getOutputStream(){return java.io.OutputStream.nullOutputStream();}
+            @Override public java.io.InputStream getInputStream(){return java.io.InputStream.nullInputStream();}
+            @Override public java.io.InputStream getErrorStream(){return java.io.InputStream.nullInputStream();}
+            @Override public int waitFor(){return 0;}
+            @Override public int exitValue(){return 0;}
+            @Override public void destroy(){}
+        };
+    }
+    private static final boolean[] keys=new boolean[GLFW_KEY_LAST+1],buttons=new boolean[GLFW_MOUSE_BUTTON_LAST+1];
+    public static int keyDown(int key){return key>=0 && key<keys.length && keys[key]?GLFW_PRESS:GLFW_RELEASE;}
+    public static int buttonDown(int button){return button>=0 && button<buttons.length && buttons[button]?GLFW_PRESS:GLFW_RELEASE;}
+    private static int modifiers(){
+        int held=0;
+        for(int i=0;i<4;i++) if(keys[GLFW_KEY_LEFT_SHIFT+i] || keys[GLFW_KEY_RIGHT_SHIFT+i]) held|=1<<i;
+        return held;
+    }
+
     static long window;
     // Minecraft waits here for its frame limit. The event-only window returns at once, and
     // the wait became a loop that kept a core busy in menus and while loading.
     public static void glfwWaitEventsTimeout(double seconds){
-        if(seconds>0) java.util.concurrent.locks.LockSupport.parkNanos((long)(Math.min(seconds,.1)*1e9));
+        if(seconds>0){
+            long from=System.nanoTime();
+            java.util.concurrent.locks.LockSupport.parkNanos((long)(Math.min(seconds,.1)*1e9));
+            Gles.rested(System.nanoTime()-from);
+        }
         glfwPollEvents();
     }
     // The event-only GLFW window has no clipboard of the system. Vivecraft's
@@ -260,10 +325,11 @@ public final class ClientPlatform implements ClassFileTransformer {
     }
     private static boolean lockSent;
     private static void mouseButton(int button,boolean down){
+        if(button<buttons.length) buttons[button]=down;
         var mouse=glfwSetMouseButtonCallback(window,null);
         if(mouse!=null){
             glfwSetMouseButtonCallback(window,mouse);
-            mouse.invoke(window,button,down?GLFW_PRESS:GLFW_RELEASE,0);
+            mouse.invoke(window,button,down?GLFW_PRESS:GLFW_RELEASE,modifiers());
         }
     }
     private static void typed(int codepoint){
@@ -285,7 +351,16 @@ public final class ClientPlatform implements ClassFileTransformer {
     public static void dispatchPointer(){
         // Android locks and hides the real mouse whenever Minecraft wants that.
         boolean lock=looking();
-        if(lock!=lockSent){lockSent=lock;Gles.lockMouse(lock);}
+        if(lock!=lockSent){
+            lockSent=lock;
+            Gles.lockMouse(lock);
+            if(!lock){ // Minecraft now has its cursor in the middle, and so does ClientActivity.
+                int[] w={0},h={0};
+                glfwGetWindowSize(window,w,h);
+                cursorX=w[0]/2;cursorY=h[0]/2;
+                lastX=-1;
+            }
+        }
         turnAtEdge();
         for(int event;(event=Gles.nextPointer())>=0;){
             int action=event>>>24;
@@ -295,10 +370,11 @@ public final class ClientPlatform implements ClassFileTransformer {
                 case 1 -> {moveCursor(x,y,false);mouseButton(GLFW_MOUSE_BUTTON_LEFT,false);}
                 case 2 -> moveCursor(x,y,false);
                 case 3,4,5 -> {
-                    var keys=glfwSetKeyCallback(window,null);
-                    if(keys!=null){
-                        glfwSetKeyCallback(window,keys);
-                        keys.invoke(window,x,0,action==3?GLFW_PRESS:action==4?GLFW_RELEASE:GLFW_REPEAT,y);
+                    if(x<keys.length) keys[x]=action!=4;
+                    var listener=glfwSetKeyCallback(window,null);
+                    if(listener!=null){
+                        glfwSetKeyCallback(window,listener);
+                        listener.invoke(window,x,0,action==3?GLFW_PRESS:action==4?GLFW_RELEASE:GLFW_REPEAT,y);
                     }
                 }
                 case 6 -> typed(event&0xffffff);
@@ -314,7 +390,9 @@ public final class ClientPlatform implements ClassFileTransformer {
                 case 10 -> { // The window changed shape. GLFW tells Minecraft.
                     if(x>=320 && y>=240) glfwSetWindowSize(window,x,y);
                 }
-                case 11 -> cursor(cursorX+x-2048,cursorY+y-2048); // Locked mouse movement.
+                case 11 -> { // Locked mouse movement. A late one must not push the cursor of a menu.
+                    if(looking()) cursor(cursorX+x-2048,cursorY+y-2048);
+                }
                 case 12 -> {
                     captured=(x&1)!=0;pointing=(x&2)!=0;
                     lastX=-1; // Coming back elsewhere must not turn the camera.

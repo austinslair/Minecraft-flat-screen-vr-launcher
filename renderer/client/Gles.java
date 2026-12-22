@@ -177,6 +177,10 @@ public final class Gles implements AutoCloseable {
     static native void lockMouse(boolean locked);
     /** Android's clipboard. Copies the text first unless it is null. */
     static native String clipboard(String copy);
+    /** Opens a web page in the headset's browser. */
+    static native void browse(String address);
+    static native void rested(long nanos);
+    static native void scene(String name);
     static native void exitVr();
     static native void worldBoost(boolean begin);
     static native boolean loadingFrame();

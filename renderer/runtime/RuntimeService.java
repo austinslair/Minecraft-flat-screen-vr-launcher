@@ -46,6 +46,16 @@ public final class RuntimeService extends Service {
         remember(clipboard(app));
         return copied;
     }
+    private static String link(String address){
+        Messenger ui=screen;
+        if(ui==null || address==null || address.length()>8000 || !address.matches("(?i)https?://.+")) return null;
+        Message message=Message.obtain(null,4);
+        Bundle data=new Bundle();
+        data.putString("link",address);
+        message.setData(data);
+        try{ui.send(message);}catch(RemoteException ignored){}
+        return null;
+    }
     @Override public void onCreate(){super.onCreate();app=getApplicationContext();}
     private static final String prefix="voxyclient/";
     private String profile="";
