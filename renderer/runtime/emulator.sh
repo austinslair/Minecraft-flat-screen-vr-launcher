@@ -489,8 +489,9 @@ if [[ $part == essential ]]; then
   grep -qE "Reloading ResourceManager: .*[ ,]essential(,|$)" essential.log
   game "cat client-timing" | grep "Minecraft menu ready"
   adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
-  # On its own thread Essential looks for the Discord app, which Android does not have.
-  if grep -v "Essential Thread" essential.log | grep -E "Error occurred in method|UnsatisfiedLinkError|ClassCastException"; then exit 1; fi
+  # Android has neither the Discord app, which Essential looks for on its own thread, nor
+  # flite, the voice of Minecraft's narrator. Both do without.
+  if grep -v "Essential Thread\|flite" essential.log | grep -E "Error occurred in method|UnsatisfiedLinkError|ClassCastException"; then exit 1; fi
   echo "Essential verified."
   exit 0
 fi
