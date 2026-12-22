@@ -80,7 +80,9 @@ string launch(const string& root,const string& home,const string& natives,std::v
     // Pacing holds back a thread that allocates quickly, which was the render thread
     // whenever chunks arrived. The heap has room to spare without it.
     string collector[]={"-XX:+UnlockExperimentalVMOptions",smooth?"-XX:+UseShenandoahGC":"-XX:+UseG1GC","-XX:+ExplicitGCInvokesConcurrent",
-        smooth?"-XX:ConcGCThreads=1":"-XX:MaxGCPauseMillis=10",smooth?"-XX:-ShenandoahPacing":"-XX:G1NewSizePercent=3"};
+        smooth?"-XX:ConcGCThreads=1":"-XX:MaxGCPauseMillis=10",smooth?"-XX:-ShenandoahPacing":"-XX:G1NewSizePercent=3",
+        // Shenandoah turns this on, and Android kills a process that asks for its memory policy.
+        "-XX:-UseNUMA"};
     for(auto& option:collector) flags.push_back({option.data(),nullptr});
     // One C1 and two C2 threads. A single C2 thread left most of startup
     // running slow code. They sleep once the game is compiled.
