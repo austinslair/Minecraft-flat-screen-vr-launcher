@@ -77,6 +77,7 @@ public final class ClientEntry {
                 game=Path.of(session[0]).toRealPath();
                 if(!Files.isDirectory(game)) throw new IllegalArgumentException("Missing instance");
             }
+            System.setProperty("voxy.game",game.toString());
             var assets=Files.createDirectories(root.resolve("assets"));
             var names=new Properties();
             try(var input=ClientEntry.class.getResourceAsStream("/client.properties")){

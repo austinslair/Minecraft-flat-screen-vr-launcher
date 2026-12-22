@@ -17,6 +17,7 @@ public final class QuestLoop {
             loaded=true;
             ClientEntry.time("Minecraft menu ready");
             java.nio.file.Files.writeString(java.nio.file.Path.of("client-ready"),"");
+            System.setProperty("voxy.menu","true"); // See Preload.
             java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("shenandoah-trial")); // See host.cpp.
         }
         return loaded;
@@ -169,6 +170,9 @@ public final class QuestLoop {
         if(world.get()!=game.field_1687){world=new java.lang.ref.WeakReference<>(game.field_1687);joined=now;}
         smoothing=game.field_1687!=null && game.field_1755==null && frameTime<25_000_000L && now-joined>8_000_000_000L;
         frameStart=now;
+        dev.voxyquest.runtime.Workers.loading(game.field_1687==null || now-joined<8_000_000_000L);
+        // Drawing the map of a world that is being made took a tenth of all CPU time.
+        if(game.field_1755 instanceof net.minecraft.class_3928 && !FRAME.valid()) java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L);
         tell((net.minecraft.class_310)mc);
         loaded(mc);
         try{

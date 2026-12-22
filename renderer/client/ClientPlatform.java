@@ -33,6 +33,8 @@ public final class ClientPlatform implements ClassFileTransformer {
             names.load(in);
         }
         if(Boolean.parseBoolean(names.getProperty("classic"))) System.setProperty(CLASSIC,"true");
+        Preload.vm=vm;
+        Warmup.begin(vm);
         vm.addTransformer(new VivecraftHooks());
         if(!Boolean.getBoolean(CLASSIC)) vm.addTransformer(new ModHooks());
         vm.addTransformer(new ClientPlatform(names.getProperty("window")));
@@ -40,6 +42,8 @@ public final class ClientPlatform implements ClassFileTransformer {
 
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
+        if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
+        if(name!=null && type==null && loader!=null && loader.getClass().getName().endsWith("KnotClassLoader")) Preload.loaded(loader,name);
         boolean backend=!classic && RENDER.equals(name);
         boolean screen=classic && "net/minecraft/class_276".equals(name);
 
@@ -47,10 +51,22 @@ public final class ClientPlatform implements ClassFileTransformer {
         boolean files=classic && "net/minecraft/class_1065".equals(name); // The asset pack up to 1.19.2.
         // Older versions swap buffers in RenderSystem. 1.21.5 binds its context in GlDevice.
         boolean flip=classic && (RENDER.equals(name) || "net/minecraft/class_10865".equals(name));
+        boolean splash="net/minecraft/class_425".equals(name);
         boolean clipboard="net/minecraft/class_3674".equals(name);
-        if(!clipboard && !backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
+        if(!splash && !clipboard && !backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
+        if(splash){
+            // With everything loaded, this screen stays two more seconds to fade away.
+            reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+                @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                    return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                        @Override public void visitLdcInsn(Object value){super.visitLdcInsn(value.equals(1000f)?(Object)20f:value);}
+                    };
+                }
+            },0);
+            return writer.toByteArray();
+        }
         if(clipboard){
             reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
                 @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
@@ -106,6 +122,7 @@ public final class ClientPlatform implements ClassFileTransformer {
                                 for(int i=0;i<3;i++) super.visitInsn(Opcodes.POP2);
                                 return;
                             }
+                            if(call.equals("glfwWaitEventsTimeout") && descriptor.equals("(D)V")) owner=PLATFORM;
                             if(call.equals("glfwSwapInterval") && descriptor.equals("(I)V")){
                                 // EGL owns presentation. Pass on the player's VSync option.
                                 super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles",
@@ -187,6 +204,12 @@ public final class ClientPlatform implements ClassFileTransformer {
     }
 
     static long window;
+    // Minecraft waits here for its frame limit. The event-only window returns at once, and
+    // the wait became a loop that kept a core busy in menus and while loading.
+    public static void glfwWaitEventsTimeout(double seconds){
+        if(seconds>0) java.util.concurrent.locks.LockSupport.parkNanos((long)(Math.min(seconds,.1)*1e9));
+        glfwPollEvents();
+    }
     // The event-only GLFW window has no clipboard of the system. Vivecraft's
     // Copy, Cut and Paste keys and Ctrl+C, X and V all end up here.
     public static String glfwGetClipboardString(long handle){

@@ -91,7 +91,8 @@ string launch(const string& root,const string& home,const string& natives,std::v
     // running slow code. They sleep once the game is compiled.
     // Minecraft, Fabric and mods load thousands of classes. Skip verifying each one,
     // because mods already run with full access to the game.
-    string startup[]={"-XX:CICompilerCount=3","-XX:+UnlockDiagnosticVMOptions","-XX:-BytecodeVerificationRemote"};
+    string startup[]={"-XX:CICompilerCount=3","-XX:+UnlockDiagnosticVMOptions","-XX:-BytecodeVerificationRemote",
+        "-XX:+WhiteBoxAPI"}; // See Warmup.java.
     for(auto& option:startup) flags.push_back({option.data(),nullptr});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
