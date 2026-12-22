@@ -229,6 +229,8 @@ for i in {1..64}; do
         sleep 2
       done
       adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep '^sodium.*[.]jar'
+      # The demo has its own game folder. Playing the instance needs a Microsoft account.
+      adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cp files/instances/1.21.11/mods/sodium*.jar app_voxyclient/demo/mods/'"
       snapshot
       tap_label Library
       game "rm -f client-timing client-history client-stage logs/latest.log"
@@ -252,6 +254,7 @@ for i in {1..64}; do
       game "cat logs/latest.log" > sodium.log || true
       grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" sodium-history.txt sodium.log | cut -c1-240 | head -30 || true
       grep -E "[Ee]xception|[[:space:]]at " sodium.log | cut -c1-210 | head -30 || true
+      grep -q "[[:space:]]- sodium " sodium.log
       grep -q "OpenGL for mods ready" sodium-history.txt
       grep -q "joined the game" sodium.log
       if grep -E "Pipeline .*failed|Game crashed" sodium-history.txt sodium.log; then exit 1; fi
