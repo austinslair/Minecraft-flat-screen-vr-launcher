@@ -187,6 +187,17 @@ void shaderSource(GLuint shader,GLsizei count,const GLchar* const* text,const GL
     if(source.find(" es")==std::string::npos || source.find(" es")>source.find('\n',source.find("#version"))){
         if(converter) converted=converter(source.c_str(),type==GL_FRAGMENT_SHADER);
     }
+    // SwiftShader, the Android emulator's GLES 3.0 driver, takes a constant array outside
+    // a function for a uniform that nobody sets. Make it an ordinary variable there.
+    if(converted && *converted!='!' && version()<31){
+        char* line=converted;
+        while(line){
+            const char* end=std::strchr(line,'\n');
+            const char* list=std::strstr(line,"] = ");
+            if(!std::strncmp(line,"const ",6) && list && (!end || list<end)) std::memset(line,' ',6);
+            line=end?const_cast<char*>(end)+1:nullptr;
+        }
+    }
     const char* use=converted && *converted!='!'?converted:source.c_str();
     if(converted && *converted=='!') NOTE("Shader not converted: %.900s",converted+1);
     keepDefaults(shader,use);
