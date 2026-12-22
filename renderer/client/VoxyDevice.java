@@ -139,10 +139,15 @@ public final class VoxyDevice implements GpuDevice {
     // The plain block format: 32 bytes, with the light coordinates at 24. A shader
     // pack changes the format, so its sections keep separate buffers.
     private static final int SECTION_USAGE=40,INDEX_USAGE=72;
-    private static final int INDICES=2;
+    private static final int INDICES=2,HOLES=3;
+    private static Texture atlas; // The block atlas, until the renderer has looked at it.
     private static final boolean SECTIONS=!Boolean.getBoolean("voxy.separateSections") && VoxyDevice.class.getResource("/net/irisshaders/iris/Iris.class")==null;
     private static int addSection(ByteBuffer data,int kind){
         SectionDraws.changes++;
+        if(kind==HOLES && SECTIONS && atlas!=null){
+            if(!atlas.isClosed()) Gles.atlas(atlas.id(),atlas.getWidth(0),atlas.getHeight(0));
+            atlas=null;
+        }
         return !SECTIONS?-1:kind==INDICES?Gles.addSection(data,1,-1,kind):Gles.addSection(data,32,24,kind);
     }
     public GpuBuffer createBuffer(Supplier<String> label,int usage,long bytes){
@@ -153,7 +158,7 @@ public final class VoxyDevice implements GpuDevice {
         if(!data.isDirect()) data=ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
         String name=SECTIONS && (usage==SECTION_USAGE || usage==INDEX_USAGE) && label!=null?label.get():null;
         if(name!=null && name.startsWith("Section vertex buffer")){
-            int kind=name.contains("translucent")?1:0;
+            int kind=name.contains("translucent")?1:name.contains("cutout")?HOLES:0;
             int section=addSection(data,kind);
             if(section>=0) return new Buffer(section,kind,usage,data.remaining());
         }
@@ -198,6 +203,7 @@ public final class VoxyDevice implements GpuDevice {
             super(usage,label,format,w,h,
                 (usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0 && layers==1?6:layers,levels);
             gl.check();
+            if(label!=null && label.endsWith("textures/atlas/blocks.png")) atlas=this;
             role=label==null?0:label.startsWith("L Eye") || label.startsWith("R Eye")?1:label.startsWith("3D Render")?2:0;
             boolean cube=(usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
             if(cube && layers==1) layers=6;
@@ -214,6 +220,15 @@ public final class VoxyDevice implements GpuDevice {
             physicalLevels=Math.min(levels,32-Integer.numberOfLeadingZeros(Math.max(w,h)));
             name=Gles.texture(internal,w,h,layers,physicalLevels,cube);
             if(name==0) throw new IllegalStateException("Texture allocation failed: "+label);
+        }
+        /** Trades pictures with a texture of the same kind. False changes nothing. */
+        boolean trade(Texture other){
+            if(!DEFER || other==this || clearing || other.clearing || name==0 || other.name==0 || getFormat()!=other.getFormat()
+                || getWidth(0)!=other.getWidth(0) || getHeight(0)!=other.getHeight(0) || getDepthOrLayers()!=1 || other.getDepthOrLayers()!=1
+                || physicalLevels!=1 || other.physicalLevels!=1) return false;
+            int mine=name;
+            name=other.name;other.name=mine;
+            return true;
         }
         public boolean isClosed(){return name==0;}
         public void close(){if(name!=0){gl.check();Gles.releaseTexture(name);name=0;}}

@@ -773,6 +773,10 @@ JNIEXPORT jint JNICALL GPU(addSection)(JNIEnv* env,jclass,jobject data,jint stri
     if(!current || !ptr || size<=0 || stride<=0 || size%stride) return -1;
     return current->terrain.add(current->caps,ptr,size,stride,light,kind);
 }
+// Look at the block atlas before the first section that uses it.
+JNIEXPORT void JNICALL GPU(atlas)(JNIEnv*,jclass,jint texture,jint w,jint h){
+    if(current) current->terrain.atlas.read(current->state,texture,w,h);
+}
 JNIEXPORT void JNICALL GPU(removeSection)(JNIEnv*,jclass,jint id){
     if(current) current->terrain.remove(current->clock,id);
 }
@@ -796,12 +800,18 @@ JNIEXPORT jint JNICALL GPU(copySection)(JNIEnv*,jclass,jint id,jlong size){
 // Nine numbers per draw: section, index buffer, index bytes, first index, count and
 // the four values of its table entry. Ordered draws are transparent and keep their order.
 // The id names this list, or is zero. Then the eye, in the world or relative to it like the table. A negative margin draws all sides.
+// Part 0 is what needs no test for holes and part 1 the rest. Part -1 is everything. Beyond the
+// far distance, in blocks, leaves have no holes. Zero means they always have. The last value
+// is the whole matrix from positions relative to the eye to the screen, or null.
 JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,jint size,jint id,jint mode,jint stride,jint block,jboolean ordered,
-                                               jdouble x,jdouble y,jdouble z,jfloat margin,jboolean relative){
+                                               jdouble x,jdouble y,jdouble z,jfloat margin,jboolean relative,jint part,jfloat far,jfloatArray seen){
     constexpr int N=9;
     if(!current || size<=0 || size%N || size>env->GetArrayLength(data)) return false;
     auto& t=current->terrain;
     auto& caps=current->caps;
+    float matrix[16];
+    if(seen) env->GetFloatArrayRegion(seen,0,16,matrix);
+    const Terrain::View view(seen?matrix:nullptr);
     const bool facing=margin>=0 && current->state.cull==1;
     auto select=[&](Terrain::Arena& a){
         GLuint table=t.table(caps,current->clock,a);
@@ -813,13 +823,16 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
     // The other eye, and the next frame while nothing changed, draw the same commands.
     // They leave a block of margin, so moving half a block does not matter.
     struct Ready {
-        int id=0;
+        int id=0,part=-1;
         bool facing=false;
+        float far=0;
         double x=0,y=0,z=0;
         GLuint index=0;
         int bytes=0;
         struct Part {int arena,from,n;};
         std::vector<Part> parts;
+        // Which commands belong to one section, and where that is.
+        std::vector<Terrain::Place> places;
         std::vector<Terrain::Command> commands;
     };
     static Ready lists[8];
@@ -827,21 +840,36 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
     auto draw=[&](Ready& r){
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,r.index);
         const GLenum type=r.bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT;
+        static std::vector<Terrain::Command> shown;
+        uint64_t triangles=0;
+        size_t place=0;
+        const double ox=relative?0:x,oy=relative?0:y,oz=relative?0:z;
         for(auto& p:r.parts){
+            shown.clear();
+            for(int at=p.from;at<p.from+p.n;place++){
+                auto& s=r.places[place];
+                if(view.sees(float(s.x-ox),float(s.y-oy),float(s.z-oz)))
+                    shown.insert(shown.end(),r.commands.begin()+at,r.commands.begin()+s.to);
+                at=s.to;
+            }
+            if(shown.empty()) continue;
+            for(auto& c:shown) triangles+=c.count/3;
             if(!select(*t.arenas[p.arena])) return false;
-            drawMany(*current,mode,type,r.bytes,r.commands.data()+p.from,p.n);
+            drawMany(*current,mode,type,r.bytes,shown.data(),int(shown.size()));
         }
+        t.triangles[0]+=triangles;
+        if(r.part==1) t.triangles[1]+=triangles;
         return true;
     };
     if(id && !ordered) for(auto& r:lists)
-        if(r.id==id && r.facing==facing && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
+        if(r.id==id && r.part==part && r.facing==facing && std::abs(r.far-far)<=far*.15f && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
     auto* words=static_cast<jint*>(env->GetPrimitiveArrayCritical(data,nullptr));
     if(!words) return false;
     static std::vector<jint> kept;
     kept.assign(words,words+size);
     env->ReleasePrimitiveArrayCritical(data,words,JNI_ABORT);
     const jint* all=kept.data();
-    for(auto& a:t.arenas) a->commands.clear();
+    for(auto& a:t.arenas){a->commands.clear();a->places.clear();}
     for(int i=0;i<size;i+=N){
         const jint* d=all+i;
         if(d[0]<0 || d[0]>=int(t.sections.size()) || t.sections[d[0]].arena<0) return false;
@@ -851,7 +879,18 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
         std::memcpy(next.v,d+5,sizeof(next.v));
         if(a.table[s.slot]!=next){a.table[s.slot]=next;a.dirty=true;}
         if(ordered) continue;
-        if(!facing || !s.sides.split || d[3] || GLuint(d[4])!=s.sides.first[Terrain::SIDES]*6){
+        double where[3]={double(next.v[0]),double(next.v[1]),double(next.v[2])};
+        if(relative) for(int k=0;k<3;k++){float v;std::memcpy(&v,next.v+k,4);where[k]=v;}
+        struct Mark { // Runs however this section's turn ends.
+            Terrain::Arena& a;const double* at;
+            ~Mark(){
+                int to=int(a.commands.size());
+                if(to>(a.places.empty()?0:a.places.back().to)) a.places.push_back({to,at[0],at[1],at[2]});
+            }
+        } mark{a,where};
+        const bool known=s.sides.split && !d[3] && GLuint(d[4])==s.sides.first[Terrain::GROUPS]*6;
+        if(part==0 && !(known && s.sides.looks)) continue;
+        if(!known || (!facing && part<0)){
             a.commands.push_back({GLuint(d[4]),1,GLuint(d[3]),GLint(s.at/stride),0});
             continue;
         }
@@ -860,11 +899,25 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
             std::memcpy(eye,next.v,sizeof(eye));
             for(auto& v:eye) v=-v;
         }else{eye[0]=float(x-next.v[0]);eye[1]=float(y-next.v[1]);eye[2]=float(z-next.v[2]);}
-        for(int side=0,from=-1;side<=Terrain::SIDES;side++){
-            bool draw=side<Terrain::SIDES && Terrain::visible(s.sides,side,eye,margin);
-            if(draw && from<0) from=side;
+        bool distant=false;
+        if(far>0 && margin>=0){
+            float away=0;
+            for(float v:eye){float out=std::max({-v,v-16,0.f});away+=out*out;}
+            distant=away>far*far;
+        }
+        const bool divided=part>=0 && s.sides.looks;
+        for(int g=0,from=-1;g<=Terrain::GROUPS;g++){
+            const bool end=g==Terrain::GROUPS;
+            if(!end && s.sides.first[g]==s.sides.first[g+1]) continue;
+            bool draw=!end && (!facing || Terrain::visible(s.sides,Terrain::sideOf(g),eye,margin));
+            if(draw && divided){
+                const int look=Terrain::lookOf(g);
+                draw=look==Terrain::SOLID?part==0:look==Terrain::LEAF?part==(distant?0:1):
+                     look==Terrain::INNER?part==1 && !distant:part==1;
+            }
+            if(draw && from<0) from=g;
             if(draw || from<0) continue;
-            GLuint first=s.sides.first[from],n=s.sides.first[side]-first;
+            GLuint first=s.sides.first[from],n=s.sides.first[g]-first;
             if(n) a.commands.push_back({n*6,1,first*6,GLint(s.at/stride),0});
             from=-1;
         }
@@ -881,7 +934,12 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
         };
         for(int i=0;i<size;i+=N){
             const jint* d=all+i;
+            float at[3];
+            if(relative) std::memcpy(at,d+5,sizeof(at));
+            else{at[0]=float(d[5]-x);at[1]=float(d[6]-y);at[2]=float(d[7]-z);}
+            if(!view.sees(at[0],at[1],at[2])) continue;
             auto& s=t.sections[d[0]];
+            t.triangles[0]+=d[4]/3;
             GLuint buffer=GLuint(d[1]),first=GLuint(d[3]);
             if(d[1]<0){ // Sorted indices in a shared buffer.
                 int id=-1-d[1];
@@ -903,14 +961,16 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
     }
     // Opaque draws share Minecraft's one index buffer.
     auto& r=lists[next++%8];
-    r.id=id;r.facing=facing;r.x=x;r.y=y;r.z=z;
+    r.id=id;r.part=part;r.far=far;r.facing=facing;r.x=x;r.y=y;r.z=z;
     r.index=GLuint(all[1]);r.bytes=all[2];
-    r.parts.clear();r.commands.clear();
+    r.parts.clear();r.commands.clear();r.places.clear();
     for(size_t i=0;i<t.arenas.size();i++){
         auto& list=t.arenas[i]->commands;
         if(list.empty()) continue;
         r.parts.push_back({int(i),int(r.commands.size()),int(list.size())});
         r.commands.insert(r.commands.end(),list.begin(),list.end());
+        const int from=r.parts.back().from;
+        for(auto& p:t.arenas[i]->places) r.places.push_back({from+p.to,p.x,p.y,p.z});
     }
     return draw(r);
 }

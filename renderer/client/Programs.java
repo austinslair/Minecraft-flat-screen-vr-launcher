@@ -10,6 +10,7 @@ import java.util.Objects;
 final class Programs {
     static final class Program implements CompiledRenderPipeline {
         boolean packedVr;
+        Program solid; // The section shader without the test for holes, for quads that have none.
         Program sections; // The same shader for chunk sections in shared buffers.
         boolean sectionOffset; // Its table holds the camera offset instead of the block position.
         int id;
@@ -36,6 +37,7 @@ final class Programs {
         public boolean isValid(){return id!=0;}
         void close(){
             if(sections!=null) sections.close();
+            if(solid!=null) solid.close();
             if(id!=0) Gles.releaseProgram(id);id=0;
         }
     }
@@ -91,6 +93,13 @@ final class Programs {
             if(id==0) return null;
             Program p=new Program(id);
             p.sectionOffset=!v.vertex.contains("ivec3 ChunkPosition;");
+            String without=defines.replaceAll("(?m)^\\h*#define\\h+ALPHA_CUTOUT\\b.*$","");
+            // Distant leaves also use it. Their holes must not make the picture itself see-through.
+            if(!without.equals(defines) && fragment.contains("out vec4 fragColor;")){
+                String full=fragment.replaceFirst("void\\s+main\\s*\\(\\s*\\)","void voxyMain()")+"\nvoid main(){voxyMain();fragColor.a=1.0;}\n";
+                int solid=gl.cachedLink(vertex,full,v.attributes.toArray(String[]::new),without,this::translatedSource);
+                if(solid!=0) p.solid=new Program(solid);
+            }
             return p;
         }catch(RuntimeException e){ // A resource pack's shader may not fit. Draw it the usual way.
             try{ClientEntry.stage("Terrain batching off for a shader: "+e.getMessage());}catch(Exception io){e.addSuppressed(io);}
@@ -99,6 +108,11 @@ final class Programs {
     }
     private static String es(String source,String defines){
         Objects.requireNonNull(source,"Shader source missing");
+        // The texture filter reads up to nine samples and then may use only one, or only eight.
+        source=source.replace("float duLength = length(du);",
+                "if (blendFactor <= 0.0) return sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize);\n    float duLength = length(du);")
+            .replace("vec4 nearestColor = sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize);",
+                "if (blendFactor >= 1.0) return rgssColor;\n    vec4 nearestColor = sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize);");
         source=source.replaceAll("(?<=\\d)f\\b","")
                      .replaceAll("(textureLod\\([^;\\n]+?,\\s*)MipMapLevel\\s*\\)","$1float(MipMapLevel))");
         // Keep Vivecraft's integer eye selector in its uniform block. Only the

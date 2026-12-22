@@ -12,9 +12,11 @@ namespace {
 class Foveation {
     using Parameters=void(*)(GLuint,GLuint,GLuint,GLfloat,GLfloat,GLfloat,GLfloat,GLfloat);
     Parameters set=nullptr;
-    GLuint texture=0;
+    // The world's picture trades places with the finished eyes, so there are three.
+    struct Target {GLuint texture=0;int level=-1;float centers[4]{};};
+    Target targets[4];
+    unsigned next=0,frames=0;
     int applied=-1;
-    float centers[4]{};
 public:
     void load(){
         if(hasExtension("GL_QCOM_texture_foveated"))
@@ -24,15 +26,19 @@ public:
     int level() const {return applied<0?0:applied;}
     void apply(GLuint target,const XrView (&views)[2],int level){
         if(!set || !target) return;
-        float next[4];
+        float middle[4];
         for(int i=0;i<2;i++){
             auto& fov=views[i].fov;
             float l=std::tan(fov.angleLeft),r=std::tan(fov.angleRight),d=std::tan(fov.angleDown),u=std::tan(fov.angleUp);
             if(!(r>l) || !(u>d)) return;
-            next[i*2]=-(r+l)/(r-l);next[i*2+1]=-(u+d)/(u-d);
+            middle[i*2]=-(r+l)/(r-l);middle[i*2+1]=-(u+d)/(u-d);
         }
-        bool same=target==texture && level==applied;
-        for(int i=0;i<4;i++) same=same && std::abs(next[i]-centers[i])<.02f;
+        // A new texture can get the number of an old one, so set it again now and then.
+        if(++frames%1024==0) for(auto& t:targets) t={};
+        Target* found=nullptr;
+        for(auto& t:targets) if(t.texture==target) found=&t;
+        bool same=found && found->level==level;
+        for(int i=0;i<4;i++) same=same && std::abs(middle[i]-found->centers[i])<.02f;
         if(same) return;
         constexpr GLenum FEATURES=0x8BFB,DENSITY=0x8BFC,QUERY=0x8BFD;
         constexpr GLint SCALED_BINS=3;
@@ -45,9 +51,9 @@ public:
         glGetTexParameteriv(GL_TEXTURE_2D,QUERY,&can);
         bool ok=(can&SCALED_BINS)==SCALED_BINS;
         if(ok){
-            if(target!=texture) glTexParameteri(GL_TEXTURE_2D,FEATURES,SCALED_BINS);
+            if(!found) glTexParameteri(GL_TEXTURE_2D,FEATURES,SCALED_BINS);
             glTexParameterf(GL_TEXTURE_2D,DENSITY,least[level]);
-            for(int i=0;i<2;i++) set(target,0,i,next[i*2],next[i*2+1],gains[level],gains[level],level?1.f:0.f);
+            for(int i=0;i<2;i++) set(target,0,i,middle[i*2],middle[i*2+1],gains[level],gains[level],level?1.f:0.f);
         }
         glBindTexture(GL_TEXTURE_2D,GLuint(old));
         GLenum code=glGetError();
@@ -58,8 +64,10 @@ public:
             return;
         }
         if(applied!=level) INFO("Foveation level %d",level);
-        texture=target;applied=level;
-        std::copy(next,next+4,centers);
+        applied=level;
+        if(!found) found=&targets[next++%4];
+        found->texture=target;found->level=level;
+        std::copy(middle,middle+4,found->centers);
     }
 };
 

@@ -7,7 +7,9 @@
 // buffers. The spare high bytes of the light coordinates hold the section's slot,
 // so its position comes from one table and all sections draw in one call.
 #include <algorithm>
+#include <cmath>
 #include <map>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -167,6 +169,59 @@ struct BufferPool {
     }
 };
 
+// Which parts of the block atlas have holes. The game draws grass, logs and leaves with one
+// shader that may leave out pixels, and a tiled GPU cannot skip hidden pixels for such a
+// shader. So quads without any hole are found here and drawn without that test.
+struct Atlas {
+    int w=0,h=0;
+    std::vector<bool> opaque;
+    struct Sprite {bool solid=false,leaf=false;};
+    std::unordered_map<uint64_t,Sprite> sprites;
+    void read(DrawState& state,GLuint texture,int width,int height){
+        w=h=0;
+        sprites.clear();
+        if(width<1 || height<1 || width>8192 || height>8192) return;
+        GLuint fb=0,before=state.readFb;
+        glGenFramebuffers(1,&fb);
+        state.framebuffer(GL_READ_FRAMEBUFFER,fb);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+        bool ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        if(ok){
+            opaque.assign(size_t(width)*height,false);
+            std::vector<unsigned char> rows(size_t(width)*4*64);
+            for(int y=0;y<height;y+=64){
+                int n=std::min(64,height-y);
+                glReadPixels(0,y,width,n,GL_RGBA,GL_UNSIGNED_BYTE,rows.data());
+                for(size_t i=0,at=size_t(y)*width;i<size_t(width)*n;i++) opaque[at+i]=rows[i*4+3]==255;
+            }
+        }
+        state.framebuffer(GL_READ_FRAMEBUFFER,before==DrawState::unknown?0:before);
+        glDeleteFramebuffers(1,&fb);
+        state.deleted(fb);
+        if(ok){w=width;h=height;}
+    }
+    // The part of the atlas a quad shows.
+    Sprite* find(const unsigned char* quad,int stride){
+        float lowU=2,lowV=2,highU=-1,highV=-1;
+        for(int i=0;i<4;i++){
+            float uv[2];
+            std::memcpy(uv,quad+i*stride+16,sizeof(uv));
+            lowU=std::min(lowU,uv[0]);highU=std::max(highU,uv[0]);
+            lowV=std::min(lowV,uv[1]);highV=std::max(highV,uv[1]);
+        }
+        if(!(lowU>=0 && lowV>=0 && highU<=1 && highV<=1)) return nullptr;
+        int x=int(std::lround(lowU*w)),y=int(std::lround(lowV*h)),r=int(std::lround(highU*w)),b=int(std::lround(highV*h));
+        uint64_t key=uint64_t(x)|uint64_t(y)<<16|uint64_t(r)<<32|uint64_t(b)<<48;
+        auto [it,fresh]=sprites.try_emplace(key);
+        if(fresh){
+            bool solid=r>x && b>y;
+            for(int j=y;j<b && solid;j++) for(int i=x;i<r && solid;i++) solid=opaque[size_t(j)*w+i];
+            it->second.solid=solid;
+        }
+        return &it->second;
+    }
+};
+
 struct Terrain {
     static constexpr GLsizeiptr ARENA=8<<20; // Large ones take long to create.
     static constexpr int SLOTS=4096,UNIT=256; // Slots fit one 64 KB uniform range.
@@ -175,6 +230,7 @@ struct Terrain {
         jint v[4]{};
         bool operator!=(const Entry& e) const {return v[0]!=e.v[0] || v[1]!=e.v[1] || v[2]!=e.v[2] || v[3]!=e.v[3];}
     };
+    struct Place {int to;double x,y,z;};
     struct Arena {
         Mapped memory;
         std::map<GLsizeiptr,GLsizeiptr> free; // Offset to length.
@@ -188,16 +244,26 @@ struct Terrain {
         std::vector<Copy> copies;
         size_t copy=0;
         std::vector<Command> commands;
+        std::vector<Place> places; // Where each section's commands end.
     };
     // Half the faces of a section point away from the player. The GPU used to transform
     // them all before it dropped them. So faces are stored by direction, and a draw leaves
     // out directions that nobody can see. The order lets the usual choices join up.
     enum Side {WEST,NORTH,UP,ANY,SOUTH,EAST,DOWN,SIDES};
+    // Within each direction come quads without holes and then the outside of leaves. After all
+    // directions follow the faces between two leaf blocks, and last everything else with holes.
+    // From far away leaves need no holes, and then nothing between them can show.
+    enum Look {SOLID,LEAF,INNER,HOLES};
+    static constexpr int GROUPS=4*SIDES;
+    static constexpr int group(int side,int look){return look<=LEAF?side*2+look:SIDES*look+side;}
+    static constexpr int sideOf(int g){return g<2*SIDES?g/2:g%SIDES;}
+    static constexpr int lookOf(int g){return g<2*SIDES?g%2:g/SIDES;}
     struct Sides {
-        GLuint first[SIDES+1]{}; // Quads.
-        float edge[SIDES]{};     // The outermost plane against the direction the side faces.
-        bool split=false;
+        GLuint first[GROUPS+1]{}; // Quads.
+        float edge[SIDES]{};      // The outermost plane against the direction the side faces.
+        bool split=false,looks=false;
     };
+    Atlas atlas;
     struct Section {int arena=-1,slot=0;GLsizeiptr at=0,bytes=0;Sides sides{};};
     std::vector<std::unique_ptr<Arena>> arenas;
     std::vector<Section> sections;
@@ -211,6 +277,7 @@ struct Terrain {
     int method=-1; // 0 loops, 1 is indirect, -1 still measures.
     int trials=0;
     bool usable=false,indirect=false;
+    uint64_t triangles[2]{}; // For the log: all, and the ones that may have holes.
 
     static Side side(const unsigned char* quad,int stride,float& plane){
         float p[4][3];
@@ -228,23 +295,77 @@ struct Terrain {
         return ANY; // Plants and other slanted faces.
     }
     // Copies the quads into scratch, sorted by side. Within one side the order stays.
-    void sort(const unsigned char* data,GLsizeiptr bytes,int stride,Sides& out){
+    void sort(const unsigned char* data,GLsizeiptr bytes,int stride,bool holes,Sides& out){
         const GLsizeiptr quad=stride*4,n=bytes/quad;
         static std::vector<unsigned char> which;
         which.resize(n);
-        GLuint count[SIDES]{};
+        bool seen[SIDES]{};
+        holes=holes && atlas.w;
         for(GLsizeiptr i=0;i<n;i++){
             float plane=0;
             Side s=side(data+i*quad,stride,plane);
-            which[i]=static_cast<unsigned char>(s);
+            which[i]=static_cast<unsigned char>(group(s,SOLID));
             bool high=s==EAST || s==UP || s==SOUTH;
-            if(!count[s]++) out.edge[s]=plane;
+            if(!seen[s]){seen[s]=true;out.edge[s]=plane;}
             else out.edge[s]=high?std::min(out.edge[s],plane):std::max(out.edge[s],plane);
         }
-        GLuint next[SIDES];
-        for(int s=0;s<SIDES;s++){next[s]=out.first[s];out.first[s+1]=out.first[s]+count[s];}
+        if(holes) looks(data,n,stride,which.data());
+        GLuint count[GROUPS]{},next[GROUPS];
+        for(GLsizeiptr i=0;i<n;i++) count[which[i]]++;
+        for(int g=0;g<GROUPS;g++){next[g]=out.first[g];out.first[g+1]=out.first[g]+count[g];}
         for(GLsizeiptr i=0;i<n;i++) std::memcpy(scratch.data()+next[which[i]]++*quad,data+i*quad,quad);
         out.split=true;
+        out.looks=holes;
+    }
+    // Finds quads with holes, and the ones of leaves. Two leaf blocks side by side each draw the
+    // face between them. Of all blocks with holes only leaves also do so above each other.
+    void looks(const unsigned char* data,GLsizeiptr n,int stride,unsigned char* which){
+        struct Face {uint32_t stamp=0;int quad[2];};
+        static std::vector<Face> faces(3*17*17*17);
+        static uint32_t stamp=0;
+        if(!++stamp){for(auto& f:faces) f.stamp=0;stamp=1;}
+        struct Holey {int quad,face,front;Atlas::Sprite* sprite;};
+        static std::vector<Holey> list;
+        static std::vector<Atlas::Sprite*> sprites;
+        list.clear();
+        sprites.assign(n,nullptr);
+        for(GLsizeiptr i=0;i<n;i++){
+            const auto* quad=data+i*stride*4;
+            auto* sprite=atlas.find(quad,stride);
+            bool faint=false;
+            for(int k=0;k<4;k++) faint=faint || quad[k*stride+15]!=255;
+            if(sprite && sprite->solid && !faint) continue;
+            const int side=sideOf(which[i]);
+            which[i]=static_cast<unsigned char>(group(side,HOLES));
+            sprites[i]=sprite;
+            if(!sprite || faint || side==ANY) continue;
+            // A whole side of a block, right on the grid.
+            float low[3]={99,99,99},high[3]={-99,-99,-99};
+            for(int k=0;k<4;k++){
+                float p[3];
+                std::memcpy(p,quad+k*stride,sizeof(p));
+                for(int a=0;a<3;a++){low[a]=std::min(low[a],p[a]);high[a]=std::max(high[a],p[a]);}
+            }
+            const int axis=side==WEST || side==EAST?0:side==UP || side==DOWN?1:2;
+            bool whole=true;
+            for(int a=0;a<3;a++) whole=whole && low[a]>=0 && high[a]<=16 && low[a]==std::floor(low[a]) && high[a]-low[a]==(a==axis?0:1);
+            if(!whole) continue;
+            const int face=((axis*17+int(low[0]))*17+int(low[1]))*17+int(low[2]);
+            const int front=side==EAST || side==UP || side==SOUTH;
+            auto& f=faces[face];
+            if(f.stamp!=stamp){f.stamp=stamp;f.quad[0]=f.quad[1]=-1;}
+            f.quad[front]=int(i);
+            list.push_back({int(i),face,front,sprite});
+        }
+        for(auto& q:list){
+            const int other=faces[q.face].quad[!q.front];
+            if(q.face>=17*17*17 && q.face<2*17*17*17 && other>=0 && sprites[other]==q.sprite) q.sprite->leaf=true;
+        }
+        for(auto& q:list) if(q.sprite->leaf){
+            const int other=faces[q.face].quad[!q.front];
+            const bool inside=other>=0 && sprites[other] && sprites[other]->leaf;
+            which[q.quad]=static_cast<unsigned char>(group(sideOf(which[q.quad]),inside?INNER:LEAF));
+        }
     }
     // Where the player's eye is inside a section, and how far off that may be.
     static bool visible(const Sides& s,int side,const float (&eye)[3],float margin){
@@ -258,6 +379,25 @@ struct Terrain {
             default:return true;
         }
     }
+    // The four sides of what one eye sees. The game lists sections for a wider view that
+    // fits both eyes, and the GPU would transform all of those before it dropped them.
+    struct View {
+        bool on=false;
+        float side[4][4];
+        explicit View(const float* m){ // Columns, and positions are relative to the eye.
+            if(!m) return;
+            on=true;
+            for(int i=0;i<4;i++) for(int c=0;c<4;c++) side[i][c]=m[c*4+3]+(i%2?-1:1)*m[c*4+i/2];
+        }
+        // A block of margin, as some models reach outside their section.
+        bool sees(float x,float y,float z) const {
+            if(on) for(auto& p:side){
+                float most=p[3]+p[0]*(x+(p[0]>0?17:-1))+p[1]*(y+(p[1]>0?17:-1))+p[2]*(z+(p[2]>0?17:-1));
+                if(most<0) return false;
+            }
+            return true;
+        }
+    };
     void release(const Section& s){
         auto& a=*arenas[s.arena];
         auto [it,_]=a.free.emplace(s.at,s.bytes);
@@ -297,6 +437,8 @@ struct Terrain {
         return false;
     }
     int add(const Capabilities& caps,const unsigned char* data,GLsizeiptr bytes,int stride,int light,int kind){
+        const bool holes=kind==3;
+        if(holes) kind=0; // It may share buffers with other opaque sections.
         GLsizeiptr room=(bytes+UNIT-1)/UNIT*UNIT;
         if(!usable || room>ARENA) return -1;
         Section s;
@@ -318,7 +460,7 @@ struct Terrain {
         s.arena=found;
         // Prepare in normal memory. Mapped GPU memory is slow to read and to write in pieces.
         scratch.resize(bytes);
-        if(kind==0 && light>=12 && bytes%(stride*4)==0) sort(data,bytes,stride,s.sides);
+        if(kind==0 && light>=12 && bytes%(stride*4)==0) sort(data,bytes,stride,holes,s.sides);
         else std::memcpy(scratch.data(),data,bytes);
         // Index data has no light, and so no place for a slot.
         if(light>=0) for(auto* p=scratch.data()+light;p+4<=scratch.data()+bytes;p+=stride){

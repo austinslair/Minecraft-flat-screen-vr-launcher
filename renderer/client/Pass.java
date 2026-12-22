@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 
 /** Single-target passes for the vanilla GUI. Names a/b are pinned to 1.21.11. */
 final class Pass implements RenderPass {
+    private static final boolean MODS=Boolean.getBoolean("voxy.mods");
     private final Transfers encoder;
     private final Gles gl;
     private final Programs programs;
@@ -77,6 +78,8 @@ final class Pass implements RenderPass {
         // Minecraft lays the outlines of glowing entities over the world even when there are
         // none. Find out before it interrupts the world's own pass.
         waiting=!wipe && d==null && name!=null && isScene(c) && "Blit render target".equals(name.get());
+        // Vivecraft copies the finished eye with its screen effects. Usually there are none.
+        waiting|=eye && !wipe && d==null && cm==0;
         colorMip=cm;depthMip=dm;
         if(!waiting) begin(wipe,with,wipeDepth,far);
     }
@@ -95,12 +98,32 @@ final class Pass implements RenderPass {
     private void begin(){if(waiting) begin(false,0,false,1);}
     // Laying a fully transparent picture over another changes nothing.
     private boolean pointless(){
-        if(!waiting || !pipeline.getLocation().toString().equals("minecraft:pipeline/entity_outline_blit")) return false;
+        if(!waiting) return false;
+        if(isEye(color)) return finished();
+        if(!pipeline.getLocation().toString().equals("minecraft:pipeline/entity_outline_blit")) return false;
         var source=textures.get("InSampler");
         if(source==null) return false;
         var t=target(source.view);
         return t.clearing && t.clearColor>>>24==0;
     }
+    // A copy without any effect. The game wipes the picture it drew into before it uses it
+    // again, so that one can become the eye's and save the GPU a whole screen of work.
+    private static final boolean COPY=Boolean.getBoolean("voxy.copyEyes");
+    private boolean finished(){
+        if(COPY || !pipeline.getLocation().toString().equals("vivecraft:pipeline/vivecraft_post_processing")) return false;
+        var source=textures.get("Sampler0");
+        var slice=uniforms.get("PostProcessUbo");
+        var effects=slice==null?null:((VoxyDevice.Buffer)slice.buffer()).known();
+        if(source==null || effects==null || source.view.baseMipLevel()!=0 || !isScene(target(source.view))) return false;
+        // The vignette's radius, then water, portal, and the red, blue and black tint.
+        int at=(int)slice.offset();
+        if(!(effects.getFloat(at)>=.8f)) return false;
+        for(int i:new int[]{12,20,28,32,36}) if(!(effects.getFloat(at+i)<=0)) return false;
+        if(!color.trade(target(source.view))) return false;
+        if(!traded){traded=true;stage("Eye pictures are handed over without a copy");}
+        return true;
+    }
+    private static boolean traded;
     private static VoxyDevice.Texture target(GpuTextureView v){
         if(v.isClosed()) throw new IllegalArgumentException("Invalid pass target");
         return (VoxyDevice.Texture)v.texture();
@@ -119,7 +142,6 @@ final class Pass implements RenderPass {
         if(terrainPass && ++terrainFrames==60) stage("GLES terrain passes 60");
     }
     // A mod's own OpenGL calls can fail inside a pass. That must not end the game.
-    private static final boolean MODS=Boolean.getBoolean("voxy.mods");
     // The headset only samples errors, so an old one can surface here.
     private static final boolean TOLERANT=MODS || Boolean.getBoolean("voxy.quest");
     private static int reports;
@@ -346,6 +368,7 @@ final class Pass implements RenderPass {
     public void drawIndexed(int base,int first,int count,int instances){
         if(first<0 || count<0 || ((long)first+count)*indexType.c>index.size())
             throw new IllegalArgumentException("Index buffer range");
+        if(waiting && batch==null && isEye(color) && finished()) return;
         if(batch==null){if(!prepare(base)) return;}
         else if(vertex!=batchVertex){
             // drawMultipleIndexed always uses base zero and one pipeline.
@@ -435,8 +458,12 @@ final class Pass implements RenderPass {
     private static final boolean ALL_SIDES=Boolean.getBoolean("voxy.allSides");
     private double eyeX,eyeY,eyeZ;
     private float eyeMargin;
+    private static final boolean ALL_VIEW=Boolean.getBoolean("voxy.allView");
+    private static final float[] VIEW=new float[16];
+    private float[] seen;
     private void findEye(boolean relative){
         eyeMargin=-1;
+        seen=null;
         if(ALL_SIDES) return;
         var section=uniforms.get(uniforms.containsKey("ChunkSection")?"ChunkSection":"DynamicTransforms");
         var matrix=section==null?null:((VoxyDevice.Buffer)section.buffer()).known();
@@ -453,18 +480,46 @@ final class Pass implements RenderPass {
         }
         float moved=Math.abs(matrix.getFloat(at+48))+Math.abs(matrix.getFloat(at+52))+Math.abs(matrix.getFloat(at+56));
         // Something other than looking around, such as a map drawn from above.
-        if(moved<16) eyeMargin=1+moved;
+        if(moved>=16) return;
+        eyeMargin=1+moved;
+        var slice=uniforms.get("Projection");
+        var projection=slice==null?null:((VoxyDevice.Buffer)slice.buffer()).known();
+        if(projection==null || ALL_VIEW) return;
+        seen=VIEW;
+        int p=(int)slice.offset();
+        for(int c=0;c<4;c++) for(int r=0;r<4;r++){
+            float sum=0;
+            for(int k=0;k<4;k++) sum+=projection.getFloat(p+(k*4+r)*4)*matrix.getFloat(at+(c*4+k)*4);
+            VIEW[c*4+r]=sum;
+        }
     }
-    private boolean submit(Programs.Program program,int[] out,int n,boolean ordered,int id){
-        int block=program.location("VoxySections",true);
-        if(block<0) return false;
+    private boolean draw(Programs.Program program,boolean relative,int[] out,int n,boolean ordered,int id,int part){
         uniformsDirty=rebind=true;
-        encoder.flushUploads();
         configure(program.id);
         bindResources(program);
         Gles.vertexStream(0,32,0,encoder.layouts.computeIfAbsent(pipeline.getVertexFormat(),Pass::layout));
+        return Gles.drawSections(out,n,id,mode,32,program.location("VoxySections",true),ordered,eyeX,eyeY,eyeZ,eyeMargin,relative,part,part<0?0:leafDistance(),seen);
+    }
+    private static final boolean PARTS=!Boolean.getBoolean("voxy.oneShader");
+    // Leaves lose their holes where one dot of their texture is smaller than a pixel. A
+    // sharper screen or a spyglass moves that further away by itself.
+    private static final float LEAF_PIXELS=Float.parseFloat(System.getProperty("voxy.leafPixels","11"));
+    private float leafDistance(){
+        var slice=uniforms.get("Projection");
+        var matrix=slice==null?null:((VoxyDevice.Buffer)slice.buffer()).known();
+        if(matrix==null || LEAF_PIXELS<=0) return 0;
+        float zoom=Math.abs(matrix.getFloat((int)slice.offset()+20));
+        return zoom>.1f && zoom<100?zoom*color.getHeight(colorMip)/2/LEAF_PIXELS:0;
+    }
+    private boolean submit(Programs.Program program,int[] out,int n,boolean ordered,int id){
+        if(program.location("VoxySections",true)<0) return false;
+        encoder.flushUploads();
         findEye(program.sectionOffset);
-        boolean drawn=Gles.drawSections(out,n,id,mode,32,block,ordered,eyeX,eyeY,eyeZ,eyeMargin,program.sectionOffset);
+        boolean drawn;
+        // What has no holes goes first and hides what is behind it.
+        if(program.solid!=null && !ordered && PARTS)
+            drawn=draw(program.solid,program.sectionOffset,out,n,false,id,0) && draw(program,program.sectionOffset,out,n,false,id,1);
+        else drawn=draw(program,program.sectionOffset,out,n,ordered,id,-1);
         applied=null;boundFormat=null;boundVertex=null;
         uniformsDirty=rebind=true;
         if(!drawn) throw new IllegalStateException("Terrain batch failed");
