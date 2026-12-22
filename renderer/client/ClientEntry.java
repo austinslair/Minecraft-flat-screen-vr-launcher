@@ -115,6 +115,8 @@ public final class ClientEntry {
                     }
                 }
             }
+            // Sodium for older versions insists on the exact LWJGL release of that version. The app has 3.3.3 for all.
+            if(System.getProperty("sodium.checks.issue2561")==null) System.setProperty("sodium.checks.issue2561","false");
             System.setProperty("fabric.addMods",mods.toString());
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
             stage("Starting Fabric Loader with Vivecraft 1.3.19");

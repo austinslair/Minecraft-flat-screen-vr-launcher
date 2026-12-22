@@ -477,7 +477,7 @@ public final class Home extends Activity {
         Ui.add(t,about,Ui.FILL,Ui.WRAP,0,0,0,0,3);
         Ui.add(t,Ui.line(this,count(p.downloads)+" downloads",12,Ui.DIM,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
         Ui.add(r,t,0,Ui.WRAP,1,0,0,12,0);
-        String blocked=Mods.blocked(p.slug),key=p.id+"/"+version;
+        String blocked=Mods.blocked(p.slug,version),key=p.id+"/"+version;
         if(blocked!=null) Ui.add(r,Ui.text(this,blocked,12.5f,Ui.DIM,true),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         else if(installing.contains(key)) Ui.add(r,Ui.text(this,"Installing…",13.5f,Ui.TEXT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         else if(added.contains(key)) Ui.add(r,Ui.text(this,"Installed",13.5f,Ui.GREEN,true),Ui.WRAP,Ui.WRAP,0,0,0,0,0);

@@ -26,8 +26,10 @@ final class Mods {
     // These need desktop OpenGL 4 or an older Minecraft, or come with the launcher.
     private static final Set<String> BLOCKED=new HashSet<>(Arrays.asList("iris","vulkanmod","canvas-renderer",
         "embeddium","optifabric","nvidium","indium","voxy","distanthorizons"));
-    static String blocked(String slug){
+    static String blocked(String slug,String version){
         if(slug.equals("vivecraft") || slug.equals("fabric-loader")) return "Included";
+        // Sodium has Indium's features built in from 1.21 on. Older ones need it for some mods.
+        if(slug.equals("indium") && !version.startsWith("1.21")) return null;
         return BLOCKED.contains(slug)?"Won't work here":null;
     }
     private static final String API="https://api.modrinth.com/v2/";
@@ -105,8 +107,8 @@ final class Mods {
             JSONObject need=needs.getJSONObject(i);
             if(!"required".equals(need.optString("dependency_type")) || need.isNull("project_id")) continue;
             String slug=new JSONObject(new String(read(API+"project/"+need.getString("project_id"),2_000_000),"UTF-8")).optString("slug");
-            if("Included".equals(blocked(slug))) continue;
-            if(blocked(slug)!=null) throw new IOException("It needs "+slug+", which won't work with Voxy GLES");
+            if("Included".equals(blocked(slug,version))) continue;
+            if(blocked(slug,version)!=null) throw new IOException("It needs "+slug+", which won't work with Voxy GLES");
             added+=install(need.getString("project_id"),need.isNull("version_id")?null:need.optString("version_id"),version,folder,seen,depth+1);
         }
         JSONArray files=build.getJSONArray("files");
