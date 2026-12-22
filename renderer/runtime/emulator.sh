@@ -478,7 +478,10 @@ if [[ $part == essential ]]; then
     if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
     if (( wait>10 )) && ! adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null; then break; fi
   done
-  sleep 12
+  sleep 5
+  # Continue on Minecraft's welcome screen, which has none of Essential's buttons.
+  adb shell input tap 640 692
+  sleep 10
   adb exec-out screencap -p > essential-menu.png
   game "cat logs/latest.log" > essential.log || true
   game "cat window.log" || true
