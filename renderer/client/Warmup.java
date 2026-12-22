@@ -1,11 +1,5 @@
 package dev.voxyquest.runtime;
 
-import java.lang.instrument.Instrumentation;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
-import java.util.jar.JarOutputStream;
 import jdk.internal.org.objectweb.asm.ClassWriter;
 import static jdk.internal.org.objectweb.asm.Opcodes.*;
 
@@ -20,16 +14,13 @@ final class Warmup {
     private static final String API="jdk/test/whitebox/WhiteBox";
     private Warmup(){}
 
-    static void begin(Instrumentation vm){
+    static void begin(){
         try{
-            Path jar=Files.createTempFile("vm",".jar");
-            try(var out=new JarOutputStream(Files.newOutputStream(jar))){
-                out.putNextEntry(new JarEntry(API+".class"));
-                out.write(api());
-            }
-            vm.appendToBootstrapClassLoaderSearch(new JarFile(jar.toFile()));
-            Files.delete(jar); // It stays open.
-            Class<?> type=Class.forName(API.replace('/','.'),true,null);
+            // Instrumentation can add a jar for this, but that crashes on Android.
+            Class<?> unsafe=Class.forName("jdk.internal.misc.Unsafe");
+            byte[] code=api();
+            Class<?> type=(Class<?>)unsafe.getMethod("defineClass",String.class,byte[].class,int.class,int.class,ClassLoader.class,java.security.ProtectionDomain.class)
+                .invoke(unsafe.getMethod("getUnsafe").invoke(null),API,code,0,code.length,null,null);
             type.getMethod("registerNatives").invoke(null);
             var set=type.getMethod("setIntxVMFlag",String.class,long.class);
             Object box=type.getConstructor().newInstance();

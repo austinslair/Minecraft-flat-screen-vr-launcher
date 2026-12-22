@@ -34,7 +34,7 @@ public final class ClientPlatform implements ClassFileTransformer {
         }
         if(Boolean.parseBoolean(names.getProperty("classic"))) System.setProperty(CLASSIC,"true");
         Preload.vm=vm;
-        Warmup.begin(vm);
+        Warmup.begin();
         vm.addTransformer(new VivecraftHooks());
         if(!Boolean.getBoolean(CLASSIC)) vm.addTransformer(new ModHooks());
         vm.addTransformer(new ClientPlatform(names.getProperty("window")));
@@ -43,7 +43,7 @@ public final class ClientPlatform implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
         if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
-        if(name!=null && type==null && loader!=null && loader.getClass().getName().endsWith("KnotClassLoader")) Preload.loaded(loader,name);
+        if(name!=null && type==null && loader!=null && loader.getClass().getName().endsWith("KnotClassLoader")) Preload.loaded(loader,name,domain);
         boolean backend=!classic && RENDER.equals(name);
         boolean screen=classic && "net/minecraft/class_276".equals(name);
 

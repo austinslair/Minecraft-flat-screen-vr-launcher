@@ -51,7 +51,7 @@ string launch(const string& root,const string& home,const string& natives,std::v
         "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};
     if(natives.empty()) return "Missing native libraries";
-    string platform[]={"--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
+    string platform[]={"--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED","--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
         "-javaagent:"+root+"/bootstrap.jar","-Djava.library.path="+natives,"-Dorg.lwjgl.librarypath="+natives,
         "-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,"-Djna.nosys=true"
 #ifdef __aarch64__

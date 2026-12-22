@@ -59,9 +59,12 @@ public final class Preload {
     public static boolean mixin(boolean could,String name){return could && !plain.contains(name);}
 
     /** Every class that Fabric defines passes here, on the thread that loads it, after Mixin. */
-    static void loaded(ClassLoader loader,String name){
+    static void loaded(ClassLoader loader,String name,java.security.ProtectionDomain domain){
         name=name.replace('/','.');
-        if(seen.add(name)) order.add(name);
+        // Mixin also makes classes up, under the same names every time. They come from no
+        // file, so only Mixin can load them.
+        boolean made=domain==null || domain.getCodeSource()==null || name.contains("$Anonymous$");
+        if(seen.add(name) && !made) order.add(name);
         if(name.equals("net.minecraft.client.main.Main")) begin(loader);
     }
     private static synchronized void begin(ClassLoader loader){
@@ -69,12 +72,19 @@ public final class Preload {
         if(begun || folder==null || !patched) return;
         begun=true;
         file=Path.of(folder,".voxy-classes");
-        Path used=Path.of(folder,".voxy-classes-used");
+        Path used=Path.of(folder,".voxy-classes-used"),trouble=Path.of(folder,".voxy-classes-trouble");
         List<Entry> start=new ArrayList<>(),world=new ArrayList<>();
         try{
-            // The menu writes the list again. After a start that never gets there, do without.
-            Files.deleteIfExists(used);
-            if(Files.isRegularFile(file)){
+            // A start with the list that never reached the menu left this file. Perhaps a mod
+            // can not take it, so do without for 2, then 4, then 8 starts and so on.
+            int failed=0,wait=0;
+            if(Files.isRegularFile(trouble)){
+                String[] f=Files.readString(trouble).trim().split(" ");
+                failed=Integer.parseInt(f[0]);wait=Integer.parseInt(f[1]);
+            }
+            if(Files.deleteIfExists(used)){failed=Math.min(failed+1,10);wait=1<<failed;}
+            if(wait>0) Files.writeString(trouble,failed+" "+(wait-1));
+            else if(Files.isRegularFile(file)){
                 Files.move(file,used,StandardCopyOption.REPLACE_EXISTING);
                 var into=start;
                 known=new HashMap<>();
@@ -85,10 +95,11 @@ public final class Preload {
                     into.add(e);known.put(e.name,e);
                 }
             }
-        }catch(java.io.IOException | RuntimeException unreadable){start.clear();world.clear();}
+        }catch(java.io.IOException | RuntimeException unreadable){start.clear();world.clear();System.err.println("VoxyClient preload: "+unreadable);}
         int threads=Math.max(1,Math.min(3,Runtime.getRuntime().availableProcessors()-1));
         run("Preload",()->{
             if(!start.isEmpty()){
+                System.err.println("VoxyClient preload: "+start.size()+" classes");
                 sort(loader);
                 var queue=new ConcurrentLinkedQueue<>(start);
                 for(int i=1;i<threads;i++) run("Preload-"+i,()->load(loader,queue,false));
@@ -98,6 +109,7 @@ public final class Preload {
         run("Worker-Preload",()->{
             while(!Boolean.getBoolean(MENU)) Thread.sleep(500);
             int count=order.size();
+            if(Files.deleteIfExists(used)) Files.deleteIfExists(trouble);
             save(loader,count,world); // Whoever leaves from here keeps the list for the world.
             // The first world needs thousands more. Get them while the player is in the menu.
             load(loader,new ConcurrentLinkedQueue<>(world),true);
