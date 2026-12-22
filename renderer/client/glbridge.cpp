@@ -382,19 +382,31 @@ void texSubImage2D(GLenum target,GLint level,GLint x,GLint y,GLsizei w,GLsizei h
 void readPixels(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* out){
     auto f=pick(0,format,type);
     if(!f.swap || w<1 || h<1){glReadPixels(x,y,w,h,f.format,f.type,out);return;}
-    GLint buffer=0;
+    GLint buffer=0,row=0,rows=0,skip=0;
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&buffer);
+    glGetIntegerv(GL_PACK_ROW_LENGTH,&row);
+    glGetIntegerv(GL_PACK_SKIP_ROWS,&rows);
+    glGetIntegerv(GL_PACK_SKIP_PIXELS,&skip);
+    // Read a tight copy. The caller's row layout applies to its own memory only.
     glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
-    size_t size=size_t(w)*h*4;
-    std::vector<unsigned char> pixels(size);
+    for(GLenum name:{GL_PACK_ROW_LENGTH,GL_PACK_SKIP_ROWS,GL_PACK_SKIP_PIXELS}) glPixelStorei(name,0);
+    std::vector<unsigned char> pixels(size_t(w)*h*4);
     glReadPixels(x,y,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glPixelStorei(GL_PACK_ROW_LENGTH,row);
+    glPixelStorei(GL_PACK_SKIP_ROWS,rows);
+    glPixelStorei(GL_PACK_SKIP_PIXELS,skip);
+    const size_t stride=size_t(row>0?row:w)*4,first=rows*stride+skip*size_t(4);
     if(buffer){
+        // Keep what lies between the rows.
         glBindBuffer(GL_PIXEL_PACK_BUFFER,buffer);
-        out=glMapBufferRange(GL_PIXEL_PACK_BUFFER,reinterpret_cast<intptr_t>(out),size,GL_MAP_WRITE_BIT);
-    }
+        out=glMapBufferRange(GL_PIXEL_PACK_BUFFER,reinterpret_cast<intptr_t>(out)+first,(h-1)*stride+w*size_t(4),GL_MAP_WRITE_BIT);
+    }else if(out) out=static_cast<unsigned char*>(out)+first;
     if(!out) return;
-    auto to=static_cast<unsigned char*>(out);
-    for(size_t i=0;i<size;i+=4) for(int c=0;c<4;c++) to[i+f.order[c]]=pixels[i+c];
+    auto from=pixels.data();
+    for(int line=0;line<h;line++){
+        auto to=static_cast<unsigned char*>(out)+line*stride;
+        for(int i=0;i<w;i++,to+=4,from+=4) for(int c=0;c<4;c++) to[f.order[c]]=from[c];
+    }
     if(buffer) glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
 }
 void getTexImage(GLenum target,GLint level,GLenum format,GLenum type,void* out){

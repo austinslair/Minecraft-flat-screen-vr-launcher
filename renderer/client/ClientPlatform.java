@@ -16,6 +16,9 @@ public final class ClientPlatform implements ClassFileTransformer {
     private static final String PLATFORM="dev/voxyquest/runtime/ClientPlatform";
     private static final String RENDER="com/mojang/blaze3d/systems/RenderSystem";
     private static final String DEVICE="(JIZLjava/lang/Object;Z)Lcom/mojang/blaze3d/systems/GpuDevice;";
+    // Minecraft before 1.21.8, which draws with OpenGL itself. See classic/Classic.java.
+    private static final String CLASSIC="voxy.classic";
+    private final boolean classic=Boolean.getBoolean(CLASSIC);
     private final String windowClass,deviceClass;
     ClientPlatform(String window,String device){
         windowClass=window.replace('.','/');
@@ -28,28 +31,62 @@ public final class ClientPlatform implements ClassFileTransformer {
         try(var in=ClientPlatform.class.getResourceAsStream("/client.properties")){
             names.load(in);
         }
+        if(Boolean.parseBoolean(names.getProperty("classic"))) System.setProperty(CLASSIC,"true");
         vm.addTransformer(new VivecraftHooks());
-        vm.addTransformer(new ModHooks());
+        if(!Boolean.getBoolean(CLASSIC)) vm.addTransformer(new ModHooks());
         vm.addTransformer(new ClientPlatform(names.getProperty("window")));
     }
 
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
-        boolean backend=RENDER.equals(name);
+        boolean backend=!classic && RENDER.equals(name);
+        boolean screen=classic && "net/minecraft/class_276".equals(name);
 
         boolean indexed="net/minecraft/class_7669".equals(name);
-        if(!backend && !indexed && !windowClass.equals(name)) return null;
+        boolean files=classic && "net/minecraft/class_1065".equals(name); // The asset pack up to 1.19.2.
+        // Older versions swap buffers in RenderSystem. 1.21.5 binds its context in GlDevice.
+        boolean flip=classic && (RENDER.equals(name) || "net/minecraft/class_10865".equals(name));
+        if(!backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
         var visitor=new ClassVisitor(Opcodes.ASM9,writer){
             int redirects;
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                if(screen && method.equals("method_1237")){ // RenderTarget.blitToScreen
+                    redirects++;
+                    var out=super.visitMethod(flags,method,desc,sig,errors);
+                    out.visitCode();
+                    out.visitVarInsn(Opcodes.ALOAD,0);
+                    if(desc.equals("()V")){ // 1.21.5 wraps the texture in an object.
+                        out.visitMethodInsn(Opcodes.INVOKEVIRTUAL,name,"method_30277","()Lcom/mojang/blaze3d/textures/GpuTexture;",false);
+                        out.visitTypeInsn(Opcodes.CHECKCAST,"net/minecraft/class_10868");
+                        out.visitMethodInsn(Opcodes.INVOKEVIRTUAL,"net/minecraft/class_10868","method_68427","()I",false);
+                        out.visitVarInsn(Opcodes.ALOAD,0);
+                        out.visitFieldInsn(Opcodes.GETFIELD,name,"field_1482","I");
+                        out.visitVarInsn(Opcodes.ALOAD,0);
+                        out.visitFieldInsn(Opcodes.GETFIELD,name,"field_1481","I");
+                    }else{
+                        out.visitMethodInsn(Opcodes.INVOKEVIRTUAL,name,"method_30277","()I",false);
+                        out.visitVarInsn(Opcodes.ILOAD,1);
+                        out.visitVarInsn(Opcodes.ILOAD,2);
+                    }
+                    out.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Classic","show","(III)V",false);
+                    out.visitInsn(Opcodes.RETURN);
+                    out.visitMaxs(3,desc.equals("()V")?1:desc.equals("(II)V")?3:4);
+                    out.visitEnd();
+                    return null;
+                }
                 // GLFW supplies events only. presentTexture already swapped the EGL surface.
                 var target=new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
                     @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
                         if(op==Opcodes.INVOKESTATIC && owner.equals("org/lwjgl/glfw/GLFW")){
-                            if(call.equals("glfwSwapBuffers") && descriptor.equals("(J)V")){
+                            if((call.equals("glfwSwapBuffers") || classic && call.equals("glfwMakeContextCurrent")) && descriptor.equals("(J)V")){
                                 super.visitInsn(Opcodes.POP2);
+                                return;
+                            }
+                            if(flip && call.equals("glfwSetWindowSizeLimits")){
+                                // It reports a resize before the game has a render target.
+                                for(int i=0;i<3;i++) super.visitInsn(Opcodes.POP2);
                                 return;
                             }
                             if(call.equals("glfwSwapInterval") && descriptor.equals("(I)V")){
@@ -75,6 +112,21 @@ public final class ClientPlatform implements ClassFileTransformer {
                         }
                     };
                 }
+                if(screen || flip) return target;
+                if(files) return new MethodVisitor(Opcodes.ASM9,target){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
+                        if(owner.equals("java/io/File") && call.equals("exists")){
+                            redirects++;
+                            if(method.equals("method_14411")){ // Listed, so it can be fetched. Do not fetch it yet.
+                                super.visitInsn(Opcodes.POP);
+                                super.visitInsn(Opcodes.ICONST_1);
+                                return;
+                            }
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","resolveFile","(Ljava/io/File;)Ljava/io/File;",false);
+                        }
+                        super.visitMethodInsn(op,owner,call,descriptor,iface);
+                    }
+                };
                 if(backend){
                     if(!method.equals("initRenderer") || !(desc.equals("(JIZLnet/minecraft/class_12289;Z)V") || desc.equals("(JIZLjava/util/function/BiFunction;Z)V"))) return target;
                     // Remove only NEW/DUP and replace the matching constructor
@@ -113,7 +165,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             }
         };
         reader.accept(visitor,0);
-        if(visitor.redirects<1 || (backend || indexed) && visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
+        if(!flip && visitor.redirects<1 || (backend || indexed && !classic) && visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
         return writer.toByteArray();
     }
 
@@ -236,6 +288,8 @@ public final class ClientPlatform implements ClassFileTransformer {
         }
         ClientEntry.stage("Minecraft event window "+width+"x"+height);
         window=handle;
+        // Only present in the classic builds.
+        if(Boolean.getBoolean(CLASSIC)) Class.forName("dev.voxyquest.runtime.Classic",true,ClientPlatform.class.getClassLoader()).getMethod("start").invoke(null);
         return handle;
     }
 }

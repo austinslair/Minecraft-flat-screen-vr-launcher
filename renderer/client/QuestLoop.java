@@ -70,7 +70,7 @@ public final class QuestLoop {
                 inLoadingTick=true;
                 advance=delta;
                 try{
-                    if(Gles.loadingFrame()) return;
+                    if(frame(true)) return;
                 }finally{advance=old;inLoadingTick=false;}
             }
             try{tick.invoke(mc,delta);}
@@ -80,7 +80,7 @@ public final class QuestLoop {
         client=mc;advance=delta;
         loaded(mc);
         try{
-            if(!Gles.xrFrame()){
+            if(!frame(false)){
                 if(FRAME.valid()){
                     QuestProvider.clearControls();
                     FRAME.invalidate();
@@ -96,17 +96,33 @@ public final class QuestLoop {
             }
         }finally{client=null;}
     }
+    // The headset copy must not disturb the OpenGL state that older versions remember.
+    private static final boolean CLASSIC=Boolean.getBoolean("voxy.classic");
+    private static void keepState(boolean save){if(CLASSIC) Gles.keepState(save);}
+    private static boolean frame(boolean loading){
+        keepState(true);
+        try{return loading?Gles.loadingFrame():Gles.xrFrame();}
+        finally{keepState(false);}
+    }
     private static void invoke() throws Throwable {
         try{tick.invoke(client,advance);}
         catch(InvocationTargetException e){throw e.getCause();}
     }
     // First nested tick uses the already located outer poses.
     public static long[] loadingPair() throws Throwable {
+        keepState(false);
+        try{return loadingPairs();}finally{keepState(true);}
+    }
+    private static long[] loadingPairs() throws Throwable {
         QuestRenderer.ready=null;
         invoke();
         return takePair();
     }
     public static long[] render(int width,int height,float[] poses,float[] controls) throws Throwable {
+        keepState(false);
+        try{return renderPair(width,height,poses,controls);}finally{keepState(true);}
+    }
+    private static long[] renderPair(int width,int height,float[] poses,float[] controls) throws Throwable {
         if(!VRState.VR_INITIALIZED && !loaded(client)){
             VRState.VR_ENABLED=false;
             invoke();

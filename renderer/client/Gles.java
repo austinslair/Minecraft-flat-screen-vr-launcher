@@ -17,6 +17,11 @@ public final class Gles implements AutoCloseable {
         }
         return path;
     }
+    /** Before 1.19.3 the game asks for files instead of paths. */
+    public static File resolveFile(File file){
+        resolveAsset(file.toPath());
+        return file;
+    }
     public interface Resource {
         int voxyTexture();
         default int voxySampler(){return 0;} // Before 1.21.11 a texture has its own filter.
@@ -48,12 +53,14 @@ public final class Gles implements AutoCloseable {
             if(Boolean.getBoolean(ModHooks.ACTIVE)) try{
                 setConverter(loadConverter()?converter():0);
                 GlBridge.open();
+                bridged=true;
                 ClientEntry.stage("OpenGL for mods ready");
             }catch(Throwable e){ // Mods without their own OpenGL still work.
                 ClientEntry.stage("OpenGL for mods failed: "+e);
             }
         }catch(Throwable e){close();throw e;}
     }
+    boolean bridged;
     public void check(){
         if(handle==0 || Thread.currentThread()!=owner)
             throw new IllegalStateException("No render-thread GLES device");

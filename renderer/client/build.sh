@@ -25,7 +25,7 @@ javac --release 21 -proc:none -cp "$dst/classes:$dst/client.jar:$dst/libraries/*
 (
     vr="$dst/vivecraft"
     python3 renderer/client/vivecraft/resolve.py "$dst"
-    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestGraphics,QuestFrame,QuestProvider,QuestItems,TouchInput,PoseTest}.java renderer/client/vivecraft/QuestRenderer.java renderer/client/QuestLoop.java
+    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestEyes,QuestGraphics,QuestFrame,QuestProvider,QuestItems,TouchInput,PoseTest}.java renderer/client/vivecraft/QuestRenderer.java renderer/client/QuestLoop.java
     javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$vr/loader/*" -d "$vr/check" renderer/client/{FabricCheck,VivecraftHooks}.java
     echo 'Premain-Class: dev.voxyquest.runtime.VivecraftHooks' > "$vr/check.mf"
     jar cfm "$vr/check.jar" "$vr/check.mf" -C "$vr/check" .
@@ -50,11 +50,24 @@ jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ \
     renderer/runtime/host.cpp -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxyhost.so"
+# The other versions. The emulator build carries one of the older ones to test.
+classic=(1.20.1)
+modern=()
 if [[ "$TARGET" == aarch64 ]]; then
-    for version in 1.21.8 1.21.10; do
-        python3 renderer/client/profiles.py "$version" "$ABI"
-        mkdir -p "$dst/assets/$version"
-        cp "build/gles-$version/assets/"{bootstrap.jar,client.txt,index.txt,objects.txt,libraries.txt,voxyxr.jar,fabric.txt} "$dst/assets/$version/"
-    done
+    modern=(1.21.8 1.21.10)
+    classic=(1.18.2 1.19.2 1.19.4 1.20.1 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5)
 fi
+profile() {
+    log="build/profile-$2.log"
+    if ! python3 "renderer/client/$1.py" "$2" "$ABI" > "$log" 2>&1; then cat "$log"; return 1; fi
+    tail -n 1 "$log"
+    mkdir -p "$3/assets/$2"
+    cp "build/gles-$2/assets/"{bootstrap.jar,client.txt,index.txt,objects.txt,libraries.txt,voxyxr.jar,fabric.txt} "$3/assets/$2/"
+}
+export -f profile
+export ABI
+{
+    for version in "${modern[@]}"; do echo profiles "$version" "$dst"; done
+    for version in "${classic[@]}"; do echo classic "$version" "$dst"; done
+} | xargs -P 4 -L 1 bash -c 'set -e; profile "$@"' _
 bash renderer/runtime/package.sh "$dst"

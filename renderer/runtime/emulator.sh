@@ -56,15 +56,16 @@ PY
   snapshot
 }
 # Draw the VR picture with a simulated headset: head pitch, yaw and image name.
-game() { adb shell "run-as dev.voxyquest.voxygles sh -c 'cd app_voxyclient && $1'"; }
+folder=app_voxyclient
+game() { adb shell "run-as dev.voxyquest.voxygles sh -c 'cd $folder && $1'"; }
 look() {
   game "rm -f left.ppm right.ppm; echo $1 $2 > simulated-headset"
   for wait in {1..45}; do
     sleep 1
     if game "ls right.ppm" 2>/dev/null | grep -q '^right.ppm'; then break; fi
   done
-  adb exec-out "run-as dev.voxyquest.voxygles cat app_voxyclient/left.ppm" > left.ppm
-  adb exec-out "run-as dev.voxyquest.voxygles cat app_voxyclient/right.ppm" > right.ppm
+  adb exec-out "run-as dev.voxyquest.voxygles cat $folder/left.ppm" > left.ppm
+  adb exec-out "run-as dev.voxyquest.voxygles cat $folder/right.ppm" > right.ppm
   python3 renderer/client/eyes.py left.ppm right.ppm "$3"
 }
 tap_label "Browse mods"
@@ -261,6 +262,48 @@ for i in {1..64}; do
       adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
       python3 renderer/client/ground.py left.ppm
       echo "Sodium verified."
+      # An older version, which keeps the OpenGL renderer of the game itself.
+      adb shell am force-stop dev.voxyquest.voxygles
+      sleep 2
+      adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
+      sleep 3
+      snapshot
+      tap_label "Browse mods"
+      tap_label 1.20.1
+      tap_label Library
+      adb exec-out screencap -p > library.png
+      folder=app_voxyclient-1.20.1
+      tap_label "Play demo"
+      for wait in {1..90}; do
+        sleep 2
+        if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+      done
+      sleep 8
+      snapshot
+      adb exec-out screencap -p > older-welcome.png
+      read -r px py < <(python3 renderer/client/tap.py)
+      adb shell input tap "$px" "$py"
+      sleep 6
+      adb exec-out screencap -p > older-menu.png
+      read -r px py < <(python3 renderer/client/tap.py world)
+      adb shell input tap "$px" "$py"
+      for wait in {1..60}; do
+        sleep 2
+        if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi
+      done
+      sleep 25
+      adb exec-out screencap -p > older-world.png
+      game "cat client-history" > older-history.txt || true
+      game "cat logs/latest.log" > older.log || true
+      grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" older-history.txt older.log | cut -c1-240 | head -30 || true
+      grep -E "[Ee]xception|[[:space:]]at " older.log | cut -c1-210 | head -30 || true
+      look 0 0 older-vr.png
+      grep -Fxq "Starting Minecraft 1.20.1 demo" older-history.txt
+      grep -q "joined the game" older.log
+      if grep -E "Pipeline .*failed|Game crashed" older-history.txt older.log; then exit 1; fi
+      adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+      python3 renderer/client/ground.py left.ppm
+      echo "Minecraft 1.20.1 verified."
       exit 0
     fi
     continue

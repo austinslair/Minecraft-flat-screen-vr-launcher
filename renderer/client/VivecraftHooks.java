@@ -20,8 +20,9 @@ public final class VivecraftHooks implements ClassFileTransformer {
         boolean chunks=name.equals("net/minecraft/class_846");
         boolean game=name.equals("net/minecraft/class_310");
         boolean state=name.equals(VR+"VRState");
-        boolean graphics=name.equals(VR+"render/helpers/graphics/GraphicsHelper");
-        boolean renderer=name.equals(VR+"provider/VRRenderer");
+        boolean classic=Boolean.getBoolean("voxy.classic"); // Vivecraft's own OpenGL code runs as it is.
+        boolean graphics=!classic && name.equals(VR+"render/helpers/graphics/GraphicsHelper");
+        boolean renderer=!classic && name.equals(VR+"provider/VRRenderer");
         boolean input=name.equals(VR+"provider/openvr_lwjgl/VRInputAction");
         boolean mirror=name.equals(VR+"render/helpers/ShaderHelper");
         boolean items=name.equals(VR+"render/VivecraftItemRendering");

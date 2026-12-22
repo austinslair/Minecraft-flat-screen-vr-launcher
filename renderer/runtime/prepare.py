@@ -18,10 +18,12 @@ def get(url):
     with urlopen(url, timeout=90) as response:
         return response.read()
 
+mc_version = sys.argv[4] if len(sys.argv)>4 and sys.argv[3]=='client' else '1.21.11'
 arch = {'arm64-v8a': ('bin-arm64','b6174af74965ebccd496861deef87aa0bf98181a'),
         'x86_64': ('bin-x86_64','9fe02ecc527e3def905a054bd6f774117d283a8a')}[sys.argv[2]]
+# Every version runs on the one Java runtime packed with 1.21.11.
 for part, expected in [('universal','8fed1cf274f148fd100017980aba11eb01389f9d'),
-                       arch]:
+                       arch] if mc_version=='1.21.11' else []:
     data = get(f'{source}/{part}.tar.xz')
     if hashlib.sha1(f'blob {len(data)}\0'.encode()+data).hexdigest() != expected:
         raise ValueError('Unexpected Java runtime archive')
@@ -31,16 +33,18 @@ for part, expected in [('universal','8fed1cf274f148fd100017980aba11eb01389f9d'),
         tar.extractall(root/'jre', filter='data')
 
 jre = root/'jre'
-print((jre/'release').read_text()[:300])
-if not (jre/'lib/server/libjvm.so').is_file() or not (jre/'lib/modules').is_file():
-    raise ValueError('Missing Java runtime')
-with ZipFile(assets/'runtime.zip','w',ZIP_DEFLATED) as z:
-    for path in sorted(jre.rglob('*')):
-        if path.is_file():
-            z.write(path, path.relative_to(jre))
+if mc_version=='1.21.11':
+    print((jre/'release').read_text()[:300])
+    if not (jre/'lib/server/libjvm.so').is_file() or not (jre/'lib/modules').is_file():
+        raise ValueError('Missing Java runtime')
+    with ZipFile(assets/'runtime.zip','w',ZIP_DEFLATED) as z:
+        for path in sorted(jre.rglob('*')):
+            if path.is_file():
+                z.write(path, path.relative_to(jre))
 
-mc_version = sys.argv[4] if len(sys.argv)>4 and sys.argv[3]=='client' else '1.21.11'
-if mc_version not in ('1.21.11','1.21.10','1.21.8'):
+# These draw with Minecraft's own OpenGL. See renderer/client/classic.py.
+classic = ('1.18.2','1.19.2','1.19.4','1.20.1','1.20.4','1.20.6','1.21.1','1.21.3','1.21.4','1.21.5')
+if mc_version not in ('1.21.11','1.21.10','1.21.8',*classic):
     raise ValueError('Unsupported GPU profile '+mc_version)
 manifest = json.loads(get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'))
 entry = next(v for v in manifest['versions'] if v['id']==mc_version)
@@ -54,6 +58,12 @@ client = version['downloads']['client']
 jar = verified(client)
 (root/'client.jar').write_bytes(jar)
 (assets/'client.txt').write_text(client['url']+'\n'+hashlib.sha256(jar).hexdigest()+'\n')
+
+if mc_version in classic:
+    # The app has one set of native LWJGL and JNA libraries. Use their Java halves everywhere.
+    native = lambda lib: lib['name'].startswith(('org.lwjgl:','net.java.dev.jna:'))
+    newest = json.loads(verified(next(v for v in manifest['versions'] if v['id']=='1.21.11')))
+    version['libraries'] = [l for l in version['libraries'] if not native(l)]+[l for l in newest['libraries'] if native(l)]
 
 # Only pure Java dependencies. The ARM and x86 runtime checks must never
 # attempt to link the Mojang desktop native binaries.
@@ -104,7 +114,8 @@ for line in mapping.splitlines():
         left, target = line.split(' -> ')
         if left.split()[-1].split(':')[0] == wanted[current]:
             symbols[current+'Member'] = target
-assert len(symbols)==len(classes)+len(wanted), symbols
+# The registries moved to a class of their own in 1.19.3.
+assert len(symbols)==len(classes)+len(wanted)-(2 if mc_version in ('1.18.2','1.19.2') else 0), symbols
 # Continuation lines in JAR manifests begin with one extra space.
 paths = ['libraries/'+line.split()[0] for line in lines]
 (root/'client.mf').write_text('Class-Path: '+' \n '.join(paths)+'\n')
@@ -122,6 +133,8 @@ for line in mapping.splitlines():
 if mc_version=='1.21.11':
     assert types <= symbols.keys()
 symbols['minecraftVersion']=mc_version
+if mc_version in classic:
+    symbols['classic']='true'
 if 'client' in sys.argv[3:]:
     index=version['assetIndex']
     data=verified(index)

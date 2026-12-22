@@ -16,9 +16,7 @@ public final class QuestRenderer extends VRRenderer {
     @Override public boolean providesStencilMask(){return false;}
     @Override public String getName(){return "Voxy GLES";}
     @Override public void createRenderTexture(int width,int height){
-        // VRRenderer tests for -1. A zero here signals allocation through the
-        // patched builder's normal GpuDevice path, never a native texture ID.
-        eyeTextureId[0]=eyeTextureId[1]=0;
+        QuestEyes.create(eyeTextureId,width,height);
     }
     @Override public void endFrame(){
         FRAME.requireFrame();
@@ -28,11 +26,7 @@ public final class QuestRenderer extends VRRenderer {
     }
     public long[] textures(){
         long[] packed=new long[2];
-        for(int i=0;i<2;i++){
-            var texture=framebufferEye[i].method_30277();
-            long id=((dev.voxyquest.runtime.Gles.Resource)texture).voxyTexture();
-            packed[i]=(id<<32)|((long)texture.getWidth(0)<<16)|texture.getHeight(0);
-        }
+        for(int i=0;i<2;i++) packed[i]=QuestEyes.pack(framebufferEye[i]);
         return packed;
     }
     public static QuestRenderer ready;

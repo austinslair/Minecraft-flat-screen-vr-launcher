@@ -14,7 +14,9 @@ import java.util.concurrent.*;
 
 /** The launcher. The Android UI never owns a game GL context. */
 public final class Home extends Activity {
-    private static final String[] VERSIONS={"1.21.11","1.21.10","1.21.8"};
+    // Every version that has a Vivecraft 1.3.19 release and runs on Java 21.
+    static final String[] VERSIONS={"1.21.11","1.21.10","1.21.8","1.21.5","1.21.4","1.21.3","1.21.1",
+        "1.20.6","1.20.4","1.20.1","1.19.4","1.19.2","1.18.2"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService web=Executors.newFixedThreadPool(4);
     private Future<?> pending;
@@ -101,13 +103,16 @@ public final class Home extends Activity {
         for(String[] item:NAV) Ui.add(side,nav(item,roomy),Ui.FILL,46,0,0,0,0,4);
         if(roomy){
             Ui.add(side,Ui.text(this,"INSTANCES",11.5f,Ui.DIM,true),Ui.WRAP,Ui.WRAP,0,10,18,0,8);
-            for(int i=0;i<VERSIONS.length;i++){
-                final String v=VERSIONS[i];
+            // The versions this player uses. The library has the rest.
+            List<String> recent=new ArrayList<>(Arrays.asList(VERSIONS));
+            recent.removeIf(v->!prefs.contains("played."+v) && !v.equals(version) && !v.equals(VERSIONS[0]));
+            recent.sort((a,b)->Long.compare(prefs.getLong("played."+b,0),prefs.getLong("played."+a,0)));
+            for(final String v:recent.subList(0,Math.min(5,recent.size()))){
                 boolean on=page.equals("instance") && version.equals(v);
                 LinearLayout r=Ui.row(this);
                 r.setBackground(Ui.pressable(this,on?Ui.CARD:0,10));
                 Ui.pad(r,10,0);
-                Ui.add(r,new Ui.Block(this,i),24,24,0,0,0,10,0);
+                Ui.add(r,new Ui.Block(this,kind(v)),24,24,0,0,0,10,0);
                 Ui.add(r,Ui.line(this,title(v),14,on?Ui.BRIGHT:Ui.TEXT,on),0,Ui.WRAP,1,0,0,0,0);
                 Ui.click(r,()->openInstance(v));
                 Ui.add(side,r,Ui.FILL,42,0,0,0,0,2);
@@ -181,7 +186,7 @@ public final class Home extends Activity {
         return android.text.format.DateUtils.getRelativeTimeSpanString(at,System.currentTimeMillis(),
             android.text.format.DateUtils.MINUTE_IN_MILLIS).toString().toLowerCase(Locale.ROOT);
     }
-    private int kind(String v){return Arrays.asList(VERSIONS).indexOf(v);}
+    static int kind(String v){return Arrays.asList(VERSIONS).indexOf(v);}
     private void openInstance(String v){
         version=v;prefs.edit().putString("version",v).apply();
         page="instance";update();
@@ -257,7 +262,7 @@ public final class Home extends Activity {
         return c;
     }
     private View demoCard(){
-        LinearLayout c=tile(3,"Play demo","Trial world","No account needed");
+        LinearLayout c=tile(VERSIONS.length,"Play demo","Trial world  ·  "+version,"No account needed");
         Ui.click(c,()->play(true));
         return c;
     }
@@ -435,9 +440,15 @@ public final class Home extends Activity {
         find.setContentDescription("Search");
         Ui.add(bar,find,Ui.WRAP,46,0,0,0,0,0);
         Ui.add(body,bar,Ui.FILL,Ui.WRAP,0,0,0,0,10);
-        Ui.add(body,Ui.choice(this,VERSIONS,kind(version),i->{
+        LinearLayout versions=Ui.choice(this,VERSIONS,kind(version),i->{
             version=VERSIONS[i];prefs.edit().putString("version",version).apply();update();
-        }),Ui.WRAP,Ui.WRAP,0,0,0,0,14);
+        });
+        HorizontalScrollView strip=new HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.addView(versions);
+        View picked=versions.getChildAt(kind(version));
+        strip.post(()->strip.scrollTo(Math.max(0,picked.getLeft()-(strip.getWidth()-picked.getWidth())/2),0));
+        Ui.add(body,strip,Ui.FILL,Ui.WRAP,0,0,0,0,14);
         if(searching){
             ProgressBar wait=new ProgressBar(this);
             wait.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.GREEN));
@@ -651,7 +662,7 @@ public final class Home extends Activity {
         if(!demo && (player==null||!player.active())){
             connect(auth.remembered(),true);return;
         }
-        if(demo){opening=true;update();ClientActivity.demo(this,VERSIONS[0],vr);return;}
+        if(demo){opening=true;update();ClientActivity.demo(this,version,vr);return;}
         File dir=game(version),mods=modFolder();
         if(!mods.isDirectory()&&!mods.mkdirs()){notifyUser("Cannot create the game folder. Check free space.");return;}
         opening=true;

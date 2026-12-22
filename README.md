@@ -4,7 +4,7 @@ Standalone Android launcher for Minecraft Java Edition on Quest. Voxy GLES rende
 
 ## Play
 
-Choose Minecraft 1.21.11, 1.21.10 or 1.21.8. Each version has a separate game folder. Select desktop or VR, sign in with a Microsoft account that owns Java Edition, or play the separate demo. Use Back or Menu for VR controls and exit. Game files are downloaded from their respective providers on first launch.
+Choose Minecraft 1.21.11, 1.21.10, 1.21.8, 1.21.5, 1.21.4, 1.21.3, 1.21.1, 1.20.6, 1.20.4, 1.20.1, 1.19.4, 1.19.2 or 1.18.2. Each version has a separate game folder. Select desktop or VR, sign in with a Microsoft account that owns Java Edition, or play the separate demo. Use Back or Menu for VR controls and exit. Game files are downloaded from their respective providers on first launch.
 
 Desktop FPS follows Minecraft's own video settings. With VSync on it matches the headset refresh rate. Turn VSync off and set Max Framerate to Unlimited to uncap it. VR always runs at the headset refresh rate. Settings > Export log includes VR frame timing and whether Meta Super Resolution is on.
 

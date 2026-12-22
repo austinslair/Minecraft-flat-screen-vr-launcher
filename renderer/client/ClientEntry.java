@@ -97,7 +97,7 @@ public final class ClientEntry {
             // Mods may draw with desktop OpenGL. GlBridge then has to create its context.
             System.setProperty("org.lwjgl.opengl.explicitInit","true");
             try(var jars=Files.list(Files.createDirectories(game.resolve("mods")))){
-                if(jars.map(p->p.getFileName().toString()).anyMatch(n->!n.startsWith(".") && n.endsWith(".jar") && !n.equalsIgnoreCase("Vivecraft.jar")))
+                if("true".equals(names.getProperty("classic")) || jars.map(p->p.getFileName().toString()).anyMatch(n->!n.startsWith(".") && n.endsWith(".jar") && !n.equalsIgnoreCase("Vivecraft.jar")))
                     System.setProperty(ModHooks.ACTIVE,"true");
             }
             if(session!=null){

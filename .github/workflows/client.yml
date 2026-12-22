@@ -8,7 +8,7 @@ permissions:
 jobs:
   client:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +89,8 @@ jobs:
             resized-back.png
             vr-*.png
             sodium-*.png
+            older-*.png
+            library.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'aarch64'

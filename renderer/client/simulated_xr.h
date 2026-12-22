@@ -13,7 +13,15 @@ int steady=0;
 // The eye now in the read framebuffer, top row first, as a PPM image.
 void saveEye(int eye,int size){
     std::vector<unsigned char> rgba(size*size*4);
+    // Older versions of the game leave their own transfer settings behind.
+    GLint buffer=0,old[4];
+    const GLenum names[]={GL_PACK_ROW_LENGTH,GL_PACK_SKIP_ROWS,GL_PACK_SKIP_PIXELS,GL_PACK_ALIGNMENT};
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&buffer);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+    for(int i=0;i<4;i++){glGetIntegerv(names[i],&old[i]);glPixelStorei(names[i],i==3?4:0);}
     glReadPixels(0,0,size,size,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
+    for(int i=0;i<4;i++) glPixelStorei(names[i],old[i]);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,buffer);
     FILE* out=std::fopen(eye?"right.part":"left.part","wb");
     if(!out) return;
     std::fprintf(out,"P6 %d %d 255\n",size,size);

@@ -176,7 +176,7 @@ public final class RuntimeService extends Service {
             started = true;
             screen=ui;
             String version=message.getData().getString("voxyVersion");
-            if("1.21.8".equals(version) || "1.21.10".equals(version)) profile=version+"/";
+            if(version!=null && !version.equals(Home.VERSIONS[0]) && Home.kind(version)>0) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");
             String[] session=message.getData().getStringArray("instanceSession");
             new Thread(() -> check(ui,surface,session),"runtime-check").start();
