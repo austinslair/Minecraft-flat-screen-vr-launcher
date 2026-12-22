@@ -41,11 +41,11 @@ xr=()
 if [[ "$TARGET" == aarch64 ]]; then
     loader="$PWD/renderer/quest/openxr.sh"
     (cd "$dst" && bash "$loader")
-    xr=(-DVOXY_XR -I"$dst/prefab/modules/headers/include" renderer/stereo.cpp -L"$lib" -lopenxr_loader -llog)
+    xr=(-DVOXY_XR -I"$dst/prefab/modules/headers/include" renderer/stereo.cpp -L"$lib" -lopenxr_loader)
 fi
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ renderer/client/{gpu,glbridge}.cpp "${xr[@]}" \
-    -landroid -lEGL -lGLESv3 -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxygpu.so"
+    -landroid -llog -lEGL -lGLESv3 -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxygpu.so"
 jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$dst" client.properties
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ \

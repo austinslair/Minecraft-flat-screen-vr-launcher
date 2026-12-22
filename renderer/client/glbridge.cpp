@@ -109,6 +109,7 @@ void getIntegerv(GLenum name,GLint* out){
         case 0x9126: *out=1; return; // GL_CONTEXT_PROFILE_MASK, core.
         case 0x821e: *out=0; return; // GL_CONTEXT_FLAGS.
         case 0x0c01: glGetIntegerv(GL_DRAW_BUFFER0,out); return; // GL_DRAW_BUFFER.
+        case 0x0b40: out[0]=out[1]=0x1b02; return; // GL_POLYGON_MODE, always filled.
         default: *out=0; glGetIntegerv(name,out);
     }
 }
@@ -287,7 +288,7 @@ Format pick(GLint internal,GLenum format,GLenum type){
         case GL_DEPTH_COMPONENT32F: f.format=GL_DEPTH_COMPONENT;f.type=GL_FLOAT;break;
         case GL_DEPTH24_STENCIL8: f.format=GL_DEPTH_STENCIL;f.type=GL_UNSIGNED_INT_24_8;break;
         case GL_RGBA16F: case GL_RGB16F: case GL_R11F_G11F_B10F: case GL_RGBA32F: case GL_RG16F: case GL_R16F:
-            if(f.type==GL_UNSIGNED_BYTE && !f.swap) f.type=GL_FLOAT;
+            if(f.type!=GL_FLOAT && f.type!=GL_HALF_FLOAT && !f.swap) f.type=GL_FLOAT;
             break;
         default: break;
     }
