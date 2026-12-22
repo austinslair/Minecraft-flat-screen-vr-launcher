@@ -48,7 +48,7 @@ tap_label() {
   read -r x y < <(python3 - "$1" <<'PY'
 import re,sys
 from xml.etree import ElementTree
-v=next(t for t in ElementTree.parse('screen.xml').iter('node') if sys.argv[1] in (t.get('text'),t.get('content-desc')))
+v=next(t for t in ElementTree.parse('screen.xml').iter('node') if sys.argv[1].lower() in (t.get('text','').lower(),t.get('content-desc','').lower()))
 a,b,c,d=map(int,re.findall(r'\d+',v.get('bounds')))
 print((a+c)//2,(b+d)//2)
 PY
@@ -147,7 +147,9 @@ grep -q 'text="Allow microphone"' screen.xml
 adb exec-out screencap -p > settings.png
 tap_label "Allow microphone"
 adb exec-out screencap -p > microphone.png
+sleep 2; snapshot
 tap_label "While using the app"
+sleep 1; snapshot
 grep -q 'text="Allowed"' screen.xml
 tap_label Theme
 tap_label Light

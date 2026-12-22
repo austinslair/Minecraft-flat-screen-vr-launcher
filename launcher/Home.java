@@ -292,7 +292,7 @@ public final class Home extends Activity {
         for(int i=0;i<cards.size();i+=columns){
             LinearLayout r=Ui.row(this);
             for(int j=0;j<columns;j++){
-                View c=i+j<cards.size()?cards.get(i+j):new View(this);
+                View c=i+j<cards.size()?cards.get(i+j):new Space(this); // A plain View would fill the page.
                 Ui.add(r,c,0,Ui.WRAP,1,j==0?0:7,0,j==columns-1?0:7,0);
             }
             Ui.add(body,r,Ui.FILL,Ui.WRAP,0,0,0,0,14);
