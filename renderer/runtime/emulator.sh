@@ -61,7 +61,7 @@ folder=app_voxyclient
 game() { adb shell "run-as dev.voxyquest.voxygles sh -c 'cd $folder && $1'"; }
 look() {
   game "rm -f left.ppm right.ppm; echo $1 $2 > simulated-headset"
-  for wait in {1..45}; do
+  for wait in {1..120}; do
     sleep 1
     if game "ls right.ppm" 2>/dev/null | grep -q '^right.ppm'; then break; fi
   done
@@ -336,7 +336,7 @@ for i in {1..64}; do
       adb exec-out screencap -p > sodium-menu.png
       read -r px py < <(python3 renderer/client/tap.py world)
       adb shell input tap "$px" "$py"
-      for wait in {1..60}; do
+      for wait in {1..150}; do
         sleep 2
         if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi
       done
@@ -381,7 +381,7 @@ for i in {1..64}; do
       adb exec-out screencap -p > older-menu.png
       read -r px py < <(python3 renderer/client/tap.py world)
       adb shell input tap "$px" "$py"
-      for wait in {1..60}; do
+      for wait in {1..150}; do
         sleep 2
         if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi
       done
