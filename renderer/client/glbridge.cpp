@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <dlfcn.h>
@@ -116,6 +117,62 @@ void bindBuffer(GLenum target,GLuint id){
     if(target==GL_PIXEL_UNPACK_BUFFER || target==GL_PIXEL_PACK_BUFFER) foreignState=true;
     glBindBuffer(target,id);
 }
+// Default uniform values, which glsl.cpp leaves in comments. Set them after linking.
+std::map<GLuint,std::vector<std::string>> defaults;
+void keepDefaults(GLuint shader,const char* source){
+    auto& kept=defaults[shader];
+    kept.clear();
+    std::istringstream lines(source);
+    for(std::string line;std::getline(lines,line);)
+        if(line.rfind("uniform ",0)==0 && line.find("; //=")!=std::string::npos) kept.push_back(line);
+    if(kept.empty()) defaults.erase(shader);
+}
+void linkProgram(GLuint program){
+    glLinkProgram(program);
+    GLuint shaders[4]{};
+    GLsizei count=0;
+    glGetAttachedShaders(program,4,&count,shaders);
+    GLint old=0,ok=0;
+    glGetProgramiv(program,GL_LINK_STATUS,&ok);
+    if(!ok || defaults.empty()) return;
+    glGetIntegerv(GL_CURRENT_PROGRAM,&old);
+    glUseProgram(program);
+    for(int i=0;i<count;i++){
+        auto found=defaults.find(shaders[i]);
+        if(found==defaults.end()) continue;
+        for(auto& line:found->second){
+            size_t end=line.find("; //="),name=line.rfind(' ',end-1)+1,type=line.rfind(' ',name-2)+1;
+            GLint at=glGetUniformLocation(program,line.substr(name,end-name).c_str());
+            std::string kind=line.substr(type,name-1-type),value=line.substr(end+5);
+            if(at<0) continue;
+            size_t open=value.find('(');
+            if(open!=std::string::npos) value=value.substr(open+1);
+            float v[4]{};
+            int n=0;
+            for(const char* p=value.c_str();n<4;n++){
+                char* next=nullptr;
+                if(!std::strncmp(p,"true",4)){v[n]=1;next=const_cast<char*>(p)+4;}
+                else if(!std::strncmp(p,"false",5)) next=const_cast<char*>(p)+5;
+                else v[n]=std::strtof(p,&next);
+                if(next==p) break;
+                p=next;
+                while(*p && std::strchr("uf, )",*p)) p++;
+            }
+            if(n==1) v[1]=v[2]=v[3]=v[0]; // vec3(1.0) fills every part.
+            const GLint w[]={GLint(v[0]),GLint(v[1]),GLint(v[2]),GLint(v[3])};
+            if(kind=="float") glUniform1f(at,v[0]);
+            else if(kind=="vec2") glUniform2fv(at,1,v);
+            else if(kind=="vec3") glUniform3fv(at,1,v);
+            else if(kind=="vec4") glUniform4fv(at,1,v);
+            else if(kind=="int" || kind=="bool") glUniform1i(at,w[0]);
+            else if(kind=="uint") glUniform1ui(at,GLuint(w[0]));
+            else if(kind=="ivec2") glUniform2iv(at,1,w);
+            else if(kind=="ivec3") glUniform3iv(at,1,w);
+            else if(kind=="ivec4") glUniform4iv(at,1,w);
+        }
+    }
+    glUseProgram(old);
+}
 void shaderSource(GLuint shader,GLsizei count,const GLchar* const* text,const GLint* length){
     std::string source;
     for(GLsizei i=0;i<count;i++){
@@ -130,6 +187,7 @@ void shaderSource(GLuint shader,GLsizei count,const GLchar* const* text,const GL
     }
     const char* use=converted && *converted!='!'?converted:source.c_str();
     if(converted && *converted=='!') NOTE("Shader not converted: %.900s",converted+1);
+    keepDefaults(shader,use);
     glShaderSource(shader,1,&use,nullptr);
     std::free(converted);
 }
@@ -336,7 +394,7 @@ const Entry TABLE[]={
     SHARED(glDeleteFramebuffers),SHARED(glDeleteProgram),SHARED(glDeleteBuffers),SHARED(glPixelStorei),SHARED(glPolygonOffset),OWN("glBindBuffer",bindBuffer),
     OWN("glEnable",enable),OWN("glDisable",disable),OWN("glIsEnabled",isEnabled),
     OWN("glGetString",getString),OWN("glGetStringi",getStringi),OWN("glGetIntegerv",getIntegerv),
-    OWN("glShaderSource",shaderSource),OWN("glBindFragDataLocation",bindFragDataLocation),
+    OWN("glShaderSource",shaderSource),OWN("glLinkProgram",linkProgram),OWN("glBindFragDataLocation",bindFragDataLocation),
     OWN("glClearDepth",clearDepth),OWN("glDepthRange",depthRange),OWN("glDrawBuffer",drawBuffer),
     OWN("glMapBuffer",mapBuffer),OWN("glGetBufferSubData",getBufferSubData),
     OWN("glDrawElementsBaseVertex",drawBase),OWN("glMultiDrawElementsBaseVertex",multiDrawBase),

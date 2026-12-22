@@ -69,6 +69,10 @@ public final class ModHooks implements ClassFileTransformer {
                                 bridge("id","(Ljava/lang/Object;)I");
                                 return;
                             }
+                            if(owner.equals(TEXTURE) && call.equals("method_68424")){
+                                bridge("modes","(Ljava/lang/Object;I)V");
+                                return;
+                            }
                             if(owner.equals("xaero/map/core/IWorldMapGlBuffer")){
                                 bridge("id","(Ljava/lang/Object;)I");
                                 return;

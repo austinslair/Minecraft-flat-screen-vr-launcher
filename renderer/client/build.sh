@@ -5,6 +5,7 @@ lib="$dst/lib/$ABI"
 mkdir -p "$lib" "$dst/assets/licenses"
 cp "$RUNNER_TEMP/bindings-$ABI"/* "$lib/"
 cp "$RUNNER_TEMP/audio-$ABI"/{libopenal.so,OpenAL-Soft.txt} "$lib/"
+cp "$RUNNER_TEMP/glsl-$ABI"/{libvoxyglsl.so,glslang.txt,SPIRV-Cross.txt} "$lib/"
 mv "$lib/"*.txt "$dst/assets/licenses"
 case "$TARGET" in
   aarch64) jna=android-aarch64; expected=3355b63c87ad50b6d04ef0c600c206680c792d39;;
@@ -43,7 +44,7 @@ if [[ "$TARGET" == aarch64 ]]; then
     xr=(-DVOXY_XR -I"$dst/prefab/modules/headers/include" renderer/stereo.cpp -L"$lib" -lopenxr_loader -llog)
 fi
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
-    -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ renderer/client/gpu.cpp "${xr[@]}" \
+    -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ renderer/client/{gpu,glbridge}.cpp "${xr[@]}" \
     -landroid -lEGL -lGLESv3 -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxygpu.so"
 jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$dst" client.properties
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \

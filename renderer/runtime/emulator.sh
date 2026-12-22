@@ -212,6 +212,51 @@ for i in {1..64}; do
       adb shell run-as dev.voxyquest.voxygles cat app_voxyclient/logs/latest.log > world.log
       if grep -E 'UnsatisfiedLinkError.*STBImageResize|Unreported exception thrown' world.log; then exit 1; fi
       echo "300 live frames and a terrain draw verified."
+      # The same world again, with a mod that draws with its own OpenGL.
+      adb shell am force-stop dev.voxyquest.voxygles
+      sleep 2
+      adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
+      sleep 3
+      snapshot
+      tap_label "Browse mods"
+      for wait in {1..20}; do
+        if grep -q 'content-desc="Install Sodium"' screen.xml; then break; fi
+        sleep 2; snapshot
+      done
+      tap_label "Install Sodium"
+      for wait in {1..20}; do
+        if adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep -q '^sodium.*[.]jar'; then break; fi
+        sleep 2
+      done
+      adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep '^sodium.*[.]jar'
+      snapshot
+      tap_label Library
+      game "rm -f client-timing client-history client-stage logs/latest.log"
+      tap_label "Play demo"
+      for wait in {1..60}; do
+        sleep 2
+        if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+      done
+      sleep 6
+      adb exec-out screencap -p > sodium-menu.png
+      read -r px py < <(python3 renderer/client/tap.py world)
+      adb shell input tap "$px" "$py"
+      for wait in {1..60}; do
+        sleep 2
+        if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi
+      done
+      sleep 25
+      adb exec-out screencap -p > sodium-world.png
+      look 0 0 sodium-vr.png
+      game "cat client-history" > sodium-history.txt || true
+      game "cat logs/latest.log" > sodium.log || true
+      grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" sodium-history.txt sodium.log | cut -c1-240 | head -30 || true
+      grep -E "[Ee]xception|[[:space:]]at " sodium.log | cut -c1-210 | head -30 || true
+      grep -q "OpenGL for mods ready" sodium-history.txt
+      grep -q "joined the game" sodium.log
+      if grep -E "Pipeline .*failed|Game crashed" sodium-history.txt sodium.log; then exit 1; fi
+      adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+      echo "Sodium verified."
       exit 0
     fi
     continue

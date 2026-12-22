@@ -29,6 +29,7 @@ dev=dev.replace('    final class Texture extends', '''    private final Sampler[
                 useMipmaps?OptionalDouble.empty():OptionalDouble.of(0));
             return filters[key];
         }
+        public int voxySampler(){return filter().id;}
         public int voxyTexture()''').replace('transfers.close();','for(var f:filters) if(f!=null) f.close();transfers.close();')
 save('VoxyDevice',dev)
 save('Programs',source('Programs').replace('fyy',bindings).replace('amo key',key+' key').replace('source.get(key,type)','source.apply(key,type)'))

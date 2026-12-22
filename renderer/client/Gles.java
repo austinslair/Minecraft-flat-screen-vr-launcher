@@ -17,7 +17,11 @@ public final class Gles implements AutoCloseable {
         }
         return path;
     }
-    public interface Resource { int voxyTexture(); default void enableAnisotropy(){} }
+    public interface Resource {
+        int voxyTexture();
+        default int voxySampler(){return 0;} // Before 1.21.11 a texture has its own filter.
+        default void enableAnisotropy(){}
+    }
     private final Thread owner=Thread.currentThread();
     private long handle;
     public final String vendor,renderer,version;

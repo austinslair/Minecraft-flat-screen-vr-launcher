@@ -23,9 +23,9 @@ final class Mods {
         String id,name,version;
         boolean enabled;
     }
-    // These replace Minecraft's OpenGL renderer or come with the launcher.
-    private static final Set<String> BLOCKED=new HashSet<>(Arrays.asList("sodium","iris","vulkanmod","canvas-renderer",
-        "embeddium","optifabric","immediatelyfast","nvidium","sodium-extra","reeses-sodium-options","indium","voxy","distanthorizons"));
+    // These need desktop OpenGL 4 or an older Minecraft, or come with the launcher.
+    private static final Set<String> BLOCKED=new HashSet<>(Arrays.asList("iris","vulkanmod","canvas-renderer",
+        "embeddium","optifabric","nvidium","indium","voxy","distanthorizons"));
     static String blocked(String slug){
         if(slug.equals("vivecraft") || slug.equals("fabric-loader")) return "Included";
         return BLOCKED.contains(slug)?"Won't work here":null;

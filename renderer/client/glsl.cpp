@@ -4,6 +4,7 @@
 #include <jni.h>
 #include <cstdlib>
 #include <cstring>
+#include <sstream>
 #include <string>
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/Public/ResourceLimits.h>
@@ -18,6 +19,9 @@ std::string convert(std::string source,bool fragment){
     size_t at=source.find("#version");
     if(at!=std::string::npos) source.erase(0,source.find('\n',at));
     source="#version 450 core\n"+source;
+    // ES picks the precision of derivatives itself.
+    for(const std::string name:{"dFdxFine","dFdyFine","fwidthFine","dFdxCoarse","dFdyCoarse","fwidthCoarse"})
+        for(size_t i=0;(i=source.find(name+"(",i))!=std::string::npos;) source.erase(i+name.find_first_of("FC",3),name.size()-name.find_first_of("FC",3));
     const EShLanguage stage=fragment?EShLangFragment:EShLangVertex;
     glslang::TShader shader(stage);
     const char* text=source.c_str();
@@ -60,7 +64,15 @@ std::string convert(std::string source,bool fragment){
     clear(resources.uniform_buffers);
     clear(resources.sampled_images);
     clear(resources.gl_plain_uniforms);
-    return compiler.compile();
+    // ES has no default uniform values. Leave them in a comment for glbridge.cpp.
+    std::istringstream lines(compiler.compile());
+    std::string out;
+    for(std::string line;std::getline(lines,line);){
+        const size_t value=line.find(" = ");
+        if(line.rfind("uniform ",0)==0 && value!=std::string::npos) line=line.substr(0,value)+"; //="+line.substr(value+2);
+        out+=line+"\n";
+    }
+    return out;
 }
 char* run(const char* source,int fragment){
     std::string out;

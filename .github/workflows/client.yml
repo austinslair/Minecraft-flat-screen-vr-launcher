@@ -50,6 +50,16 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bindings-$ABI"
           bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
+      - uses: actions/cache@v4
+        id: glsl
+        with:
+          path: ${{ runner.temp }}/glsl-${{ matrix.abi }}
+          key: android-glsl-${{ matrix.abi }}-${{ hashFiles('renderer/client/glsl.sh', 'renderer/client/glsl.cpp') }}
+      - name: Build the shader converter for mods
+        if: steps.glsl.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/glsl-$ABI"
+          bash renderer/client/glsl.sh "$RUNNER_TEMP/glsl-$ABI" "$TARGET"
       - name: Compile native bindings and package client
         env:
           VQ_KEYSTORE_B64: ${{ secrets.VQ_KEYSTORE_B64 }}
@@ -78,6 +88,7 @@ jobs:
             resized.png
             resized-back.png
             vr-*.png
+            sodium-*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'aarch64'

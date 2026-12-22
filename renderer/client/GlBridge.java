@@ -34,5 +34,9 @@ public final class GlBridge {
     public static void viewport(int x,int y,int width,int height){}
     public static void pipeline(Object encoder,Object pipeline){encoder(encoder).foreignPipeline(pipeline);}
     public static void lastProgram(Object encoder,Object program){}
+    public static void modes(Object texture,int target){
+        int unit=org.lwjgl.opengl.GL11.glGetInteger(0x84e0)-0x84c0; // GL_ACTIVE_TEXTURE.
+        org.lwjgl.opengl.GL33.glBindSampler(unit,((Gles.Resource)texture).voxySampler());
+    }
     public static int id(Object resource){return resource==null?0:((Gles.Resource)resource).voxyTexture();}
 }
