@@ -795,11 +795,46 @@ JNIEXPORT jint JNICALL GPU(copySection)(JNIEnv*,jclass,jint id,jlong size){
 }
 // Nine numbers per draw: section, index buffer, index bytes, first index, count and
 // the four values of its table entry. Ordered draws are transparent and keep their order.
-JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,jint size,jint mode,jint stride,jint block,jboolean ordered){
+// The id names this list, or is zero. Then the eye, in the world or relative to it like the table. A negative margin draws all sides.
+JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,jint size,jint id,jint mode,jint stride,jint block,jboolean ordered,
+                                               jdouble x,jdouble y,jdouble z,jfloat margin,jboolean relative){
     constexpr int N=9;
     if(!current || size<=0 || size%N || size>env->GetArrayLength(data)) return false;
     auto& t=current->terrain;
     auto& caps=current->caps;
+    const bool facing=margin>=0 && current->state.cull==1;
+    auto select=[&](Terrain::Arena& a){
+        GLuint table=t.table(caps,current->clock,a);
+        if(!table) return false;
+        current->stream.bind(a.memory.id,0);
+        current->state.uniform(block,table,0,Terrain::SLOTS*sizeof(Terrain::Entry));
+        return true;
+    };
+    // The other eye, and the next frame while nothing changed, draw the same commands.
+    // They leave a block of margin, so moving half a block does not matter.
+    struct Ready {
+        int id=0;
+        bool facing=false;
+        double x=0,y=0,z=0;
+        GLuint index=0;
+        int bytes=0;
+        struct Part {int arena,from,n;};
+        std::vector<Part> parts;
+        std::vector<Terrain::Command> commands;
+    };
+    static Ready lists[8];
+    static int next=0;
+    auto draw=[&](Ready& r){
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,r.index);
+        const GLenum type=r.bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT;
+        for(auto& p:r.parts){
+            if(!select(*t.arenas[p.arena])) return false;
+            drawMany(*current,mode,type,r.bytes,r.commands.data()+p.from,p.n);
+        }
+        return true;
+    };
+    if(id && !ordered) for(auto& r:lists)
+        if(r.id==id && r.facing==facing && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
     auto* words=static_cast<jint*>(env->GetPrimitiveArrayCritical(data,nullptr));
     if(!words) return false;
     static std::vector<jint> kept;
@@ -815,15 +850,25 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
         Terrain::Entry next;
         std::memcpy(next.v,d+5,sizeof(next.v));
         if(a.table[s.slot]!=next){a.table[s.slot]=next;a.dirty=true;}
-        if(!ordered) a.commands.push_back({GLuint(d[4]),1,GLuint(d[3]),GLint(s.at/stride),0});
+        if(ordered) continue;
+        if(!facing || !s.sides.split || d[3] || GLuint(d[4])!=s.sides.first[Terrain::SIDES]*6){
+            a.commands.push_back({GLuint(d[4]),1,GLuint(d[3]),GLint(s.at/stride),0});
+            continue;
+        }
+        float eye[3];
+        if(relative){
+            std::memcpy(eye,next.v,sizeof(eye));
+            for(auto& v:eye) v=-v;
+        }else{eye[0]=float(x-next.v[0]);eye[1]=float(y-next.v[1]);eye[2]=float(z-next.v[2]);}
+        for(int side=0,from=-1;side<=Terrain::SIDES;side++){
+            bool draw=side<Terrain::SIDES && Terrain::visible(s.sides,side,eye,margin);
+            if(draw && from<0) from=side;
+            if(draw || from<0) continue;
+            GLuint first=s.sides.first[from],n=s.sides.first[side]-first;
+            if(n) a.commands.push_back({n*6,1,first*6,GLint(s.at/stride),0});
+            from=-1;
+        }
     }
-    auto select=[&](Terrain::Arena& a){
-        GLuint table=t.table(caps,current->clock,a);
-        if(!table) return false;
-        current->stream.bind(a.memory.id,0);
-        current->state.uniform(block,table,0,Terrain::SLOTS*sizeof(Terrain::Entry));
-        return true;
-    };
     if(ordered){
         // Join neighbours that use the same buffers. One call keeps their order.
         static std::vector<Terrain::Command> run;
@@ -857,13 +902,17 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
         return true;
     }
     // Opaque draws share Minecraft's one index buffer.
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,all[1]);
-    const GLenum type=all[2]==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT;
-    for(auto& a:t.arenas) if(!a->commands.empty()){
-        if(!select(*a)) return false;
-        drawMany(*current,mode,type,all[2],a->commands.data(),int(a->commands.size()));
+    auto& r=lists[next++%8];
+    r.id=id;r.facing=facing;r.x=x;r.y=y;r.z=z;
+    r.index=GLuint(all[1]);r.bytes=all[2];
+    r.parts.clear();r.commands.clear();
+    for(size_t i=0;i<t.arenas.size();i++){
+        auto& list=t.arenas[i]->commands;
+        if(list.empty()) continue;
+        r.parts.push_back({int(i),int(r.commands.size()),int(list.size())});
+        r.commands.insert(r.commands.end(),list.begin(),list.end());
     }
-    return true;
+    return draw(r);
 }
 JNIEXPORT jboolean JNICALL GPU(copy)(JNIEnv*,jclass,jint src,jlong from,jint dst,jlong to,jlong bytes){
     if(current) current->settle();

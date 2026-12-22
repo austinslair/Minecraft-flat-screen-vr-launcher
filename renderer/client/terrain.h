@@ -173,7 +173,7 @@ struct Terrain {
     struct Command {GLuint count,instances,first;GLint base;GLuint reserved;};
     struct Entry {
         jint v[4]{};
-        bool operator!=(const Entry& e) const {return std::memcmp(v,e.v,sizeof(v))!=0;}
+        bool operator!=(const Entry& e) const {return v[0]!=e.v[0] || v[1]!=e.v[1] || v[2]!=e.v[2] || v[3]!=e.v[3];}
     };
     struct Arena {
         Mapped memory;
@@ -189,7 +189,16 @@ struct Terrain {
         size_t copy=0;
         std::vector<Command> commands;
     };
-    struct Section {int arena=-1,slot=0;GLsizeiptr at=0,bytes=0;};
+    // Half the faces of a section point away from the player. The GPU used to transform
+    // them all before it dropped them. So faces are stored by direction, and a draw leaves
+    // out directions that nobody can see. The order lets the usual choices join up.
+    enum Side {WEST,NORTH,UP,ANY,SOUTH,EAST,DOWN,SIDES};
+    struct Sides {
+        GLuint first[SIDES+1]{}; // Quads.
+        float edge[SIDES]{};     // The outermost plane against the direction the side faces.
+        bool split=false;
+    };
+    struct Section {int arena=-1,slot=0;GLsizeiptr at=0,bytes=0;Sides sides{};};
     std::vector<std::unique_ptr<Arena>> arenas;
     std::vector<Section> sections;
     std::vector<int> spare;
@@ -203,6 +212,52 @@ struct Terrain {
     int trials=0;
     bool usable=false,indirect=false;
 
+    static Side side(const unsigned char* quad,int stride,float& plane){
+        float p[4][3];
+        for(int i=0;i<4;i++) std::memcpy(p[i],quad+i*stride,sizeof(p[i]));
+        for(int axis=0;axis<3;axis++){
+            plane=p[0][axis];
+            if(p[1][axis]!=plane || p[2][axis]!=plane || p[3][axis]!=plane) continue;
+            // Which way its corners run around decides what the GPU calls the front.
+            int u=(axis+1)%3,v=(axis+2)%3;
+            float turn=(p[2][u]-p[0][u])*(p[3][v]-p[1][v])-(p[2][v]-p[0][v])*(p[3][u]-p[1][u]);
+            if(!(turn!=0)) return ANY;
+            constexpr Side sides[3][2]={{WEST,EAST},{DOWN,UP},{NORTH,SOUTH}};
+            return sides[axis][turn>0];
+        }
+        return ANY; // Plants and other slanted faces.
+    }
+    // Copies the quads into scratch, sorted by side. Within one side the order stays.
+    void sort(const unsigned char* data,GLsizeiptr bytes,int stride,Sides& out){
+        const GLsizeiptr quad=stride*4,n=bytes/quad;
+        static std::vector<unsigned char> which;
+        which.resize(n);
+        GLuint count[SIDES]{};
+        for(GLsizeiptr i=0;i<n;i++){
+            float plane=0;
+            Side s=side(data+i*quad,stride,plane);
+            which[i]=static_cast<unsigned char>(s);
+            bool high=s==EAST || s==UP || s==SOUTH;
+            if(!count[s]++) out.edge[s]=plane;
+            else out.edge[s]=high?std::min(out.edge[s],plane):std::max(out.edge[s],plane);
+        }
+        GLuint next[SIDES];
+        for(int s=0;s<SIDES;s++){next[s]=out.first[s];out.first[s+1]=out.first[s]+count[s];}
+        for(GLsizeiptr i=0;i<n;i++) std::memcpy(scratch.data()+next[which[i]]++*quad,data+i*quad,quad);
+        out.split=true;
+    }
+    // Where the player's eye is inside a section, and how far off that may be.
+    static bool visible(const Sides& s,int side,const float (&eye)[3],float margin){
+        switch(side){
+            case WEST:return eye[0]-margin<s.edge[side];
+            case EAST:return eye[0]+margin>s.edge[side];
+            case DOWN:return eye[1]-margin<s.edge[side];
+            case UP:return eye[1]+margin>s.edge[side];
+            case NORTH:return eye[2]-margin<s.edge[side];
+            case SOUTH:return eye[2]+margin>s.edge[side];
+            default:return true;
+        }
+    }
     void release(const Section& s){
         auto& a=*arenas[s.arena];
         auto [it,_]=a.free.emplace(s.at,s.bytes);
@@ -263,7 +318,8 @@ struct Terrain {
         s.arena=found;
         // Prepare in normal memory. Mapped GPU memory is slow to read and to write in pieces.
         scratch.resize(bytes);
-        std::memcpy(scratch.data(),data,bytes);
+        if(kind==0 && light>=12 && bytes%(stride*4)==0) sort(data,bytes,stride,s.sides);
+        else std::memcpy(scratch.data(),data,bytes);
         // Index data has no light, and so no place for a slot.
         if(light>=0) for(auto* p=scratch.data()+light;p+4<=scratch.data()+bytes;p+=stride){
             p[1]=static_cast<unsigned char>(s.slot);

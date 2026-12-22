@@ -49,7 +49,11 @@ string launch(const string& root,const string& home,const string& natives,std::v
     using Create=jint(JNICALL *)(JavaVM**,void**,void*);
     auto create=reinterpret_cast<Create>(dlsym(jvm,"JNI_CreateJavaVM"));
     if(!create) return dlerror();
-    string options[]={"-Xms1g","-Xmx1536m","-XX:ActiveProcessorCount=4","-Duser.dir="+root,"-Xrs","-Djava.awt.headless=true",
+    // A world of 32 chunks needs 1.2 GB by itself. With 1.5 GB the game stood still for a
+    // second again and again to clean up. Up to 16 chunks it still aims for 1.5 GB, see QuestLoop.
+    long memory=long(sysconf(_SC_PHYS_PAGES))/1024*sysconf(_SC_PAGESIZE)/1024; // MB
+    string heap="-Xmx"+string(memory>7000?"2560m":memory>5000?"2048m":"1536m");
+    string options[]={"-Xms1g",heap,"-XX:SoftMaxHeapSize=1536m","-XX:ActiveProcessorCount=4","-Duser.dir="+root,"-Xrs","-Djava.awt.headless=true",
         "-XX:ErrorFile="+root+"/hotspot.log",
         "-Djava.home="+home,"-Djava.io.tmpdir="+root,"-Duser.home="+root,
         "-Djava.class.path="+root+"/bootstrap.jar:"+root+"/client.jar"};

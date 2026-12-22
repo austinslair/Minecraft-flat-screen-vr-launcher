@@ -156,7 +156,8 @@ public:
     int foveation=1;
     void reset(){cpu={};gpu={};calm=0;foveation=1;}
     void foveate(double load,bool hot){
-        if((load>.75 || hot) && foveation<(hot?3:2)){foveation++;calm=0;}
+        // Only heat may blur the edges further. A busy GPU keeps the picture as sharp as it is.
+        if(hot && foveation<3){foveation++;calm=0;}
         else if(load>0 && load<.55 && !hot && foveation>1){if(++calm>=10){foveation--;calm=0;}}
         else calm=0;
     }

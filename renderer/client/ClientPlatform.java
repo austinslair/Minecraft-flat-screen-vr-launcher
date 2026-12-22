@@ -44,6 +44,7 @@ public final class ClientPlatform implements ClassFileTransformer {
                                       ProtectionDomain domain,byte[] bytes) {
         if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
         if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);
+        if("net/minecraft/class_5798".equals(name)) return unguarded(bytes);
         if("net/minecraft/class_156$class_158".equals(name) || name!=null && name.endsWith("/universal/UDesktop")) return links(bytes);
         if(name!=null && type==null && loader!=null && loader.getClass().getName().endsWith("KnotClassLoader")) Preload.loaded(loader,name,domain);
         boolean backend=!classic && RENDER.equals(name);
@@ -220,6 +221,29 @@ public final class ClientPlatform implements ClassFileTransformer {
                 out.visitMethodInsn(Opcodes.INVOKESTATIC,PLATFORM,key?"keyDown":"buttonDown","(I)I",false);
                 out.visitInsn(Opcodes.IRETURN);
                 out.visitMaxs(1,3);
+                out.visitEnd();
+                return null;
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    // Every chunk section has three of these. They only crash the game with a report when two
+    // threads change one section at once. At 32 chunks they were a tenth of all memory.
+    private static byte[] unguarded(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                boolean make=method.equals("<init>") && desc.equals("(Ljava/lang/String;)V");
+                if(!make && !(desc.equals("()V") && (method.equals("method_39935") || method.equals("method_39937")))) return out;
+                out.visitCode();
+                if(make){
+                    out.visitVarInsn(Opcodes.ALOAD,0);
+                    out.visitMethodInsn(Opcodes.INVOKESPECIAL,"java/lang/Object","<init>","()V",false);
+                }
+                out.visitInsn(Opcodes.RETURN);
+                out.visitMaxs(make?1:0,make?2:1);
                 out.visitEnd();
                 return null;
             }

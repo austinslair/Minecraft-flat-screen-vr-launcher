@@ -397,17 +397,22 @@ final class Pass implements RenderPass {
             n+=9;
         }
         uniforms.put(name,first); // What all sections share: the camera and the atlas size.
-        return submit(program,out,n,ordered);
+        return submit(program,out,n,ordered,0);
     }
     // The same from plain arrays, which hold the whole layer already.
     private boolean layer(SectionDraws<?> s,Programs.Program program,GpuBuffer shared,VertexFormat.a type,Object context){
         int count=s.length;
         if(program.sectionOffset || !(context instanceof GpuBufferSlice[] common) || common.length==0) return false;
-        if(draws.length<count*9) draws=new int[Math.max(count*9,draws.length*2)];
-        int[] out=draws;
+        int sharedId=whole(shared);
+        if(s.packedSize>0 && s.packedSize==count*9 && s.packedChanges==SectionDraws.changes && s.packedIndex==sharedId && s.packedReversed==s.reversed){
+            uniforms.put("ChunkSection",common[0]);
+            return submit(program,s.packed,s.packedSize,s.ordered,s.packedId);
+        }
+        if(s.packed==null || s.packed.length<count*9) s.packed=new int[Math.max(count*9,2304)*5/4];
+        int[] out=s.packed;
+        s.packedSize=0;
         int n=0;
         boolean ordered=false;
-        int sharedId=0;
         for(int i=0;i<count;i++){
             int from=s.reversed?count-1-i:i;
             if(!(s.vertices[from] instanceof VoxyDevice.Buffer b) || b.section<0) return false;
@@ -416,15 +421,41 @@ final class Pass implements RenderPass {
             if((long)s.counts[from]*it.c>(own==null?shared:own).size()) throw new IllegalArgumentException("Index buffer range");
             int id;
             if(own!=null){ordered=true;id=indices(own);}
-            else id=sharedId!=0?sharedId:(sharedId=whole(shared));
+            else id=sharedId;
             out[n]=b.section;out[n+1]=id;out[n+2]=it.c;out[n+3]=0;out[n+4]=s.counts[from];
             System.arraycopy(s.values,from*4,out,n+5,4);
             n+=9;
         }
+        s.packed(n);s.packedChanges=SectionDraws.changes;s.packedIndex=sharedId;s.packedReversed=s.reversed;s.ordered=ordered;
         uniforms.put("ChunkSection",common[0]);
-        return submit(program,out,n,ordered);
+        return submit(program,out,n,ordered,s.packedId);
     }
-    private boolean submit(Programs.Program program,int[] out,int n,boolean ordered){
+    // The shader puts the eye at zero, moved by the model view matrix. View bobbing and the
+    // headset's own offsets are smaller than the block of margin.
+    private static final boolean ALL_SIDES=Boolean.getBoolean("voxy.allSides");
+    private double eyeX,eyeY,eyeZ;
+    private float eyeMargin;
+    private void findEye(boolean relative){
+        eyeMargin=-1;
+        if(ALL_SIDES) return;
+        var section=uniforms.get(uniforms.containsKey("ChunkSection")?"ChunkSection":"DynamicTransforms");
+        var matrix=section==null?null:((VoxyDevice.Buffer)section.buffer()).known();
+        if(matrix==null) return;
+        int at=(int)section.offset();
+        if(!relative){
+            var globals=uniforms.get("Globals");
+            var camera=globals==null?null:((VoxyDevice.Buffer)globals.buffer()).known();
+            if(camera==null) return;
+            int c=(int)globals.offset();
+            eyeX=camera.getInt(c)-(double)camera.getFloat(c+16);
+            eyeY=camera.getInt(c+4)-(double)camera.getFloat(c+20);
+            eyeZ=camera.getInt(c+8)-(double)camera.getFloat(c+24);
+        }
+        float moved=Math.abs(matrix.getFloat(at+48))+Math.abs(matrix.getFloat(at+52))+Math.abs(matrix.getFloat(at+56));
+        // Something other than looking around, such as a map drawn from above.
+        if(moved<16) eyeMargin=1+moved;
+    }
+    private boolean submit(Programs.Program program,int[] out,int n,boolean ordered,int id){
         int block=program.location("VoxySections",true);
         if(block<0) return false;
         uniformsDirty=rebind=true;
@@ -432,7 +463,8 @@ final class Pass implements RenderPass {
         configure(program.id);
         bindResources(program);
         Gles.vertexStream(0,32,0,encoder.layouts.computeIfAbsent(pipeline.getVertexFormat(),Pass::layout));
-        boolean drawn=Gles.drawSections(out,n,mode,32,block,ordered);
+        findEye(program.sectionOffset);
+        boolean drawn=Gles.drawSections(out,n,id,mode,32,block,ordered,eyeX,eyeY,eyeZ,eyeMargin,program.sectionOffset);
         applied=null;boundFormat=null;boundVertex=null;
         uniformsDirty=rebind=true;
         if(!drawn) throw new IllegalStateException("Terrain batch failed");

@@ -1,3 +1,4 @@
+import dev.voxyquest.runtime.SectionDraws;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -55,6 +56,7 @@ public final class VoxyDevice implements GpuDevice {
         }
         void gpuWritten(){
             eligible=false;
+            small=null;
             if(shadow!=null){
                 streamBytes-=shadow.capacity();
                 shadow=null;
@@ -62,6 +64,17 @@ public final class VoxyDevice implements GpuDevice {
         }
         /** What the CPU last streamed here, or null. Absolute reads only. */
         ByteBuffer streamed(){return eligible?shadow:null;}
+        // The camera's place comes in a small buffer that is always rewritten as a whole.
+        private ByteBuffer small;
+        void remember(ByteBuffer data){
+            if(size()>256) return;
+            if(small==null) small=ByteBuffer.allocateDirect((int)size()).order(java.nio.ByteOrder.nativeOrder());
+            small.clear();
+            small.put(data.duplicate());
+        }
+        void forget(){small=null;}
+        /** The whole contents if the CPU knows them, or null. Absolute reads only. */
+        ByteBuffer known(){return eligible?shadow:small;}
         private int name;
         private boolean pooled,closed;
         // A chunk section lives in one of the large shared buffers. It only gets a
@@ -84,7 +97,7 @@ public final class VoxyDevice implements GpuDevice {
         boolean replaceSection(ByteBuffer data){
             int next=addSection(data,kind);
             if(next<0) return false;
-            Gles.removeSection(section);
+            SectionDraws.changes++;Gles.removeSection(section);
             section=next;
             forgetName();
             return true;
@@ -94,7 +107,7 @@ public final class VoxyDevice implements GpuDevice {
             if(fresh==0) throw new IllegalStateException("Buffer rewrite failed");
             name=fresh;
             pooled=true;
-            if(section>=0){Gles.removeSection(section);section=-1;}
+            if(section>=0){SectionDraws.changes++;Gles.removeSection(section);section=-1;}
         }
         boolean mapped;
         Buffer(int section,int kind,int usage,long size){
@@ -119,7 +132,7 @@ public final class VoxyDevice implements GpuDevice {
                 transfers.discard(this);
                 gpuWritten();
                 forgetName();
-                if(section>=0){Gles.removeSection(section);section=-1;}
+                if(section>=0){SectionDraws.changes++;Gles.removeSection(section);section=-1;}
             }
         }
     }
@@ -129,6 +142,7 @@ public final class VoxyDevice implements GpuDevice {
     private static final int INDICES=2;
     private static final boolean SECTIONS=!Boolean.getBoolean("voxy.separateSections") && VoxyDevice.class.getResource("/net/irisshaders/iris/Iris.class")==null;
     private static int addSection(ByteBuffer data,int kind){
+        SectionDraws.changes++;
         return !SECTIONS?-1:kind==INDICES?Gles.addSection(data,1,-1,kind):Gles.addSection(data,32,24,kind);
     }
     public GpuBuffer createBuffer(Supplier<String> label,int usage,long bytes){

@@ -73,8 +73,10 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder {
         if(dst.offset()==0 && dst.length()==b.size()){
             if(b.section>=0 && b.replaceSection(direct(src))) return;
             b.rewrite(direct(src));
+            b.remember(src);
             return;
         }
+        b.forget();
         if(!Gles.write(b.id(),dst.offset(),direct(src)))
             throw new IllegalStateException("Buffer write failed");
     }

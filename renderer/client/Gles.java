@@ -203,7 +203,8 @@ public final class Gles implements AutoCloseable {
     public static native int addSection(ByteBuffer data,int stride,int light,int kind);
     public static native void removeSection(int id);
     public static native int copySection(int id,long size);
-    public static native boolean drawSections(int[] draws,int size,int mode,int stride,int block,boolean ordered);
+    public static native boolean drawSections(int[] draws,int size,int id,int mode,int stride,int block,boolean ordered,
+        double x,double y,double z,float margin,boolean relative);
     public static native boolean copy(int src,long from,int dst,long to,long size);
     public static native ByteBuffer map(int id,long offset,long bytes,boolean read,boolean write);
     public static native boolean unmap(int id);

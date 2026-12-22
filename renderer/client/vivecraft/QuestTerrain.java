@@ -23,6 +23,7 @@ public final class QuestTerrain {
         private Frame frame;
         private GpuBufferSlice[] slices;
         void clear(Frame next){reset();frame=next;slices=null;}
+        void again(Frame next){reversed=false;frame=next;slices=null;}
         void add(class_10896 mesh,int x,int y,int z,int visibility){
             boolean shared=mesh.method_68544()==null;
             add(mesh.method_68540(),shared?null:mesh.method_68544(),shared?null:mesh.method_68547(),mesh.method_68546(),x,y,z,visibility);
@@ -43,17 +44,44 @@ public final class QuestTerrain {
     // An eye is drawn before the next one is listed, but keep a spare set in case one is not.
     private static final Layer[][] sets=new Layer[3][LAYERS.length];
     static{for(var set:sets) for(int i=0;i<set.length;i++) set[i]=new Layer();}
-    private static int turn;
+    private static int turn,listed=-1,most,size;
+    private static Object[] seen=new Object[0];
+    private static boolean fading;
+    private static boolean same(List<?> sections){
+        if(sections.size()!=size) return false;
+        var before=seen;
+        for(int i=0,n=size;i<n;i++) if(sections.get(i)!=before[i]) return false;
+        return true;
+    }
 
     public static class_11532 list(List<class_846.class_851> sections,Matrix4fc view){
-        var set=sets[turn=(turn+1)%sets.length];
+        // The second eye gets the list of the first, and the next frame gets it again while
+        // no chunk changed, fades in, or came into view.
+        boolean again=listed==SectionDraws.changes && !fading && same(sections);
+        if(!again) turn=(turn+1)%sets.length;
+        var set=sets[turn];
         var frame=new Frame();
-        for(var layer:set) layer.clear(frame);
+        for(var layer:set) if(again) layer.again(frame);else layer.clear(frame);
         var atlas=class_310.method_1551().method_1531().method_4619(class_1059.field_5275).method_71659();
         frame.view=new Matrix4f(view);
         frame.width=atlas.getWidth(0);frame.height=atlas.getHeight(0);
+        if(!again) fill(sections,set);
+        listed=SectionDraws.changes;
+        var layers=new EnumMap<class_11515,List<RenderPass.class_10884<GpuBufferSlice[]>>>(class_11515.class);
+        for(int l=0;l<LAYERS.length;l++) layers.put(LAYERS[l],set[l]);
+        // The matrix and atlas size, which all sections share.
+        frame.shared[0]=new class_11282.class_12294(frame.view,0,0,0,1,frame.width,frame.height);
+        return new class_11532(atlas,layers,most,RenderSystem.getDynamicUniforms().method_76294(frame.shared));
+    }
+    private static void fill(List<class_846.class_851> sections,Layer[] set){
         long now=class_156.method_658();
-        int most=0;
+        most=0;
+        fading=false;
+        int count=sections.size();
+        if(seen.length<count) seen=new Object[count*5/4];
+        else if(count<size) Arrays.fill(seen,count,size,null);
+        sections.toArray(seen);
+        size=count;
         for(int i=0,n=sections.size();i<n;i++){
             var section=sections.get(i);
             var meshes=section.method_72052();
@@ -61,7 +89,9 @@ public final class QuestTerrain {
             var at=section.method_3670();
             int x=at.method_10263(),y=at.method_10264(),z=at.method_10260();
             // Fading in fine steps would only rewrite the table more often.
-            int visibility=Float.floatToRawIntBits(Math.round(section.method_76298(now)*32)/32f);
+            float shown=Math.round(section.method_76298(now)*32)/32f;
+            if(shown<1) fading=true;
+            int visibility=Float.floatToRawIntBits(shown);
             for(int l=0;l<LAYERS.length;l++){
                 var mesh=meshes.method_72034(LAYERS[l]);
                 if(mesh==null) continue;
@@ -69,10 +99,5 @@ public final class QuestTerrain {
                 if(mesh.method_68544()==null) most=Math.max(most,mesh.method_68546());
             }
         }
-        var layers=new EnumMap<class_11515,List<RenderPass.class_10884<GpuBufferSlice[]>>>(class_11515.class);
-        for(int l=0;l<LAYERS.length;l++) layers.put(LAYERS[l],set[l]);
-        // The matrix and atlas size, which all sections share.
-        frame.shared[0]=new class_11282.class_12294(frame.view,0,0,0,1,frame.width,frame.height);
-        return new class_11532(atlas,layers,most,RenderSystem.getDynamicUniforms().method_76294(frame.shared));
     }
 }

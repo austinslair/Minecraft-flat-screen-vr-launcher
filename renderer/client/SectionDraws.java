@@ -14,6 +14,16 @@ public abstract class SectionDraws<T> extends AbstractList<T> {
     /** Block position and visibility of each section, four numbers each. */
     public int[] values=new int[1024];
     public int length;
+    /** Goes up whenever a section gets or loses its place in the shared buffers. */
+    public static int changes;
+    /** The list as the renderer packed it. Good for the other eye while nothing changed. */
+    public int[] packed;
+    public int packedSize,packedChanges,packedIndex;
+    /** Names this packing, so the native side can keep what it worked out for it. */
+    public int packedId;
+    private static int ids;
+    public void packed(int size){packedSize=size;packedId=++ids;}
+    public boolean ordered,packedReversed;
     public boolean reversed;
 
     protected void add(Object vertex,Object index,Object type,int count,int x,int y,int z,int visibility){
@@ -35,6 +45,7 @@ public abstract class SectionDraws<T> extends AbstractList<T> {
         java.util.Arrays.fill(vertices,0,length,null);
         java.util.Arrays.fill(indices,0,length,null);
         length=0;
+        packedSize=0;
         reversed=false;
     }
     protected abstract T draw(int i);
