@@ -923,7 +923,7 @@ public final class Home extends Activity {
     private void appearance(LinearLayout body){
         heading(body,"Look");
         setting(body,"Theme","Colours of the whole launcher.",
-            Ui.dropdown(this,"Theme",Ui.THEMES,prefs.getInt("theme",0),Ui.RAISED,i->paint("theme",i)));
+            Ui.dropdown(this,"Choose theme",Ui.THEMES,prefs.getInt("theme",0),Ui.RAISED,i->paint("theme",i)));
         LinearLayout tones=Ui.row(this);
         int on=prefs.getInt("accent",0);
         for(int i=0;i<Ui.TONES.length;i++){
@@ -938,12 +938,12 @@ public final class Home extends Activity {
         }
         setting(body,"Accent colour",Ui.ACCENTS[Math.min(on,Ui.ACCENTS.length-1)]+". Used for Play and everything selected.",tones);
         setting(body,"Cover picture","The picture at the top of the library.",
-            Ui.dropdown(this,"Cover picture",prefs.getInt("cover",0)==1?new String[]{"Meadow","My own picture","Plain colour","Choose another picture"}:
+            Ui.dropdown(this,"Choose cover",prefs.getInt("cover",0)==1?new String[]{"Meadow","My own picture","Plain colour","Choose another picture"}:
                 new String[]{"Meadow","My own picture","Plain colour"},prefs.getInt("cover",0),Ui.RAISED,i->{if(i%2==1) pick(COVER);else paint("cover",i);}));
         int size=0;
         while(size<SIZES.length-1 && SIZES[size]!=prefs.getInt("size",100)) size++;
         setting(body,"Size","Text and buttons in the launcher. The game has its own setting.",
-            Ui.dropdown(this,"Size",new String[]{"Small","Normal","Large","Extra large"},size,Ui.RAISED,i->{
+            Ui.dropdown(this,"Choose size",new String[]{"Small","Normal","Large","Extra large"},size,Ui.RAISED,i->{
                 if(job!=null || !installing.isEmpty()){notifyUser("Wait until the install is done.");return;}
                 prefs.edit().putInt("size",SIZES[i]).putBoolean("reopen",true).commit();recreate();
             }));

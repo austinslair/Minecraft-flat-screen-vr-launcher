@@ -151,10 +151,10 @@ sleep 2; snapshot
 tap_label "While using the app"
 sleep 1; snapshot
 grep -q 'text="Allowed"' screen.xml
-tap_label Theme
+tap_label "Choose theme"
 tap_label Light
 adb exec-out screencap -p > light.png
-tap_label Theme
+tap_label "Choose theme"
 tap_label Dark
 adb shell input swipe 700 700 700 100
 snapshot
