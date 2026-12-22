@@ -17,8 +17,7 @@ flags=()
 if [[ "$TARGET" == x86_64 ]]; then
     flags+=(--debug-mode)
 elif [[ -z "${VQ_KEYSTORE_B64:-}" ]]; then
-    # Keep this UI test install separate from the previous temporary alpha key.
-    flags+=(--rename-manifest-package dev.voxyquest.meadow)
+    echo '::warning::VQ_KEYSTORE_B64 is not set. This APK has a temporary key and cannot update an installed VoxyQuest.'
 fi
 "$tools/aapt2" link "${flags[@]}" -I "$platform" --manifest "$manifest" -A assets -o base.apk
 mkdir android
@@ -39,6 +38,10 @@ rm -f check.jks
 "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > manifest.txt
 grep -F 'dev.voxyquest.runtime.Home' manifest.txt
 grep -F 'dev.voxyquest.runtime.ClientActivity$Immersive' manifest.txt
+# VR cannot find the headset's OpenXR runtime without these.
+grep -F 'org.khronos.openxr.permission.OPENXR"' manifest.txt
+grep -F 'org.khronos.openxr.runtime_broker;' manifest.txt
+grep -F 'org.khronos.openxr.OpenXRRuntimeService' manifest.txt
 unzip -Z1 "$apk" > entries
 for name in assets/meadow.webp assets/voxyclient/{runtime.zip,bootstrap.jar,client.txt,libraries.txt,native/libvoxygpu.so} classes.dex; do
     grep -Fx "$name" entries

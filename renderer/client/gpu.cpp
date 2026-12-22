@@ -376,6 +376,11 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
     state.framebuffer(GL_DRAW_FRAMEBUFFER,0);
     state.unclip();
     glBlitFramebuffer(0,0,w,h,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    // The window has alpha and the title panorama leaves zero there. The Quest
+    // compositor would show those pixels as black, so make the window opaque.
+    state.masks(0,1,state.depth);
+    glClearColor(0,0,0,1);
+    glClear(GL_COLOR_BUFFER_BIT);
     if(glGetError()!=GL_NO_ERROR) return false;
     int interval=swapInterval.load();
     if(current->interval!=interval){

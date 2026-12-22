@@ -8,13 +8,13 @@ Choose Minecraft 1.21.11, 1.21.10 or 1.21.8. Each version has a separate game fo
 
 Desktop FPS follows Minecraft's own video settings. With VSync on it matches the headset refresh rate. Turn VSync off and set Max Framerate to Unlimited to uncap it. VR always runs at the headset refresh rate. Settings > Export log includes VR frame timing and whether Meta Super Resolution is on.
 
-This build installs as `dev.voxyquest.fresh`. It does not import existing accounts, mods or worlds. Uninstalling clears the new app's private data.
+This build installs as `dev.voxyquest.launcher`. Older test builds (`dev.voxyquest.fresh` and `dev.voxyquest.meadow`) stay installed beside it. It does not import their accounts, mods or worlds. Uninstalling clears an app's private data.
 
 ## Build
 
 Run the VoxyQuest Alpha workflow. The ARM64 artifact is the Quest APK. An x86 emulator exercises demo startup and world entry. The native launcher lives in `launcher/`. The Java 21 runtime, Fabric adapter, graphics backend, OpenXR session and build scripts live in `renderer/`. No Minecraft client JAR is included.
 
-Set repository secrets `VQ_KEYSTORE_B64` (single-key keystore) and `VQ_STORE_PASSWORD` (matching key and store password) before distributing updateable builds. Without these the workflow uses a temporary test key and subsequent builds cannot upgrade in place. Keep signing keys outside source control.
+Set repository secrets `VQ_KEYSTORE_B64` (single-key keystore) and `VQ_STORE_PASSWORD` (matching key and store password) before distributing updateable builds. Every build must use the same key to update an installed copy. Without these the workflow uses a temporary test key and the APK cannot update an installed copy. Keep signing keys outside source control.
 
 Microsoft device authorization uses the project's public client registration. A different registration must support personal accounts and device authorization and be approved for Minecraft services. The app encrypts the refresh token with Android Keystore and passes the short-lived game token to the private game process.
 
