@@ -14,31 +14,31 @@ public final class ModHooks implements ClassFileTransformer {
     static final String ACTIVE="voxy.mods";
     private static final String BRIDGE="dev/voxyquest/runtime/GlBridge";
     private static final String STATE="com/mojang/blaze3d/opengl/GlStateManager";
-    private static final String TEXTURE="net/minecraft/class_10868",DEVICE="net/minecraft/class_10865",SAMPLER="net/minecraft/class_12134";
-    private static final String OBJECT="java/lang/Object";
+    private static final String TEXTURE="net/minecraft/class_10868",DEVICE="net/minecraft/class_10865",SAMPLER="net/minecraft/class_12134",BUFFER="net/minecraft/class_10859";
+    // The renderer's own objects extend the same parents.
+    private static final Map<String,String> PARENT=Map.of(TEXTURE,"com/mojang/blaze3d/textures/GpuTexture",
+        DEVICE,"com/mojang/blaze3d/systems/GpuDevice",SAMPLER,"net/minecraft/class_12137",BUFFER,"com/mojang/blaze3d/buffers/GpuBuffer");
+    // Interfaces that mods add to the desktop classes to reach a private field.
+    private static final Map<String,String> ACCESSOR=Map.of(
+        "net/caffeinemc/mods/sodium/mixin/core/GlCommandEncoderAccessor","com/mojang/blaze3d/systems/CommandEncoder",
+        "xaero/map/core/IWorldMapGlBuffer",PARENT.get(BUFFER));
+    private static String parent(String type){return PARENT.getOrDefault(type,ACCESSOR.getOrDefault(type,type));}
     private static final byte[][] MARKS={
         "class_10868".getBytes(StandardCharsets.US_ASCII),"class_10865".getBytes(StandardCharsets.US_ASCII),
-        "class_12134".getBytes(StandardCharsets.US_ASCII)};
+        "class_12134".getBytes(StandardCharsets.US_ASCII),"class_10859".getBytes(StandardCharsets.US_ASCII)};
 
     private static boolean mentions(byte[] code){
-        // All three names share a prefix, so one pass over the bytes is enough.
-        outer:
         for(int i=code.length-11;i>=0;i--){
             if(code[i]!='c' || code[i+5]!='_' || code[i+6]!='1') continue;
             for(byte[] mark:MARKS) if(java.util.Arrays.equals(code,i,i+11,mark,0,11)) return true;
-            continue outer;
         }
         return false;
-    }
-    private static boolean accessor(String type){return type.endsWith("/sodium/mixin/core/GlCommandEncoderAccessor");}
-    private static boolean desktop(String type){
-        return type.equals(TEXTURE) || type.equals(DEVICE) || type.equals(SAMPLER) || accessor(type);
     }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null || !Boolean.getBoolean(ACTIVE)) return null;
         if(name.equals(STATE)) return state(bytes);
         // The desktop device itself is never created.
-        if(name.startsWith("net/minecraft/class_1086") || name.startsWith("net/minecraft/class_1087") || name.startsWith(SAMPLER)
+        if(name.equals(BUFFER) || name.startsWith("net/minecraft/class_1086") || name.startsWith("net/minecraft/class_1087") || name.startsWith(SAMPLER)
             || name.startsWith("com/mojang/") || name.startsWith("java/") || name.startsWith("jdk/") || !mentions(bytes)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
@@ -52,7 +52,12 @@ public final class ModHooks implements ClassFileTransformer {
                         super.visitMethodInsn(Opcodes.INVOKESTATIC,BRIDGE,call,args,false);
                     }
                     @Override public void visitTypeInsn(int op,String owner){
-                        if(op==Opcodes.CHECKCAST && desktop(owner)){changed[0]=true;return;}
+                        if(op==Opcodes.INSTANCEOF && PARENT.containsKey(owner)){
+                            // Mods ask this to find out whether OpenGL is in use.
+                            bridge("desktop","(Ljava/lang/Object;)Z");
+                            return;
+                        }
+                        if(op==Opcodes.CHECKCAST && !parent(owner).equals(owner)){changed[0]=true;owner=parent(owner);}
                         super.visitTypeInsn(op,owner);
                     }
                     @Override public void visitFrame(int kind,int locals,Object[] local,int stack,Object[] values){
@@ -61,6 +66,10 @@ public final class ModHooks implements ClassFileTransformer {
                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
                         if(op!=Opcodes.INVOKESTATIC){
                             if(owner.equals(TEXTURE) && call.equals("method_68427") || owner.equals(SAMPLER) && call.equals("method_75285")){
+                                bridge("id","(Ljava/lang/Object;)I");
+                                return;
+                            }
+                            if(owner.equals("xaero/map/core/IWorldMapGlBuffer")){
                                 bridge("id","(Ljava/lang/Object;)I");
                                 return;
                             }
@@ -73,16 +82,17 @@ public final class ModHooks implements ClassFileTransformer {
                                 bridge("framebuffer","(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)I");
                                 return;
                             }
-                            // Everything else on a texture or sampler belongs to the shared parent.
-                            if(owner.equals(TEXTURE)) owner="com/mojang/blaze3d/textures/GpuTexture";
-                            if(owner.equals(DEVICE)){
-                                super.visitMethodInsn(Opcodes.INVOKEINTERFACE,"com/mojang/blaze3d/systems/GpuDevice",call,args,true);
-                                return;
-                            }
-                            if(accessor(owner)){
+                            if(ACCESSOR.containsKey(owner)){
                                 if(call.endsWith("applyPipelineState")) bridge("pipeline","(Ljava/lang/Object;Ljava/lang/Object;)V");
                                 else bridge("lastProgram","(Ljava/lang/Object;Ljava/lang/Object;)V");
                                 return;
+                            }
+                            // Everything else belongs to the shared parent.
+                            if(PARENT.containsKey(owner) && op==Opcodes.INVOKEVIRTUAL){
+                                changed[0]=true;
+                                iface=owner.equals(DEVICE);
+                                if(iface) op=Opcodes.INVOKEINTERFACE;
+                                owner=parent(owner);
                             }
                         }else if(target && owner.equals(STATE) && call.equals("_glBindFramebuffer")){
                             target=false;
@@ -99,7 +109,7 @@ public final class ModHooks implements ClassFileTransformer {
     private static Object[] plain(Object[] types){
         if(types==null) return null;
         var out=types.clone();
-        for(int i=0;i<out.length;i++) if(out[i] instanceof String s && desktop(s)) out[i]=OBJECT;
+        for(int i=0;i<out.length;i++) if(out[i] instanceof String s) out[i]=parent(s);
         return out;
     }
 

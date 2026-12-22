@@ -26,10 +26,13 @@ public final class GlBridge {
         encoder(((com.mojang.blaze3d.systems.GpuDevice)access).createCommandEncoder()).foreignTarget(color,depth);
         return 0;
     }
+    public static boolean desktop(Object value){
+        return value instanceof Gles.Resource || value instanceof com.mojang.blaze3d.systems.GpuDevice;
+    }
     public static Object self(Object value){return value;}
     public static void bindFramebuffer(int target,int id){} // foreignTarget has already bound it.
     public static void viewport(int x,int y,int width,int height){}
     public static void pipeline(Object encoder,Object pipeline){encoder(encoder).foreignPipeline(pipeline);}
     public static void lastProgram(Object encoder,Object program){}
-    public static int id(Object resource){return ((Gles.Resource)resource).voxyTexture();}
+    public static int id(Object resource){return resource==null?0:((Gles.Resource)resource).voxyTexture();}
 }

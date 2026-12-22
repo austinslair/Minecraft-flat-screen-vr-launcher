@@ -20,7 +20,7 @@
 #define NOTE(...) (std::fprintf(stderr,"VoxyGL " __VA_ARGS__),std::fputc('\n',stderr))
 #endif
 
-bool foreignState=false;
+bool foreignState=false,foreignCode=false;
 namespace {
 using Convert=char*(*)(const char*,int);
 Convert converter=nullptr;
@@ -199,57 +199,106 @@ void multiDrawArrays(GLenum mode,const GLint* first,const GLsizei* count,GLsizei
     for(GLsizei i=0;i<n;i++) if(count[i]>0) glDrawArrays(mode,first[i],count[i]);
 }
 // Desktop code may pick any pair of formats. GLES wants matching ones.
-struct Format{GLint internal;GLenum format,type;bool swap;};
+// order holds where red, green, blue and alpha are in the desktop pixel.
+struct Format{GLint internal;GLenum format,type;int order[4];bool swap;};
 Format pick(GLint internal,GLenum format,GLenum type){
-    bool swap=format==0x80e1; // GL_BGRA.
-    if(swap) format=GL_RGBA;
-    if(type==0x8367 || type==0x8035) type=GL_UNSIGNED_BYTE; // 8_8_8_8 variants, little endian.
+    Format f{internal,format,type,{0,1,2,3},false};
+    bool bgra=format==0x80e1,reverse=type==0x8035; // GL_BGRA, UNSIGNED_INT_8_8_8_8.
+    auto order=[&](int r,int g,int b,int a){f.swap=true;f.order[0]=r;f.order[1]=g;f.order[2]=b;f.order[3]=a;};
+    if(bgra && reverse) order(1,2,3,0);
+    else if(bgra) order(2,1,0,3);
+    else if(reverse) order(3,2,1,0);
+    if(bgra) f.format=GL_RGBA;
+    if(reverse || type==0x8367) f.type=GL_UNSIGNED_BYTE; // Or 8_8_8_8_REV.
+    if(f.type!=GL_UNSIGNED_BYTE) f.swap=false;
     switch(internal){
-        case GL_RGBA: case 4: internal=GL_RGBA8; break;
-        case GL_RGB: case 3: internal=GL_RGB8; break;
-        case GL_RG: internal=GL_RG8; break;
-        case GL_RED: case 1: internal=GL_R8; break;
+        case GL_RGBA: case 4: f.internal=GL_RGBA8; break;
+        case GL_RGB: case 3: f.internal=GL_RGB8; break;
+        case GL_RG: f.internal=GL_RG8; break;
+        case GL_RED: case 1: f.internal=GL_R8; break;
         case GL_DEPTH_COMPONENT: case 0x81a7: // GL_DEPTH_COMPONENT32.
-            internal=type==GL_FLOAT?GL_DEPTH_COMPONENT32F:type==GL_UNSIGNED_SHORT?GL_DEPTH_COMPONENT16:GL_DEPTH_COMPONENT24;
+            f.internal=type==GL_FLOAT?GL_DEPTH_COMPONENT32F:type==GL_UNSIGNED_SHORT?GL_DEPTH_COMPONENT16:GL_DEPTH_COMPONENT24;
             break;
-        case GL_DEPTH_STENCIL: internal=GL_DEPTH24_STENCIL8; break;
-        case 0x805b: internal=GL_RGBA16F; break; // GL_RGBA16.
+        case GL_DEPTH_STENCIL: f.internal=GL_DEPTH24_STENCIL8; break;
+        case 0x805b: f.internal=GL_RGBA16F; break; // GL_RGBA16.
         default: break;
     }
-    switch(internal){
-        case GL_DEPTH_COMPONENT24: case GL_DEPTH_COMPONENT16: format=GL_DEPTH_COMPONENT;
-            type=internal==GL_DEPTH_COMPONENT16?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT; break;
-        case GL_DEPTH_COMPONENT32F: format=GL_DEPTH_COMPONENT;type=GL_FLOAT;break;
-        case GL_DEPTH24_STENCIL8: format=GL_DEPTH_STENCIL;type=GL_UNSIGNED_INT_24_8;break;
+    switch(f.internal){
+        case GL_DEPTH_COMPONENT24: f.format=GL_DEPTH_COMPONENT;f.type=GL_UNSIGNED_INT;break;
+        case GL_DEPTH_COMPONENT16: f.format=GL_DEPTH_COMPONENT;f.type=GL_UNSIGNED_SHORT;break;
+        case GL_DEPTH_COMPONENT32F: f.format=GL_DEPTH_COMPONENT;f.type=GL_FLOAT;break;
+        case GL_DEPTH24_STENCIL8: f.format=GL_DEPTH_STENCIL;f.type=GL_UNSIGNED_INT_24_8;break;
         case GL_RGBA16F: case GL_RGB16F: case GL_R11F_G11F_B10F: case GL_RGBA32F: case GL_RG16F: case GL_R16F:
-            if(type==GL_UNSIGNED_BYTE) type=GL_FLOAT; break;
+            if(f.type==GL_UNSIGNED_BYTE && !f.swap) f.type=GL_FLOAT;
+            break;
         default: break;
     }
-    return {internal,format,type,swap};
+    return f;
 }
-const void* swizzle(const void* data,size_t pixels,std::vector<unsigned char>& copy){
-    GLint unpack=0,row=0;
-    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack);
+// Upload pixels in GLES order. They come from memory or the bound unpack buffer.
+template<class Upload> void unpack(const Format& f,int w,int h,const void* data,Upload upload){
+    GLint buffer=0,row=0,rows=0,pixels=0;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&buffer);
+    if(!f.swap || w<1 || h<1 || (!data && !buffer)){upload(data);return;}
     glGetIntegerv(GL_UNPACK_ROW_LENGTH,&row);
-    if(!data || unpack || row) return data;
-    copy.assign(static_cast<const unsigned char*>(data),static_cast<const unsigned char*>(data)+pixels*4);
-    for(size_t i=0;i<pixels;i++) std::swap(copy[i*4],copy[i*4+2]);
-    return copy.data();
+    glGetIntegerv(GL_UNPACK_SKIP_ROWS,&rows);
+    glGetIntegerv(GL_UNPACK_SKIP_PIXELS,&pixels);
+    if(!row) row=w;
+    size_t skip=(size_t(rows)*row+pixels)*4,size=(size_t(h-1)*row+w)*4;
+    const unsigned char* from=nullptr;
+    if(buffer) from=static_cast<const unsigned char*>(glMapBufferRange(GL_PIXEL_UNPACK_BUFFER,
+        reinterpret_cast<intptr_t>(data)+skip,size,GL_MAP_READ_BIT));
+    else from=static_cast<const unsigned char*>(data)+skip;
+    if(!from) return;
+    std::vector<unsigned char> copy(size_t(w)*h*4);
+    for(int y=0;y<h;y++) for(int x=0;x<w;x++) for(int c=0;c<4;c++)
+        copy[(size_t(y)*w+x)*4+c]=from[(size_t(y)*row+x)*4+f.order[c]];
+    if(buffer){
+        glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+    }
+    for(GLenum name:{GL_UNPACK_ROW_LENGTH,GL_UNPACK_SKIP_ROWS,GL_UNPACK_SKIP_PIXELS}) glPixelStorei(name,0);
+    upload(copy.data());
+    glPixelStorei(GL_UNPACK_ROW_LENGTH,row==w?0:row);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS,rows);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS,pixels);
+    if(buffer) glBindBuffer(GL_PIXEL_UNPACK_BUFFER,buffer);
 }
 void texImage2D(GLenum target,GLint level,GLint internal,GLsizei w,GLsizei h,GLint border,GLenum format,GLenum type,const void* data){
     if(target==0x8064) return; // A proxy only asks whether the size fits.
     foreignState=true;
     auto f=pick(internal,format,type);
-    std::vector<unsigned char> copy;
-    if(f.swap && f.type==GL_UNSIGNED_BYTE) data=swizzle(data,size_t(w)*h,copy);
-    glTexImage2D(target,level,f.internal,w,h,border,f.format,f.type,data);
+    // Minecraft's own textures have fixed storage. Fill it instead of replacing it.
+    GLint fixed=0;
+    if(target==GL_TEXTURE_2D) glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&fixed);
+    unpack(f,w,h,data,[&](const void* pixels){
+        if(fixed) glTexSubImage2D(target,level,0,0,w,h,f.format,f.type,pixels);
+        else glTexImage2D(target,level,f.internal,w,h,border,f.format,f.type,pixels);
+    });
 }
 void texSubImage2D(GLenum target,GLint level,GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,const void* data){
     foreignState=true;
     auto f=pick(0,format,type);
-    std::vector<unsigned char> copy;
-    if(f.swap && f.type==GL_UNSIGNED_BYTE) data=swizzle(data,size_t(w)*h,copy);
-    glTexSubImage2D(target,level,x,y,w,h,f.format,f.type,data);
+    unpack(f,w,h,data,[&](const void* pixels){glTexSubImage2D(target,level,x,y,w,h,f.format,f.type,pixels);});
+}
+// Reads the bound read framebuffer into memory or the bound pack buffer.
+void readPixels(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* out){
+    auto f=pick(0,format,type);
+    if(!f.swap || w<1 || h<1){glReadPixels(x,y,w,h,f.format,f.type,out);return;}
+    GLint buffer=0;
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&buffer);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+    size_t size=size_t(w)*h*4;
+    std::vector<unsigned char> pixels(size);
+    glReadPixels(x,y,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    if(buffer){
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,buffer);
+        out=glMapBufferRange(GL_PIXEL_PACK_BUFFER,reinterpret_cast<intptr_t>(out),size,GL_MAP_WRITE_BIT);
+    }
+    if(!out) return;
+    auto to=static_cast<unsigned char*>(out);
+    for(size_t i=0;i<size;i+=4) for(int c=0;c<4;c++) to[i+f.order[c]]=pixels[i+c];
+    if(buffer) glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
 }
 void getTexImage(GLenum target,GLint level,GLenum format,GLenum type,void* out){
     GLint texture=0,old=0,w=0,h=0;
@@ -263,14 +312,7 @@ void getTexImage(GLenum target,GLint level,GLenum format,GLenum type,void* out){
     glGenFramebuffers(1,&fb);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,fb);
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,level);
-    if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE){
-        auto f=pick(0,format,type);
-        glReadPixels(0,0,w,h,f.format,f.type,out);
-        if(f.swap && f.type==GL_UNSIGNED_BYTE){
-            auto p=static_cast<unsigned char*>(out);
-            for(size_t i=0;i<size_t(w)*h;i++) std::swap(p[i*4],p[i*4+2]);
-        }
-    }
+    if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE) readPixels(0,0,w,h,format,type,out);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,old);
     glDeleteFramebuffers(1,&fb);
 }
@@ -299,13 +341,14 @@ const Entry TABLE[]={
     OWN("glMapBuffer",mapBuffer),OWN("glGetBufferSubData",getBufferSubData),
     OWN("glDrawElementsBaseVertex",drawBase),OWN("glMultiDrawElementsBaseVertex",multiDrawBase),
     OWN("glMultiDrawElements",multiDrawElements),OWN("glMultiDrawArrays",multiDrawArrays),
-    OWN("glTexImage2D",texImage2D),OWN("glTexSubImage2D",texSubImage2D),OWN("glGetTexImage",getTexImage),
+    OWN("glTexImage2D",texImage2D),OWN("glTexSubImage2D",texSubImage2D),OWN("glGetTexImage",getTexImage),OWN("glReadPixels",readPixels),
     OWN("glTexParameteri",texParameteri),OWN("glTexParameterf",texParameterf)
 };
 }
 extern "C" {
 JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_setConverter(JNIEnv*,jclass,jlong call){
     converter=reinterpret_cast<Convert>(call);
+    foreignCode=true;
     while(glGetError()!=GL_NO_ERROR){} // LWJGL takes an old error for a missing context.
 }
 JNIEXPORT jlong JNICALL Java_dev_voxyquest_runtime_Gles_glProc(JNIEnv* env,jclass,jstring name){

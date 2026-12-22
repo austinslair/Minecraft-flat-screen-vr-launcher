@@ -34,7 +34,9 @@ public final class VoxyDevice implements GpuDevice {
     public void close(){transfers.close();programs.clear();gl.close();}
 
     private int streamBytes;
-    final class Buffer extends GpuBuffer {
+    final class Buffer extends GpuBuffer implements Gles.Resource {
+        // A mod is about to use this buffer directly and may change it.
+        @Override public int voxyTexture(){transfers.flushUploads();gpuWritten();return id;}
         // Only CPU-produced streaming data. Fall back permanently after
         // a GPU copy into this buffer, so stale bytes can never be uploaded.
         private ByteBuffer shadow;

@@ -16,7 +16,7 @@
 #include "../quest/session.h"
 #endif
 // Set by glbridge.cpp when a mod changed OpenGL state behind DrawState's back.
-extern bool foreignState;
+extern bool foreignState,foreignCode;
 namespace {
 struct Context;
 thread_local Context* current=nullptr;
@@ -247,9 +247,9 @@ struct Context {
     }
     // Put back everything a mod may have changed and DrawState does not track.
     void settle(){
+        if(foreignCode) while(glGetError()!=GL_NO_ERROR){} // Not ours to report.
         if(!foreignState) return;
         foreignState=false;
-        while(glGetError()!=GL_NO_ERROR){} // Not ours to report.
         glDisable(GL_STENCIL_TEST);
         glDisable(GL_POLYGON_OFFSET_FILL);
         glDisable(GL_RASTERIZER_DISCARD);

@@ -69,7 +69,7 @@ def library(name,url,expected=None):
     digest=hashlib.sha256(data).hexdigest()
     manifest.append(f'{name} {url} {digest}')
     (loader/name).write_bytes(data)
-profile=json.loads(fetch(f'https://meta.fabricmc.net/v2/versions/loader/{mc}/0.18.1/profile/json'))
+profile=json.loads(fetch(f'https://meta.fabricmc.net/v2/versions/loader/{mc}/0.20.1/profile/json'))
 for lib in profile['libraries']:
     group,name,version=lib['name'].split(':')
     jar=f'{name}-{version}.jar'

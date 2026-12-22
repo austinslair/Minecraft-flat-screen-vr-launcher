@@ -39,7 +39,7 @@ final class Pass implements RenderPass {
         int size=used;
         used=0;
         int error=Gles.indexedBatch(commands,size);
-        if(error!=0) throw new IllegalStateException("GLES batch error "+error+" in "+pipeline.getLocation());
+        if(error!=0) report("GLES batch error "+error+" in "+pipeline.getLocation());
     }
     private RenderPipeline pipeline,applied;
     private VertexFormat boundFormat;
@@ -75,9 +75,15 @@ final class Pass implements RenderPass {
         check();
         int error=Gles.endPass(fbo);
         fbo=0;
-        if(error!=0) throw new IllegalStateException("GLES pass error "+error+" in "+
-            (pipeline==null?"clear":pipeline.getLocation()));
+        if(error!=0) report("GLES pass error "+error+" in "+(pipeline==null?"clear":pipeline.getLocation()));
         if(terrainPass && ++terrainFrames==60) stage("GLES terrain passes 60");
+    }
+    // A mod's own OpenGL calls can fail inside a pass. That must not end the game.
+    private static final boolean MODS=Boolean.getBoolean("voxy.mods");
+    private static int reports;
+    private static void report(String error){
+        if(!MODS) throw new IllegalStateException(error);
+        if(reports++<20) stage(error);
     }
     private static void stage(String value){
         try{ClientEntry.stage(value);}catch(Exception e){throw new IllegalStateException(e);}
@@ -307,13 +313,25 @@ final class Pass implements RenderPass {
         applied=null;
         boundFormat=null;
         if(programs.compile(pipeline,null).id==0) return;
+        boolean raw=MODS && !pipeline.getLocation().toString().endsWith("_terrain");
         try{
             for(var d:list){
                 if(d.a()!=0) throw new UnsupportedOperationException("Multiple vertex streams");
                 vertex=d.b();
                 index=d.c()==null?shared:d.c();
                 indexType=d.d()==null?type:d.d();
-                if(d.g()!=null) d.g().accept(context,this::setUniform);
+                if(d.g()!=null){
+                    if(raw){
+                        // The callback may bind a texture itself. Draw what came before
+                        // and bind this pass's own textures first, as desktop does.
+                        flushCommands();
+                        if(batch==null && prepare(0)){
+                            batch=programs.compile(pipeline,null);
+                            batchVertex=vertex;
+                        }
+                    }
+                    d.g().accept(context,this::setUniform);
+                }
                 drawIndexed(0,d.e(),d.f(),1);
                 if(batch==null){
                     batch=programs.compile(pipeline,null);
