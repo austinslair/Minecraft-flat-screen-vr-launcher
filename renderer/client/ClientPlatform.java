@@ -148,7 +148,7 @@ public final class ClientPlatform implements ClassFileTransformer {
         long now=System.nanoTime();
         double step=Math.min(.05,(now-edgeTime)/1e9)*900;
         edgeTime=now;
-        if(!pointing || captured || !looking()) return;
+        if(!pointing || captured || lastX<0 || !looking()) return;
         int[] w={0},h={0};
         glfwGetWindowSize(window,w,h);
         double bx=w[0]*.05,by=h[0]*.05;
@@ -212,7 +212,10 @@ public final class ClientPlatform implements ClassFileTransformer {
                     if(x>=320 && y>=240) glfwSetWindowSize(window,x,y);
                 }
                 case 11 -> cursor(cursorX+x-2048,cursorY+y-2048); // Locked mouse movement.
-                case 12 -> {captured=(x&1)!=0;pointing=(x&2)!=0;}
+                case 12 -> {
+                    captured=(x&1)!=0;pointing=(x&2)!=0;
+                    lastX=-1; // Coming back elsewhere must not turn the camera.
+                }
                 default -> {}
             }
         }

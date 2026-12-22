@@ -86,9 +86,13 @@ public final class QuestLoop {
                     FRAME.invalidate();
                 }
                 VRState.VR_ENABLED=false;
+                boolean playing=loaded; // Loading also restores the saved setting.
                 invoke();
                 // The title screen button and the hotkey write this field directly.
-                if(VRState.VR_ENABLED){VRState.VR_ENABLED=false;Gles.requestVr(true);}
+                if(VRState.VR_ENABLED){
+                    VRState.VR_ENABLED=false;
+                    if(playing) Gles.requestVr(true);
+                }
             }
         }finally{client=null;}
     }
