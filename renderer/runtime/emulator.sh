@@ -64,6 +64,19 @@ look() {
     sleep 1
     if game "ls right.ppm" 2>/dev/null | grep -q '^right.ppm'; then break; fi
   done
+  if ! game "ls right.ppm" 2>/dev/null | grep -q '^right.ppm'; then
+    echo "No VR picture for $3"
+    adb shell pidof dev.voxyquest.voxygles:openjdk || echo "The game process is gone"
+    for file in client-history client-timing hotspot.log openxr.log logs/latest.log; do
+      echo "-- $file"; game "tail -n 40 $file" | cut -c1-240 || true
+    done
+    game "ls -la . crash-reports" || true
+    game "cat hs_err*" 2>/dev/null | head -120 | cut -c1-200 || true
+    adb logcat -d -b crash | tail -60 | cut -c1-200 || true
+    adb logcat -d | grep -Ei 'lowmemorykiller|lmkd|voxy|has died|libjvm' | tail -40 | cut -c1-220 || true
+    adb exec-out screencap -p > "$3" || true
+    exit 1
+  fi
   adb exec-out "run-as dev.voxyquest.voxygles cat $folder/left.ppm" > left.ppm
   adb exec-out "run-as dev.voxyquest.voxygles cat $folder/right.ppm" > right.ppm
   python3 renderer/client/eyes.py left.ppm right.ppm "$3"

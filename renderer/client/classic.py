@@ -52,7 +52,9 @@ if old:
 eyes=source('classic/QuestEyes.java',*([('target.method_30277()','((net.minecraft.class_10868)target.method_30277()).method_68427()')] if version=='1.21.5' else []))
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
     *(src/'vivecraft'/(n+'.java') for n in ('QuestStartup','QuestFrame','QuestProvider','TouchInput')+(() if old else ('QuestCull',))),items,renderer,
-    eyes,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);')))
+    eyes,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);'),
+        # Before 1.20 this call took arguments, so the hook is never placed.
+        *([('return engine.method_15516();','return 0;')] if version in('1.18.2','1.19.2','1.19.4') else [])))
 (vr/'classes/fabric.mod.json').write_text(json.dumps({'schemaVersion':1,'id':'voxyxr','version':'1.0.0','environment':'client',
     'entrypoints':{'preLaunch':['dev.voxyquest.vivecraft.QuestStartup']},'depends':{'vivecraft':'*'}}))
 run('jar','cf',dst/'assets/voxyxr.jar','-C',vr/'classes','.','-C',classes,'dev')
