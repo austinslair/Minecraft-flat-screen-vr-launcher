@@ -82,7 +82,10 @@ string launch(const string& root,const string& home,const string& natives,std::v
     string collector[]={"-XX:+UnlockExperimentalVMOptions",smooth?"-XX:+UseShenandoahGC":"-XX:+UseG1GC","-XX:+ExplicitGCInvokesConcurrent",
         smooth?"-XX:ConcGCThreads=1":"-XX:MaxGCPauseMillis=10",smooth?"-XX:-ShenandoahPacing":"-XX:G1NewSizePercent=3",
         // Shenandoah turns this on, and Android kills a process that asks for its memory policy.
-        "-XX:-UseNUMA"};
+        "-XX:-UseNUMA",
+        // Five collections ran before the menu: one for class data, four to learn how
+        // the game allocates. The heap is nearly empty then.
+        "-XX:MetaspaceSize=192m",smooth?"-XX:ShenandoahInitFreeThreshold=30":"-XX:+UseTLAB"};
     for(auto& option:collector) flags.push_back({option.data(),nullptr});
     // One C1 and two C2 threads. A single C2 thread left most of startup
     // running slow code. They sleep once the game is compiled.

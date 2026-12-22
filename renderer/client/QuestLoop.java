@@ -70,23 +70,30 @@ public final class QuestLoop {
     // A new chunk brings light for its 24 sections. Minecraft applied ten or more chunks in
     // one frame, and copied its whole light map after every frame that had any.
     private static int frames;
-    private static long lit,frameStart,frameTime;
+    private static long lit,frameStart,frameTime,joined;
+    private static java.lang.ref.WeakReference<Object> world=new java.lang.ref.WeakReference<>(null);
+    private static volatile boolean smoothing;
     /** A budget for a frame at 120 Hz. Slower frames get more, so the same work is done per second. */
     private static long share(long budget){return Math.max(budget,(long)(budget*(frameTime/8_333_333.)));}
     private static long lightStart;
-    private static int lightFrame=-1;
+    private static int lightFrame=-1,lightsDone,lightsDue;
     public static Object nextLight(java.util.Deque<?> queue){
         // Never fall far behind, and do not hold up a loading screen.
-        if(client==null || queue.size()>=400 || ((net.minecraft.class_310)client).field_1755!=null) return queue.poll();
+        if(!smoothing || queue.size()>=400) return queue.poll();
         long now=System.nanoTime();
-        if(lightFrame!=frames){lightFrame=frames;lightStart=now;}
-        else if(now-lightStart>=share(500_000L)) return null;
+        if(lightFrame!=frames){
+            lightFrame=frames;lightStart=now;lightsDone=0;
+            // Chunks stay invisible until their light is there, so empty the queue within 0.4 s.
+            lightsDue=1+(int)(queue.size()*frameTime/400_000_000L);
+        }
+        if(lightsDone>=lightsDue && now-lightStart>=share(500_000L)) return null;
+        lightsDone++;
         return queue.poll();
     }
     public static int light(net.minecraft.class_3568 engine){
         // At most 33 ms late.
         long now=System.nanoTime();
-        if(client!=null && now-lit<25_000_000L && ((net.minecraft.class_310)client).field_1755==null) return 0;
+        if(smoothing && now-lit<25_000_000L) return 0;
         lit=now;
         return engine.method_15516();
     }
@@ -97,10 +104,9 @@ public final class QuestLoop {
     private static long packetStart,packetsEmpty;
     public static boolean packetsDone(java.util.Queue<?> queue){
         boolean done=queue.isEmpty();
-        if(client==null || Thread.currentThread()!=renderer) return done;
+        if(!smoothing || Thread.currentThread()!=renderer) return done;
         long now=System.nanoTime();
         if(done){packetsEmpty=now;return true;}
-        if(((net.minecraft.class_310)client).field_1755!=null) return false;
         if(packetFrame!=frames){packetFrame=frames;packetStart=now;return false;}
         return now-packetStart>(now-packetsEmpty<300_000_000L?share(1_200_000L):share(4_000_000L)) && chunkNext(queue);
     }
@@ -124,7 +130,7 @@ public final class QuestLoop {
     private static int scheduled,scheduleFrame=-1;
     public static boolean wanted(net.minecraft.class_846.class_851 section){
         if(!section.method_3672()) return false;
-        if(client==null || section.method_3661()) return true;
+        if(!smoothing || section.method_3661()) return true;
         if(scheduleFrame!=frames){scheduleFrame=frames;scheduled=0;}
         return scheduled++<share(6);
     }
@@ -156,7 +162,12 @@ public final class QuestLoop {
         }
         client=mc;advance=delta;frames++;renderer=Thread.currentThread();
         long now=System.nanoTime();
-        frameTime=Math.min(now-frameStart,33_000_000L); // One hitch must not cause the next.
+        // Smooth, because one hitch must not cause the next.
+        frameTime+=(Math.min(now-frameStart,200_000_000L)-frameTime)/10;
+        // Just after joining a world, or below 40 fps, chunks should simply arrive quickly.
+        var game=(net.minecraft.class_310)mc;
+        if(world.get()!=game.field_1687){world=new java.lang.ref.WeakReference<>(game.field_1687);joined=now;}
+        smoothing=game.field_1687!=null && game.field_1755==null && frameTime<25_000_000L && now-joined>8_000_000_000L;
         frameStart=now;
         tell((net.minecraft.class_310)mc);
         loaded(mc);
