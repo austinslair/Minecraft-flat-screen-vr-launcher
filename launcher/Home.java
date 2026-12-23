@@ -17,7 +17,7 @@ public final class Home extends Activity {
     /** The one that the launcher picks by itself. Its files are at the top of the app's folder. */
     static final String BASE="1.21.11";
     // Newest first. Every one of these has a Vivecraft 1.3.19 release.
-    static final String[] VERSIONS={"26.1.2","1.21.11","1.21.10","1.21.8","1.21.5","1.21.4","1.21.3","1.21.1",
+    static final String[] VERSIONS={"26.2","26.1.2","1.21.11","1.21.10","1.21.8","1.21.5","1.21.4","1.21.3","1.21.1",
         "1.20.6","1.20.4","1.20.1","1.19.4","1.19.2","1.18.2"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService web=Executors.newFixedThreadPool(4);

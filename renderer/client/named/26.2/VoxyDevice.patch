@@ -12,7 +12,7 @@
  import com.mojang.blaze3d.textures.*;
  import dev.voxyquest.runtime.Gles;
  import java.nio.ByteBuffer;
-@@ -21,15 +21,42 @@
+@@ -21,20 +21,49 @@
          programs=new Programs(gl,(com.mojang.blaze3d.shaders.ShaderSource)shaders);
          dev.voxyquest.runtime.Echo.keeper=transfers=new Transfers(this,gl,programs);
      }
@@ -64,7 +64,67 @@
      public boolean isDebuggingEnabled(){return false;}
      public List<String> getLastDebugMessages(){return List.of();}
      public void close(){transfers.close();programs.clear();gl.close();}
-@@ -149,6 +176,9 @@
+ 
+     private int streamBytes;
++    private ByteBuffer scratch;
++    private Buffer scratchOf;
+     final class Buffer extends GpuBuffer implements Gles.Resource {
+         // A mod is about to use this buffer directly and may change it.
+         @Override public int voxyTexture(){transfers.flushUploads();gpuWritten();whole();return id();}
+@@ -42,7 +71,20 @@
+         // a GPU copy into this buffer, so stale bytes can never be uploaded.
+         private ByteBuffer shadow;
+         private boolean eligible;
++        // Since 26.2 the game collects its shapes in one buffer and has them copied to another at
++        // once. The first only ever exists here, and the copy fills the second like any rewrite.
++        private boolean staged,filled;
++        ByteBuffer staging(GpuBufferSlice part){
++            return staged && scratchOf==this?scratch.slice((int)part.offset(),(int)part.length()):null;
++        }
++        boolean staged(){return staged;}
++        boolean filled(){return filled;}
+         ByteBuffer stream(long offset,long length){
++            if(staged){
++                if(scratch==null || scratch.capacity()<size()) scratch=ByteBuffer.allocateDirect((int)(size()*3/2));
++                scratchOf=this;
++                return scratch.slice((int)offset,(int)length);
++            }
+             if(!eligible) return null;
+             if(shadow==null){
+                 if(streamBytes+size()>24*1024*1024){
+@@ -109,6 +151,10 @@
+                 name=Gles.copySection(section,size());
+                 if(name==0) throw new IllegalStateException("Buffer allocation failed: "+size());
+             }
++            if(name==0 && (staged || filled) && !closed){
++                name=Gles.buffer(size(),scratchOf==this?scratch.slice(0,(int)size()):null);
++                if(name==0) throw new IllegalStateException("Buffer allocation failed: "+size());
++            }
+             return name;
+         }
+         private void forgetName(){
+@@ -128,7 +174,7 @@
+         void rewrite(ByteBuffer data){
+             // Uniform blocks are bound at their full size.
+             long bytes=(usage()&USAGE_UNIFORM)!=0?size():data.remaining();
+-            int fresh=Gles.refill(kept?0:id(),pooled && !kept?room:0,bytes,data);
++            int fresh=Gles.refill(kept || filled?kept?0:name:id(),pooled && !kept?room:0,bytes,data);
+             if(fresh==0) throw new IllegalStateException("Buffer rewrite failed");
+             name=fresh;room=bytes;kept=false;
+             pooled=true;
+@@ -141,6 +187,11 @@
+             this.section=section;
+             this.kind=kind;
+         }
++        Buffer(int usage,long size,boolean staged){
++            super(usage,size);
++            this.staged=staged;
++            filled=!staged;
++        }
+         Buffer(int usage,long size,ByteBuffer data){
+             super(usage,size);
+             gl.check();
+@@ -149,6 +200,9 @@
              name=Gles.buffer(size,data);
              if(name==0) throw new IllegalStateException("Buffer allocation failed: "+size);
          }
@@ -74,7 +134,17 @@
          public boolean isClosed(){return closed;}
          public void close(){
              if(mapped) throw new IllegalStateException("Close mapping first");
-@@ -211,7 +241,7 @@
+@@ -177,6 +231,9 @@
+         return !SECTIONS?-1:kind==INDICES?Gles.addSection(data,1,-1,kind):Gles.addSection(data,28,24,kind);
+     }
+     public GpuBuffer createBuffer(Supplier<String> label,int usage,long bytes){
++        // StagedVertexBuffer
++        String name=label!=null && bytes<1<<28 && (usage==22 || usage==40 || usage==72)?label.get():"";
++        if(usage==22?name.endsWith(" - Staging"):usage==40?name.endsWith(" - Vertex"):name.endsWith(" - Index")) return new Buffer(usage,bytes,usage==22);
+         return new Buffer(usage,bytes,null);
+     }
+     public GpuBuffer createBuffer(Supplier<String> label,int usage,ByteBuffer src){
+@@ -211,7 +268,7 @@
          boolean clearing;
          int clearColor;
          float clearDepth;
@@ -83,7 +153,7 @@
          void clearLater(int color,float depth){
              clearing=true;clearColor=color;clearDepth=depth;
              if(!DEFER) settle();
-@@ -225,7 +255,7 @@
+@@ -225,7 +282,7 @@
          int target(){clearing=false;return name;}
          final int physicalLevels;
          int mip(int level){return Math.min(physicalLevels-1,level);}
@@ -92,7 +162,7 @@
              super(usage,label,format,w,h,
                  (usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0 && layers==1?6:layers,levels);
              gl.check();
-@@ -237,10 +267,11 @@
+@@ -237,10 +294,11 @@
                 levels<1 || levels>32 ||
                 (cube && (w!=h || layers!=6))) throw new IllegalArgumentException("Invalid texture dimensions "+label+" "+w+"x"+h+" layers="+layers+" levels="+levels+" cube="+cube+" limit="+gl.maxTexture);
              int internal=switch(format){
@@ -108,7 +178,7 @@
              };
              // Animation frames inherit the atlas level count, even beyond 1x1.
              physicalLevels=Math.min(levels,32-Integer.numberOfLeadingZeros(Math.max(w,h)));
-@@ -259,10 +290,10 @@
+@@ -259,10 +317,10 @@
          public boolean isClosed(){return name==0;}
          public void close(){if(name!=0){gl.check();Gles.releaseTexture(name);name=0;}}
      }
@@ -121,7 +191,7 @@
          return new Texture(usage,label==null?"":label,format,w,h,layers,levels);
      }
      private static final class View extends GpuTextureView {
-@@ -311,9 +342,6 @@
+@@ -311,9 +369,6 @@
          return programs.compile(pipeline,source);
      }
      public void clearPipelineCache(){programs.clear();}

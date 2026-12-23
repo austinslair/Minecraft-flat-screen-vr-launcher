@@ -62,7 +62,7 @@ def newer():
         if not (root/'jre25/lib/server/libjvm.so').is_file() or not (root/'jre25/lib/modules').is_file():
             raise ValueError('Missing Java 25 runtime')
         kept.parent.mkdir(parents=True, exist_ok=True)
-        part = kept.with_suffix('.part')
+        part = kept.with_suffix(f'.part{os.getpid()}') # Two versions are built side by side.
         filters = [{'id': lzma.FILTER_LZMA2, 'preset': 6, 'dict_size': 1<<25}]
         # In two steps: Java cannot read a stored zip that was written without going back.
         plain = root/'java25.zip'

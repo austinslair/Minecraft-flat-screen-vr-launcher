@@ -17,7 +17,19 @@
      }
      @SuppressWarnings("unchecked") final List<Note>[] notes=new List[Echo.PARTS];
      {for(int i=0;i<notes.length;i++) notes[i]=new ArrayList<>();}
-@@ -134,10 +135,10 @@
+@@ -129,15 +130,22 @@
+         var a=buffer(src);
+         var b=buffer(dst);
+         if(src.length()>dst.length()) throw new IllegalArgumentException("Buffer copy exceeds slice");
++        var staged=a.staging(src);
++        if(staged!=null && b.filled() && dst.offset()==0){b.rewrite(staged);return;}
+         flushUploads();
++        if(staged!=null){
++            b.gpuWritten();b.whole();
++            if(!Gles.write(b.id(),dst.offset(),staged)) throw new IllegalStateException("Buffer write failed");
++            return;
++        }
+         b.gpuWritten();a.whole();b.whole();
          if(!Gles.copy(a.id(),src.offset(),b.id(),dst.offset(),src.length()))
              throw new IllegalStateException("Buffer copy failed");
      }
@@ -30,7 +42,7 @@
          var b=buffer(slice);
          if((!read && !write) || slice.length()>Integer.MAX_VALUE ||
             (read && (b.usage()&GpuBuffer.USAGE_MAP_READ)==0) ||
-@@ -150,27 +151,106 @@
+@@ -150,27 +158,107 @@
          if(bytes==null) throw new IllegalStateException("Buffer map failed");
          bytes.order(ByteOrder.nativeOrder());
          b.mapped=true;
@@ -47,6 +59,7 @@
 +            open[0]=false;
 +            b.mapped=false;
 +            if(stream!=null){
++                if(b.staged()) return;
 +                dirty(b,(int)slice.offset(),(int)(slice.offset()+slice.length()));
 +                return;
              }
@@ -155,7 +168,7 @@
      private VoxyDevice.Texture texture(GpuTexture t){
          gl.check();
          if(t.isClosed()) throw new IllegalStateException("Closed texture");
-@@ -182,48 +262,36 @@
+@@ -182,48 +270,36 @@
          if(level<0 || level>=t.getMipLevels() || layer<0 || layer>=t.getDepthOrLayers() ||
             width<=0 || height<=0 || x<0 || y<0 || x>t.getWidth(level)-width || y>t.getHeight(level)-height)
              throw new IllegalArgumentException("Texture upload outside destination");
@@ -228,7 +241,7 @@
      }
  
      int attachment(GpuTexture t){
-@@ -231,22 +299,28 @@
+@@ -231,22 +307,28 @@
          if(t.getDepthOrLayers()!=1) throw new UnsupportedOperationException("Layered framebuffer");
          return texture(t).id();
      }
@@ -263,7 +276,7 @@
          if(!Gles.clear(attachment(t),color,attachment(depth),(float)z,x,y,w,h))
              throw new IllegalStateException("Framebuffer clear failed");
      }
-@@ -262,20 +336,29 @@
+@@ -262,20 +344,29 @@
          Pass.configure(0,(com.mojang.blaze3d.pipeline.RenderPipeline)pipeline);
      }
      // Fail at the first missing feature instead of placing blank frames in the swapchain.
@@ -299,7 +312,7 @@
              w<1 || h<1 || x<0 || y<0 || x>t.getWidth(level)-w || y>t.getHeight(level)-h ||
              offset<0 || offset>dst.size()-4L*w*h)
              throw new IllegalArgumentException("Invalid RGBA readback");
-@@ -308,13 +391,13 @@
+@@ -308,13 +399,13 @@
             sx>src.getWidth(level)-w || sy>src.getHeight(level)-h ||
             dx>dst.getWidth(level)-w || dy>dst.getHeight(level)-h)
              throw new IllegalArgumentException("Invalid texture copy");
@@ -315,7 +328,7 @@
              throw new IllegalArgumentException("Unsupported display view");
          if(!Gles.present(attachment(view.texture()),view.getWidth(0),view.getHeight(0)))
              throw new IllegalStateException("Could not present startup frame");
-@@ -328,7 +411,6 @@
+@@ -328,7 +419,6 @@
              catch(Exception e){throw new IllegalStateException(e);}
          }
      }
@@ -323,7 +336,7 @@
      public GpuFence createFence(){
          gl.check();
          flushUploads();
-@@ -350,6 +432,4 @@
+@@ -350,6 +440,4 @@
              }
          };
      }

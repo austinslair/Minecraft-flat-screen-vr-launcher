@@ -17,7 +17,7 @@ Play in a window or in full VR, with mods, modpacks and your own worlds.
 ## Features
 
 - **Window or VR.** Pick one before you press Play. VR uses [Vivecraft](https://www.vivecraft.org/), which is set up for you.
-- **14 Minecraft versions,** from 1.18.2 to 26.1.2, each with Fabric.
+- **15 Minecraft versions,** from 1.18.2 to 26.2, each with Fabric.
 - **Mods, modpacks and resource packs** from Modrinth, inside the launcher. Update all mods with one tap.
 - **Straight into your world.** Continue the last one from the launcher, back it up or copy a whole instance.
 - **Servers, screenshots and resource packs** are managed from the launcher too. After a crash it tells you which mod likely did it.
@@ -53,7 +53,7 @@ To update, install the new APK over the old one. Your worlds and sign-in stay.
 
 - VoxyQuest is an **alpha**. It is mostly tested on a Quest 3S, and you may run into bugs.
 - Mods need a **Fabric** version. NeoForge and Iris shaders do not work here.
-- **Sodium** rests on 1.21.8 and newer, because Voxy GLES draws the world faster. You can switch in the instance's mod list, except on 26.1.2, where Sodium and mods that need it always rest for now.
+- **Sodium** rests on 1.21.8 and newer, because Voxy GLES draws the world faster. You can switch in the instance's mod list, except on 26.1.2 and 26.2, where Sodium and mods that need it always rest for now.
 - For more FPS in a window, turn VSync off and raise Max Framerate in Minecraft's video settings. VR follows the headset's refresh rate.
 - Found a problem? Use **Settings > Export log** right after playing and attach the file to an [issue](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/issues).
 
