@@ -6,7 +6,7 @@
 
 Play in a window or in full VR, with mods, modpacks and your own worlds.
 
-[![Download](https://img.shields.io/badge/Download-VoxyQuest.apk-1fd760?style=for-the-badge&logo=android&logoColor=white)](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest/download/VoxyQuest.apk)
+[![Download](https://img.shields.io/badge/Download-VoxyQuest.apk-1fd760?style=for-the-badge&logo=android&logoColor=white)](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest)
 
 [What's new](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest) · [Install](#install) · [Features](#features) · [Report a problem](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/issues)
 
@@ -37,7 +37,7 @@ Play in a window or in full VR, with mods, modpacks and your own worlds.
 
 ## Install
 
-1. Download **[VoxyQuest.apk](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest/download/VoxyQuest.apk)**.
+1. Open the **[newest release](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest)** and download the **VoxyQuest** `.apk` under **Assets**.
 2. Install it on your Quest, for example with [SideQuest](https://sidequestvr.com/).
 3. Open VoxyQuest and sign in with the Microsoft account that owns Minecraft: Java Edition. No account? Try **Play demo**.
 4. Choose **Window** or **VR** and press **Play**. The first start downloads the game, so it takes longer.
