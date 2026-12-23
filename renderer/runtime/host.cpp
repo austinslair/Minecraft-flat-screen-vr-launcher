@@ -35,6 +35,8 @@ string launch(const string& root,const string& home,const string& natives,std::v
         return dlopen((lib+name).c_str(),RTLD_NOW|RTLD_GLOBAL);
     };
 #ifdef __ANDROID__
+    // Java 25 was linked with this one. Once loaded, the others find it by name.
+    dlopen((natives+"/libc++_shared.so").c_str(),RTLD_NOW|RTLD_LOCAL);
     if(!open("libjli.so")) return dlerror();
 #endif
     void* jvm=open("server/libjvm.so");
