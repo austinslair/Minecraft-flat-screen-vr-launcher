@@ -80,8 +80,38 @@ public final class QuestCull {
             return exact=last;
         }catch(ReflectiveOperationException e){return null;}
     }
+    // Which chunks could be seen at all is a long search through every section, on a thread of
+    // its own. Minecraft starts it when the camera reaches another place, and hears about new
+    // chunks by itself. Vivecraft started it for every eye of every frame, so one core never
+    // rested. The eyes are always a little apart, but the same place for this.
+    private static final double[] at=new double[3],searched=new double[3];
+    private static boolean placed;
+    private static long when;
+    private static java.lang.invoke.MethodHandle start;
+    private static boolean moved(){
+        if(!placed || SEARCH_ALWAYS) return true;
+        double x=at[0]-searched[0],y=at[1]-searched[1],z=at[2]-searched[2];
+        long now=System.nanoTime();
+        if(x*x+y*y+z*z<1 && now-when<1_000_000_000L) return false;
+        System.arraycopy(at,0,searched,0,3);
+        when=now;
+        return true;
+    }
+    private static final boolean SEARCH_ALWAYS=Boolean.getBoolean("voxy.searchAlways");
+    private static void remember(class_4604 own){placed=own!=null && own.getClass()==class_4604.class && place(own,at);}
+    /** In place of the call that makes Minecraft search again. */
+    public static void search(Object graph,String method) throws Throwable {
+        if(!moved()) return;
+        if(start==null){
+            var own=graph.getClass().getDeclaredMethod(method);
+            own.setAccessible(true);
+            start=java.lang.invoke.MethodHandles.lookup().unreflect(own).asType(java.lang.invoke.MethodType.methodType(void.class,Object.class));
+        }
+        start.invokeExact(graph);
+    }
     /** What to look through, or null when the other eye has found the chunks already. */
     public static class_4604 share(class_4604 own){
+        remember(own);
         if(!usable || own==null || own.getClass()!=class_4604.class) return own;
         if(!VRState.VR_ENABLED || !FRAME.valid()){found=false;return own;}
         String pass=String.valueOf(ClientDataHolderVR.getInstance().currentPass);

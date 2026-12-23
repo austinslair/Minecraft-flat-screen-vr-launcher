@@ -315,7 +315,7 @@ struct LiveSession : Session<LiveSession> {
         if(governor.gpu.step(gpuMs/refresh,late)) ask(XR_PERF_SETTINGS_DOMAIN_GPU_EXT,"GPU",governor.gpu.high);
     }
     double reportedCpu=0,reportedFrames=0;
-    uint64_t drawn[2]{};
+    uint64_t drawn[2]{},drawCalls=0;
     void report(){
         auto now=std::chrono::steady_clock::now();
         pacing.submitted(now);
@@ -325,11 +325,13 @@ struct LiveSession : Session<LiveSession> {
         auto stats=pacing.report();
         double frames=cpuFrames-reportedFrames;
         INFO("%d Hz, %.1f frames/s, %dx%d per eye, p95 %.1f ms, max %.1f ms, CPU %.1f ms, GPU %.1f ms, levels %s/%s, "
-             "foveation %d, heat %d (%.2f), Super Resolution %s, %.0fk triangles, %.0fk with holes",
+             "foveation %d, heat %d (%.2f), Super Resolution %s, %.0fk triangles, %.0fk with holes, %.0f terrain draws",
              currentHz(),stats.pairs/seconds,w,h,stats.p95,stats.maximum,
              frames>0?(cpuTotal-reportedCpu)/frames:0.,gpuMs,governor.cpu.high?"high":"low",governor.gpu.high?"high":"low",
              foveation.level(),heat.status(),heat.headroom(),filterActive?"on":"off",
-             frames>0?(current->terrain.triangles[0]-drawn[0])/frames/1000:0.,frames>0?(current->terrain.triangles[1]-drawn[1])/frames/1000:0.);
+             frames>0?(current->terrain.triangles[0]-drawn[0])/frames/1000:0.,frames>0?(current->terrain.triangles[1]-drawn[1])/frames/1000:0.,
+             frames>0?(current->terrain.calls-drawCalls)/frames:0.);
+        drawCalls=current->terrain.calls;
         std::copy_n(current->terrain.triangles,2,drawn);
         reportedCpu=cpuTotal;reportedFrames=cpuFrames;
     }

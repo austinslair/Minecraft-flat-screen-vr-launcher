@@ -12,6 +12,7 @@
 #include <thread>
 #include <chrono>
 #include <deque>
+#include <climits>
 #include <limits>
 
 #include <android/native_window_jni.h>
@@ -175,6 +176,7 @@ struct DrawState {
 };
 }
 #include "terrain.h"
+#include "packs.h"
 #include "shadow.h"
 static std::shared_mutex building;
 static Terrain* builders=nullptr; // Where other threads leave sections they prepared.
@@ -187,6 +189,7 @@ struct Context {
     Stream transient;
     BufferPool pool;
     Terrain terrain;
+    Packs packs;
     EGLDisplay display=EGL_NO_DISPLAY;
     EGLContext context=EGL_NO_CONTEXT;
     EGLSurface surface=EGL_NO_SURFACE;
@@ -230,6 +233,7 @@ struct Context {
     void endFrame(){
         clock.end();
         terrain.collect(clock);
+        packs.collect(clock,terrain.sections);
         if(clock.now%256==0){
             pool.trim(clock);
             transient.trim(clock);
@@ -328,6 +332,7 @@ void drawMany(Context& c,GLenum mode,GLenum type,int bytes,const Terrain::Comman
             glBindBuffer(GL_DRAW_INDIRECT_BUFFER,0);
         }else use=0;
     }
+    t.calls+=use?1:n;
     if(!use) for(int i=0;i<n;i++)
         c.caps.drawBase(mode,list[i].count,type,reinterpret_cast<const void*>(intptr_t(list[i].first)*bytes),list[i].base);
     if(t.indirect && t.method<0 && n>=8){
@@ -433,6 +438,12 @@ struct Ready {
     // Which commands belong to one section, and where that is.
     std::vector<Terrain::Place> places;
     std::vector<Terrain::Command> commands;
+    // Sections that draw from a list of packs.h, ordered by the buffers and the place in them.
+    struct Packed {int arena,block;GLuint first,n;float x,y,z;};
+    std::vector<Packed> packed;
+    uint64_t epoch=0;
+    int left=0; // Lists that had to wait.
+    uint64_t frame=0;
 };
 Ready lists[8];
 // Nine numbers per draw: section, index buffer, index bytes, first index, count and
@@ -446,6 +457,7 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
     constexpr int N=9;
     auto& t=current->terrain;
     auto& caps=current->caps;
+    auto& packs=current->packs;
     const Terrain::View view(seen);
     const bool facing=margin>=0 && current->state.cull==1;
     const bool detail=far<=0 || margin<0; // Below zero keeps every section as it is, to compare.
@@ -459,14 +471,33 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
     };
     static int next=0;
     auto draw=[&](Ready& r){
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,r.index);
         const GLenum type=r.bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT;
         static std::vector<Terrain::Command> shown;
         uint64_t triangles=0;
         size_t place=0;
         const double ox=relative?0:x,oy=relative?0:y,oz=relative?0:z;
+        size_t pack=0;
         for(auto& p:r.parts){
+            if(!select(*t.arenas[p.arena])) return false;
+            int block=-1;
             shown.clear();
+            auto flush=[&]{
+                if(!shown.empty()) drawMany(*current,mode,GL_UNSIGNED_INT,4,shown.data(),int(shown.size()));
+                shown.clear();
+            };
+            for(;pack<r.packed.size() && r.packed[pack].arena==p.arena;pack++){
+                const auto& s=r.packed[pack];
+                if(!view.sees(float(s.x-ox),float(s.y-oy),float(s.z-oz))) continue;
+                triangles+=s.n/3;
+                if(s.block!=block){
+                    flush();
+                    block=s.block;
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,current->packs.blocks[block]->memory.id);
+                }
+                if(!shown.empty() && shown.back().first+shown.back().count==s.first) shown.back().count+=s.n;
+                else shown.push_back({s.n,1,s.first,0,0});
+            }
+            flush();
             for(int at=p.from;at<p.from+p.n;place++){
                 auto& s=r.places[place];
                 if(view.sees(float(s.x-ox),float(s.y-oy),float(s.z-oz)))
@@ -475,7 +506,7 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
             }
             if(shown.empty()) continue;
             for(auto& c:shown) triangles+=c.count/3;
-            if(!select(*t.arenas[p.arena])) return false;
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,r.index);
             drawMany(*current,mode,type,r.bytes,shown.data(),int(shown.size()));
         }
         t.triangles[0]+=triangles;
@@ -483,12 +514,30 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
         return true;
     };
     if(id && !ordered) for(auto& r:lists)
-        if(r.id==id && r.part==part && r.facing==facing && std::abs(r.far-far)<=far*.15f && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
+        if(r.id==id && r.part==part && r.facing==facing && r.epoch==packs.epoch && (!r.left || part==1 || r.frame==current->clock.now) && std::abs(r.far-far)<=far*.15f && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
     static std::vector<jint> kept;
     kept.resize(size);
     if(!read(kept.data())) return false;
     const jint* all=kept.data();
     for(auto& a:t.arenas){a->commands.clear();a->places.clear();}
+    // Part 1 has to use the same lists as part 0, so only the call before it makes new ones.
+    const bool group=packs.on && !ordered && !relative && facing;
+    static std::vector<Ready::Packed> packed;
+    packed.clear();
+    int left=0;
+    auto whole=[&](const Terrain::Section& s,const jint* d){return s.sides.split && !d[3] && GLuint(d[4])==s.sides.first[Terrain::GROUPS]*6;};
+    if(group && part!=1){
+        for(int i=0;i<size;i+=N){
+            const jint* d=all+i;
+            if(d[0]<0 || d[0]>=int(t.sections.size()) || t.sections[d[0]].arena<0) return false;
+            auto& s=t.sections[d[0]];
+            if(!whole(s,d)) continue;
+            s.x=d[5];s.y=d[6];s.z=d[7];
+            const float eye[3]={float(x-s.x),float(y-s.y),float(z-s.z)};
+            packs.ask(current->clock,t.sections,d[0],part==0?Packs::PARTS:Packs::WHOLE,s.packed && Packs::fits(s,s.made,eye,margin,far,facing,detail));
+        }
+        left=packs.work(caps,current->clock,t,part==0?Packs::PARTS:Packs::WHOLE,x,y,z,margin,far,facing,detail);
+    }
     for(int i=0;i<size;i+=N){
         const jint* d=all+i;
         if(d[0]<0 || d[0]>=int(t.sections.size()) || t.sections[d[0]].arena<0) return false;
@@ -507,7 +556,7 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
                 if(to>(a.places.empty()?0:a.places.back().to)) a.places.push_back({to,at[0],at[1],at[2]});
             }
         } mark{a,where};
-        const bool known=s.sides.split && !d[3] && GLuint(d[4])==s.sides.first[Terrain::GROUPS]*6;
+        const bool known=whole(s,d);
         if(part==0 && !(known && s.sides.looks)) continue;
         if(!known || (!facing && part<0)){
             a.commands.push_back({GLuint(d[4]),1,GLuint(d[3]),GLint(s.at/stride),0});
@@ -518,45 +567,16 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
             std::memcpy(eye,next.v,sizeof(eye));
             for(auto& v:eye) v=-v;
         }else{eye[0]=float(x-next.v[0]);eye[1]=float(y-next.v[1]);eye[2]=float(z-next.v[2]);}
-        bool distant=false;
-        float away=0;
-        if(far>0 && margin>=0){
-            for(float v:eye){float out=std::max({-v,v-16,0.f});away+=out*out;}
-            distant=away>far*far;
+        if(group && s.packed && Packs::fits(s,s.made,eye,margin,far,facing,detail)){
+            const int which=part==1;
+            if(s.count[which]) packed.push_back({s.arena,packs.packs[s.pack].range.block,s.first[which],s.count[which],float(where[0]),float(where[1]),float(where[2])});
+            continue;
         }
-        const bool divided=part>=0 && s.sides.looks;
-        const int level=detail?-1:Terrain::level(s.sides,away,far);
-        if(level>=0){
-            const auto* first=s.sides.lod[level];
-            if(part<=0) for(int side=0,from=-1;side<=Terrain::SIDES;side++){
-                if(side<Terrain::SIDES && first[side]==first[side+1]) continue;
-                const bool draw=side<Terrain::SIDES && (!facing || Terrain::visible(s.sides,side,eye,margin+4));
-                if(draw && from<0) from=side;
-                if(draw || from<0) continue;
-                const GLuint n=first[side]-first[from];
-                // Counting from its own start keeps the indices inside what the game prepared.
-                a.commands.push_back({n*6,1,0,GLint(s.at/stride+first[from]*4),0});
-                from=-1;
-            }
-            // Plants stay until they are about as small as the simplest copy's blocks.
-            if(level>0 || !s.sides.looks || part==0) continue;
-        }
-        for(int g=0,from=-1;g<=Terrain::GROUPS;g++){
-            const bool end=g==Terrain::GROUPS;
-            if(!end && s.sides.first[g]==s.sides.first[g+1]) continue;
-            bool draw=!end && (!facing || Terrain::visible(s.sides,Terrain::sideOf(g),eye,margin));
-            if(draw && divided){
-                const int look=Terrain::lookOf(g);
-                if(level>=0) draw=look==Terrain::HOLES;
-                else draw=look==Terrain::SOLID?part==0:look==Terrain::LEAF?part==(distant?0:1):
-                     look==Terrain::INNER?part==1 && !distant:part==1;
-            }
-            if(draw && from<0) from=g;
-            if(draw || from<0) continue;
-            GLuint first=s.sides.first[from],n=s.sides.first[g]-first;
-            if(n) a.commands.push_back({n*6,1,first*6,GLint(s.at/stride),0});
-            from=-1;
-        }
+        Packs::runs(s,Packs::state(s,eye,margin,far,facing,detail),part,[&](GLuint first,GLuint n,bool simple){
+            // Counting from its own start keeps the indices inside what the game prepared.
+            if(simple) a.commands.push_back({n*6,1,0,GLint(s.vertex+first*4),0});
+            else a.commands.push_back({n*6,1,first*6,GLint(s.vertex),0});
+        });
     }
     if(ordered){
         // Join neighbours that use the same buffers. One call keeps their order.
@@ -573,7 +593,44 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
         static std::vector<std::vector<Terrain::Command>> flat;
         flat.resize(t.arenas.size());
         static std::vector<int> used;
+        static std::vector<Ready::Packed> water;
+        static std::vector<Terrain::Command> joined;
+        const bool group=packs.on && !relative && margin>=0 && current->state.cull==1;
+        int height=INT_MIN;
+        // Only copies far away leave out what is under the surface, and only from above.
+        auto above=[&](const Terrain::Section& s,const jint* d){return s.sides.far && y-d[6]>=16;};
+        if(group){
+            for(int i=0;i<size;i+=N){
+                const jint* d=all+i;
+                auto& s=t.sections[d[0]];
+                if(!above(s,d)) continue;
+                s.x=d[5];s.y=d[6];s.z=d[7];
+                const float eye[3]={float(x-s.x),float(y-s.y),float(z-s.z)};
+                packs.ask(current->clock,t.sections,d[0],Packs::WATER,s.packed && Packs::fitsWater(s,eye,margin,far,detail));
+            }
+            packs.work(caps,current->clock,t,Packs::WATER,x,y,z,margin,far,false,detail);
+        }
         auto spread=[&]{
+            height=INT_MIN;
+            if(!water.empty()){
+                flush();
+                std::sort(water.begin(),water.end(),[](auto& a,auto& b){return a.arena!=b.arena?a.arena<b.arena:a.block!=b.block?a.block<b.block:a.first<b.first;});
+                bool fine=true;
+                for(size_t i=0;i<water.size() && fine;){
+                    const auto& w=water[i];
+                    if(w.arena!=arena){if(!(fine=select(*t.arenas[w.arena]))) break;arena=w.arena;}
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index=packs.blocks[w.block]->memory.id);
+                    joined.clear();
+                    const int a=w.arena,b=w.block;
+                    for(;i<water.size() && water[i].arena==a && water[i].block==b;i++){
+                        if(!joined.empty() && joined.back().first+joined.back().count==water[i].first) joined.back().count+=water[i].n;
+                        else joined.push_back({water[i].n,1,water[i].first,0,0});
+                    }
+                    drawMany(*current,mode,GL_UNSIGNED_INT,4,joined.data(),int(joined.size()));
+                }
+                water.clear();
+                if(!fine) return false;
+            }
             if(used.empty()) return true;
             flush();
             if(t.quads.id!=index) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index=t.quads.id);
@@ -596,6 +653,20 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
             auto& s=t.sections[d[0]];
             float away=0;
             for(float v:at){float out=std::max({v,-16-v,0.f});away+=out*out;}
+            if(group && above(s,d) && s.packed){
+                const float eye[3]={-at[0],-at[1],-at[2]};
+                if(Packs::fitsWater(s,eye,margin,far,detail)){
+                    // Close water keeps the order between lakes at different heights.
+                    if(s.made.level<0){
+                        if(height!=INT_MIN && height!=s.y && !spread()) return false;
+                        height=s.y;
+                    }
+                    if(!s.count[0]) continue;
+                    t.triangles[0]+=s.count[0]/3;
+                    water.push_back({s.arena,packs.packs[s.pack].range.block,s.first[0],s.count[0],0,0,0});
+                    continue;
+                }
+            }
             const int level=detail || at[1]>-16?-1:Terrain::level(s.sides,away,far);
             if(level>=0 && t.index(caps)){
                 const auto* first=s.sides.lod[level];
@@ -633,9 +704,15 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
     r.id=id;r.part=part;r.far=far;r.facing=facing;r.x=x;r.y=y;r.z=z;
     r.index=GLuint(all[1]);r.bytes=all[2];
     r.parts.clear();r.commands.clear();r.places.clear();
+    r.epoch=packs.epoch;r.left=left;r.frame=current->clock.now;
+    std::sort(packed.begin(),packed.end(),[](auto& a,auto& b){return a.arena!=b.arena?a.arena<b.arena:a.block!=b.block?a.block<b.block:a.first<b.first;});
+    r.packed.assign(packed.begin(),packed.end());
+    size_t pack=0;
     for(size_t i=0;i<t.arenas.size();i++){
         auto& list=t.arenas[i]->commands;
-        if(list.empty()) continue;
+        const bool some=pack<packed.size() && packed[pack].arena==int(i);
+        while(pack<packed.size() && packed[pack].arena==int(i)) pack++;
+        if(list.empty() && !some) continue;
         r.parts.push_back({int(i),int(r.commands.size()),int(list.size())});
         r.commands.insert(r.commands.end(),list.begin(),list.end());
         const int from=r.parts.back().from;
@@ -866,6 +943,10 @@ JNIEXPORT jlong JNICALL GPU(open)(JNIEnv*,jclass){
     ctx->terrain.usable=ctx->stream.vao && ctx->caps.drawBase && ctx->caps.uniformBytes>=GLint(Terrain::SLOTS*sizeof(Terrain::Entry));
     {std::unique_lock<std::shared_mutex> lock(building);builders=ctx->terrain.usable?&ctx->terrain:nullptr;}
     ctx->terrain.indirect=ctx->terrain.usable && ctx->caps.multiIndirect && testIndirect(*ctx);
+#ifdef VOXY_BENCH
+    if(std::getenv("BENCH_DIRECT")) ctx->terrain.indirect=false; // As on a Quest 3S.
+    if(std::getenv("BENCH_SINGLE")) ctx->packs.on=false;
+#endif
     ctx->state={};
     return reinterpret_cast<jlong>(ctx.release());
 }
@@ -1343,7 +1424,7 @@ JNIEXPORT jstring JNICALL GPU(drawPath)(JNIEnv* env,jclass){
         for(auto& a:t.arenas) arenas+=a->memory.id!=0;
         std::snprintf(text,sizeof(text),"%d shared buffers, %s, %s (%.0f and %.0f ns per draw)",arenas,
             current->caps.storage?"always mapped":"mapped per write",
-            !t.usable?"separate draws":t.method<0?"still measuring":t.method?"indirect draws":"direct draws",
+            !t.usable?"separate draws":!t.indirect?current->caps.multiIndirect?"direct draws, the indirect test failed":"direct draws, no indirect ones offered":t.method<0?"still measuring":t.method?"indirect draws":"direct draws",
             t.drawn[0]?t.cost[0]/t.drawn[0]:0.,t.drawn[1]?t.cost[1]/t.drawn[1]:0.);
     }
     return env->NewStringUTF(text);
@@ -1524,6 +1605,8 @@ void main(){color=vec4(texture(eye,uv).rgb,1.0);}
 }
 #ifdef VOXY_XR
 #include "quest_xr.h"
+#elif defined(VOXY_BENCH)
+#include "../bench/bench_xr.h"
 #else
 #include "simulated_xr.h"
 #endif

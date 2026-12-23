@@ -1,0 +1,174 @@
+package dev.voxyquest.bench;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.function.BooleanSupplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.levelgen.WorldOptions;
+
+/** Plays the same minute and a half in the same world every time. See run.sh. Minecraft 26.3. */
+public final class Bench implements net.fabricmc.api.ClientModInitializer {
+    private static final String WORLD="Bench",MODE=System.getProperty("bench.mode","run");
+    private static final double SCALE=Double.parseDouble(System.getProperty("bench.seconds","10"));
+    private final Minecraft mc=Minecraft.getInstance();
+    @Override public void onInitializeClient(){
+        var player=new Thread(()->{
+            int code=0;
+            try{play();}catch(Throwable e){e.printStackTrace();code=1;}
+            // -XX:StartFlightRecording in BENCH_JAVA shows where the time went.
+            try{for(var r:jdk.jfr.FlightRecorder.getFlightRecorder().getRecordings()) r.dump(Path.of("profile.jfr"));}catch(Exception e){e.printStackTrace();}
+            Runtime.getRuntime().halt(code);
+        },"Bench");
+        player.setDaemon(true);
+        player.start();
+    }
+    private static void sleep(double seconds) throws InterruptedException {Thread.sleep((long)(seconds*1000));}
+    private static void until(String what,double most,BooleanSupplier done) throws InterruptedException {
+        long start=System.nanoTime();
+        while(!done.getAsBoolean()){
+            if(System.nanoTime()-start>most*1e9){System.err.println("Bench: gave up waiting for "+what);return;}
+            Thread.sleep(50);
+        }
+        System.err.printf("Bench: %s after %.1f s%n",what,(System.nanoTime()-start)/1e9);
+    }
+    private void say(String command){mc.execute(()->mc.player.connection.sendCommand(command));}
+    private void phase(String name) throws java.io.IOException {
+        Files.writeString(Path.of("phases.csv"),System.nanoTime()+","+name+"\n",java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
+        System.err.println("Bench: "+name);
+    }
+    private void picture(String name) throws Exception {
+        Files.writeString(Path.of("picture"),name+".ppm");
+        until("picture "+name,20,()->!Files.exists(Path.of("picture")));
+        if(System.getenv("BENCH_COMPARE")==null || name.endsWith("-single")) return;
+        Files.writeString(Path.of("single"),"");
+        sleep(1);
+        picture(name+"-single");
+        Files.delete(Path.of("single"));
+    }
+    private volatile boolean built;
+    private boolean built(){
+        mc.execute(()->built=mc.level!=null && mc.levelRenderer.hasRenderedAllSections());
+        return built;
+    }
+    private void chunks(double most) throws InterruptedException {
+        sleep(1);
+        int[] last={0,0};
+        until("chunks",most,()->{
+            int now=mc.level.getChunkSource().getLoadedChunksCount();
+            last[1]=now==last[0] && built()?last[1]+1:0;
+            last[0]=now;
+            return now>900 && last[1]>40;
+        });
+        System.err.println("Bench: "+last[0]+" chunks");
+    }
+    private void play() throws Throwable {
+        until("the menu",240,()->Files.exists(Path.of("client-ready")));
+        phase("menu");
+        sleep(2);
+        phase("join");
+        mc.execute(()->{
+            if(MODE.equals("setup"))
+                mc.createWorldOpenFlows().createFreshLevel(WORLD,new net.minecraft.world.level.LevelSettings(WORLD,net.minecraft.world.level.GameType.CREATIVE,
+                    new net.minecraft.world.level.LevelSettings.DifficultySettings(net.minecraft.world.Difficulty.PEACEFUL,false,false),true,net.minecraft.world.level.WorldDataConfiguration.DEFAULT),
+                    new WorldOptions(20241,true,false),net.minecraft.world.level.levelgen.presets.WorldPresets::createNormalWorldDimensions,mc.gui.screen());
+            else mc.createWorldOpenFlows().openWorld(WORLD,()->{});
+        });
+        until("the world",200,()->mc.level!=null && mc.player!=null && mc.gui.screen()==null);
+        phase("arrive");
+        for(String rule:new String[]{"advance_time","advance_weather","spawn_mobs","send_command_feedback"}) say("gamerule "+rule+" false");
+        say("time set noon");
+        say("weather clear");
+        say("gamemode creative");
+        if(MODE.equals("setup")){
+            // Everything the run will see, so that it never has to make new land.
+            for(int x:new int[]{0,120,240}){
+                say("tp @s "+x+" 110 0");
+                chunks(400);
+            }
+            say("tp @s 0 110 0");
+            sleep(3);
+            say("save-all flush");
+            sleep(5);
+            mc.execute(mc::stop);
+            sleep(30);
+            return;
+        }
+        fly(0);
+        say("tp @s 0 110 0 -90 10");
+        chunks(120);
+        sleep(8); // Leaves Java time to compile, and lets the start smoothing end.
+        var before=threads();
+        phase("still");sleep(SCALE);
+        picture("still");
+        phase("-");
+        phase("turn");
+        Files.writeString(Path.of("turning"),"");
+        sleep(SCALE);
+        Files.delete(Path.of("turning"));
+        phase("-");
+        picture("turn");
+        phase("fly");
+        for(int i=0;i<SCALE*20;i++){fly(1);Thread.sleep(50);}
+        fly(0);
+        phase("-");
+        if(System.getenv("BENCH_COMPARE")!=null) sleep(4); // Until the flight has ended.
+        picture("fly");
+        say("tp @s 0 110 0 -90 10");
+        chunks(60);
+        phase("build");
+        // Ten houses of 4000 blocks, one every second.
+        for(int i=0;i<10;i++){
+            int x=20+(i%5)*18,z=-30+i/5*40;
+            say("fill "+x+" 100 "+z+" "+(x+15)+" 115 "+(z+15)+" "+new String[]{"bricks","oak_planks","glass","stone_stairs","oak_leaves"}[i%5]);
+            sleep(SCALE/10);
+        }
+        picture("build");
+        phase("hole");
+        for(int i=0;i<10;i++){
+            int x=20+(i%5)*18,z=-30+i/5*40;
+            say("fill "+x+" 40 "+z+" "+(x+15)+" 99 "+(z+15)+" air");
+            sleep(SCALE/10);
+        }
+        phase("mobs");
+        say("fill 6 104 -14 40 104 14 grass_block");
+        String[] kinds={"cow","villager","sheep","pig","chicken"};
+        for(int i=0;i<100;i++) say("summon "+kinds[i%5]+" "+(8+i%10*3)+" 105 "+(-13+i/10*3));
+        sleep(SCALE);
+        picture("mobs");
+        phase("effects");
+        for(int i=0;i<SCALE*4;i++){
+            say("particle minecraft:campfire_cosy_smoke 14 107 0 4 2 4 0.02 60 force");
+            say("particle minecraft:explosion 16 107 0 5 2 5 0 10 force");
+            sleep(.25);
+        }
+        picture("effects");
+        phase("end");
+        // What the other threads did meanwhile. They share the few cores with the one that draws.
+        var after=threads();
+        after.forEach((name,ticks)->{
+            long used=(ticks-before.getOrDefault(name,0L))*10;
+            if(used>300) System.err.println("Threads: "+name+" "+used+" ms");
+        });
+        sleep(.3);
+    }
+    private static java.util.Map<String,Long> threads() throws java.io.IOException {
+        var sum=new java.util.TreeMap<String,Long>();
+        try(var all=Files.list(Path.of("/proc/self/task"))){
+            for(var task:all.toList()) try{
+                String stat=Files.readString(task.resolve("stat"));
+                int end=stat.lastIndexOf(')');
+                var fields=stat.substring(end+2).split(" ");
+                sum.merge(stat.substring(stat.indexOf('(')+1,end).replaceAll("[-# ]*[0-9]+$",""),Long.parseLong(fields[11])+Long.parseLong(fields[12]),Long::sum);
+            }catch(java.io.IOException gone){}
+        }
+        return sum;
+    }
+    private void fly(double speed){
+        mc.execute(()->{
+            var me=mc.player;
+            if(me==null) return;
+            me.getAbilities().flying=true;
+            me.setDeltaMovement(speed/2,0,0); // Ten blocks a second.
+        });
+    }
+}

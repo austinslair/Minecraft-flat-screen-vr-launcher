@@ -280,7 +280,18 @@ struct Terrain {
     };
     Atlas atlas;
     Atlas* pixels=&atlas; // A builder thread looks at the one of the renderer.
-    struct Section {int arena=-1,slot=0;GLsizeiptr at=0,bytes=0;Sides sides{};};
+    // Which of a section's faces to draw from where the player is.
+    struct State {int8_t level=-1;bool distant=false;uint8_t sides=0;};
+    struct Section {
+        int arena=-1,slot=0;GLsizeiptr at=0,bytes=0;Sides sides{};
+        GLuint vertex=0; // The first one, in the shared buffer.
+        // Its part of a list in packs.h.
+        int x=0,y=0,z=0,pack=-1;
+        bool packed=false;
+        State made;
+        uint64_t shown=0;
+        GLuint first[2]{},count[2]{};
+    };
     std::vector<std::unique_ptr<Arena>> arenas;
     std::vector<Section> sections;
     std::vector<int> spare;
@@ -294,6 +305,7 @@ struct Terrain {
     int trials=0;
     bool usable=false,indirect=false,lods=true;
     uint64_t triangles[2]{}; // For the log: all, and the ones that may have holes.
+    uint64_t calls=0;        // And how often the driver was asked to draw them.
 
     static Side side(const unsigned char* quad,int stride,float& plane){
         float p[4][3];
@@ -707,6 +719,7 @@ struct Terrain {
             found=int(i);
         }
         s.arena=found;
+        s.vertex=GLuint(s.at/stride);
         // Index data has no light, and so no place for a slot.
         if(light>=0) for(auto* p=scratch.data()+light;p+4<=scratch.data()+bytes;p+=stride){
             p[1]=static_cast<unsigned char>(s.slot);

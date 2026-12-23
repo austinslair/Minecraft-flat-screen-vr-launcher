@@ -1,13 +1,14 @@
 --- a/QuestCull.java
 +++ b/QuestCull.java
-@@ -80,6 +80,24 @@
+@@ -80,6 +80,25 @@
              return exact=last;
          }catch(ReflectiveOperationException e){return null;}
      }
 +    private static net.minecraft.client.renderer.culling.Frustum left;
 +    private static int leftFrame=-1;
-+    /** Since 26.2 the game asks only when something moved, and that can be between the eyes. */
++    /** Since 26.2 the game asks only when something moved, and that can be between the eyes. Null when the list is good already. */
 +    public static net.minecraft.client.renderer.culling.Frustum either(net.minecraft.client.renderer.culling.Frustum own){
++        remember(own);
 +        if(!usable || own==null || own.getClass()!=net.minecraft.client.renderer.culling.Frustum.class || !VRState.VR_ENABLED || !FRAME.valid()) return own;
 +        String pass=String.valueOf(ClientDataHolderVR.getInstance().currentPass);
 +        int now=dev.voxyquest.runtime.QuestLoop.frame();
@@ -17,7 +18,7 @@
 +            return left==null?own:left;
 +        }
 +        if(!pass.equals("RIGHT")) return own;
-+        if(leftFrame==now && left!=null) return left;
++        if(leftFrame==now && left!=null) return null;
 +        // The left eye did not have to look again. What is found now serves its next frame as well.
 +        var both=both(own);
 +        return both==null?own:both;

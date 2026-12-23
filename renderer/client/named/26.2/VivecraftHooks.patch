@@ -86,7 +86,7 @@
          boolean shapes=dust || world && has(reader,"method_22977");
          boolean[] planes={false}; // Until 1.19.2 that is all a frustum keeps.
          reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
-@@ -359,6 +376,12 @@
+@@ -359,6 +376,18 @@
                              super.visitFrame(Opcodes.F_SAME,0,null,0,null);
                              return;
                          }
@@ -95,6 +95,12 @@
 +                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestCull","either",
 +                                "(Lnet/minecraft/client/renderer/culling/Frustum;)Lnet/minecraft/client/renderer/culling/Frustum;",false);
 +                            super.visitVarInsn(Opcodes.ASTORE,1);
++                            var needed=new Label();
++                            super.visitVarInsn(Opcodes.ALOAD,1);
++                            super.visitJumpInsn(Opcodes.IFNONNULL,needed);
++                            super.visitInsn(Opcodes.RETURN);
++                            super.visitLabel(needed);
++                            super.visitFrame(Opcodes.F_SAME,0,null,0,null);
 +                        }
                          if(!held) return;
                          var original=new Label();
