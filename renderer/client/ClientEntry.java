@@ -123,6 +123,14 @@ public final class ClientEntry {
             // Sodium for older versions insists on the exact LWJGL release of that version. The app has 3.3.3 for all.
             if(System.getProperty("sodium.checks.issue2561")==null) System.setProperty("sodium.checks.issue2561","false");
             System.setProperty("fabric.addMods",mods.toString());
+            // The launcher lists Sodium here when Voxy GLES draws the world. See Mods.resting.
+            Path rest=game.resolve("voxyquest-resting");
+            var resting=Files.isRegularFile(rest)?Files.readAllLines(rest).stream().filter(s->s.matches("[a-z][a-z0-9_-]{1,63}")).toList():java.util.List.<String>of();
+            if(!resting.isEmpty()) System.setProperty("fabric.debug.disableModIds",String.join(",",resting));
+            try(var jars=Files.list(game.resolve("mods"))){
+                time("Mods: "+String.join(", ",jars.map(p->p.getFileName().toString()).filter(n->n.endsWith(".jar")).sorted().limit(80).toList())
+                    +(resting.isEmpty()?"":". Resting: "+String.join(", ",resting)));
+            }
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
             stage("Starting Fabric Loader with Vivecraft 1.3.19");
             var main=Class.forName("net.fabricmc.loader.impl.launch.knot.KnotClient").getMethod("main",String[].class);

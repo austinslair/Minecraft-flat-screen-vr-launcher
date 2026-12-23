@@ -232,6 +232,36 @@ final class Mods {
         out.sort((a,b)->a.name.compareToIgnoreCase(b.name));
         return out;
     }
+    // Voxy GLES draws the world itself only in these versions. In older ones Sodium is faster than Minecraft.
+    private static final Set<String> OWN_WORLD=new HashSet<>(Arrays.asList("1.21.11","1.21.10","1.21.8"));
+    // These only add to Sodium, so they rest with it.
+    private static final Set<String> SODIUM=new HashSet<>(Arrays.asList("sodium","sodium-extra","reeses-sodium-options"));
+    private static File sodiumMark(File game){return new File(game,"voxyquest-sodium");}
+    static boolean sodiumDraws(File game){return sodiumMark(game).isFile();}
+    static void sodiumDraws(File game,boolean on) throws IOException {
+        if(on) new FileOutputStream(sodiumMark(game)).close();
+        else Files.deleteIfExists(sodiumMark(game).toPath());
+    }
+    /** Sodium replaces the launcher's world renderer. These mods stay unloaded so that it can draw instead. */
+    static Set<String> resting(File game,String version,List<Installed> mods){
+        Set<String> rest=new TreeSet<>();
+        if(!OWN_WORLD.contains(version) || sodiumDraws(game)) return rest;
+        boolean api=false;
+        for(Installed m:mods) if(m.enabled){
+            if(SODIUM.contains(m.id)) rest.add(m.id);
+            api|="fabric-api".equals(m.id);
+        }
+        if(!rest.contains("sodium")) return new TreeSet<>();
+        for(Installed m:mods) if(m.enabled && !rest.contains(m.id)) for(String need:m.needs)
+            // Sodium also carries Indium and parts of Fabric API, which another mod may rely on.
+            if(rest.contains(need) || need.equals("indium") || !api && need.startsWith("fabric-") && !need.equals("fabric-loader") && !need.startsWith("fabric-language"))
+                return new TreeSet<>();
+        return rest;
+    }
+    /** ClientEntry reads this list when the game starts. */
+    static void rest(File game,String version) throws IOException {
+        Files.write(new File(game,"voxyquest-resting").toPath(),resting(game,version,list(new File(game,"mods"))));
+    }
     static int files(File folder,String end){
         String[] names=folder.list((d,n)->n.endsWith(end) && !n.startsWith(".") && !n.equalsIgnoreCase("Vivecraft.jar"));
         return names==null?0:names.length;

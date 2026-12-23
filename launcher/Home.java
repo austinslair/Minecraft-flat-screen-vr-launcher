@@ -638,8 +638,17 @@ public final class Home extends Activity {
         View vive=letter("Vivecraft");
         Ui.add(item(body,vive,"Vivecraft","1.3.19  ·  VR support, always on"),new Ui.Icon(this,"check",Ui.ACCENT),22,22,0,0,0,8,0);
         List<Mods.Installed> mods=Mods.list(modFolder());
+        final File game=game(id);
+        Set<String> resting=Mods.resting(game,version,mods);
         for(Mods.Installed m:mods){
-            LinearLayout r=item(body,letter(m.name),m.name,(m.version.isEmpty()?"":m.version+"  ·  ")+(m.enabled?"On":"Off"));
+            boolean rests=m.enabled && resting.contains(m.id);
+            LinearLayout r=item(body,letter(m.name),m.name,(m.version.isEmpty()?"":m.version+"  ·  ")
+                +(rests?"Resting, Voxy GLES draws the world faster":m.enabled?"On":"Off"));
+            if("sodium".equals(m.id) && (rests || m.enabled && Mods.sodiumDraws(game)))
+                Ui.add(r,Ui.button(this,null,rests?"Use Sodium":"Use Voxy GLES",Ui.RAISED,Ui.BRIGHT,()->{
+                    try{Mods.sodiumDraws(game,rests);}catch(IOException e){notifyUser("Could not change this mod.");}
+                    update();
+                }),Ui.WRAP,38,0,0,0,6,0);
             if(!m.enabled) r.setAlpha(.6f);
             LinearLayout flip=Ui.button(this,null,m.enabled?"Turn off":"Turn on",Ui.RAISED,Ui.BRIGHT,()->{
                 if(!Mods.toggle(m)) notifyUser("Could not change this mod.");
@@ -1180,6 +1189,8 @@ public final class Home extends Activity {
         if(demo){opening=true;update();ClientActivity.demo(this,version,vr);return;}
         File dir=game(id),mods=modFolder();
         if(!mods.isDirectory()&&!mods.mkdirs()){notifyUser("Cannot create the game folder. Check free space.");return;}
+        try{Mods.rest(dir,version);}
+        catch(IOException e){notifyUser("Cannot prepare the game folder. Check free space.");return;}
         opening=true;
         prefs.edit().putLong("played."+id,System.currentTimeMillis()).apply();
         update();

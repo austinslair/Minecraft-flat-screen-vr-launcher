@@ -6,7 +6,7 @@
 
 Play in a window or in full VR, with mods, modpacks and your own worlds.
 
-[![Download](https://img.shields.io/badge/Download-VoxyQuest.apk-1fd760?style=for-the-badge&logo=android&logoColor=white)](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest/download/VoxyQuest.apk)
+[![Download](https://img.shields.io/badge/Download-VoxyQuest.apk-1fd760?style=for-the-badge&logo=android&logoColor=white)](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest)
 
 [What's new](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest) · [Install](#install) · [Features](#features) · [Report a problem](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/issues)
 
@@ -37,7 +37,7 @@ Play in a window or in full VR, with mods, modpacks and your own worlds.
 
 ## Install
 
-1. Download **[VoxyQuest.apk](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest/download/VoxyQuest.apk)**.
+1. Open the **[newest release](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/releases/latest)** and download the **VoxyQuest** `.apk` under **Assets**.
 2. Install it on your Quest, for example with [SideQuest](https://sidequestvr.com/).
 3. Open VoxyQuest and sign in with the Microsoft account that owns Minecraft: Java Edition. No account? Try **Play demo**.
 4. Choose **Window** or **VR** and press **Play**. The first start downloads the game, so it takes longer.
@@ -51,6 +51,7 @@ To update, install the new APK over the old one. Your worlds and sign-in stay.
 
 - VoxyQuest is an **alpha**. It is mostly tested on a Quest 3S, and you may run into bugs.
 - Mods need a **Fabric** version. NeoForge and Iris shaders do not work here.
+- **Sodium** rests on 1.21.8 and newer, because Voxy GLES draws the world faster. You can switch in the instance's mod list.
 - For more FPS in a window, turn VSync off and raise Max Framerate in Minecraft's video settings. VR follows the headset's refresh rate.
 - Found a problem? Use **Settings > Export log** right after playing and attach the file to an [issue](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/issues).
 

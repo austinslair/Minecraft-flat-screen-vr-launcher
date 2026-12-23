@@ -455,6 +455,31 @@ JAVA
   if grep -E "Pipeline .*failed|Game crashed" sodium-history.txt sodium.log; then exit 1; fi
   adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
   python3 renderer/client/ground.py left.ppm
+  # The usual way: Sodium stays unloaded and the launcher's own renderer draws the world.
+  adb shell am force-stop dev.voxyquest.voxygles
+  sleep 2
+  game "echo sodium > demo/voxyquest-resting; rm -f client-timing client-history client-stage logs/latest.log"
+  adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
+  sleep 3
+  snapshot
+  tap_label "Play demo"
+  for wait in {1..60}; do
+    sleep 2
+    if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+  done
+  sleep 6
+  read -r px py < <(python3 renderer/client/tap.py world)
+  adb shell input tap "$px" "$py"
+  for wait in {1..75}; do
+    sleep 2
+    if game "cat client-history" 2>/dev/null | grep -q "GLES terrain draw"; then break; fi
+  done
+  sleep 10
+  adb exec-out screencap -p > sodium-resting.png
+  game "cat client-timing" | tee resting.txt | tail -20
+  grep "Resting: sodium" resting.txt
+  grep -q "GLES terrain draw" resting.txt
+  if game "cat logs/latest.log" | grep "[[:space:]]- sodium "; then exit 1; fi
   echo "Sodium verified."
   exit 0
 fi
