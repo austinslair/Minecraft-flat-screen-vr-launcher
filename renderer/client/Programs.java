@@ -107,12 +107,13 @@ final class Programs {
         }
     }
     /** The same block textures with half the reads, and colors in the precision a mobile GPU is fastest with. */
+    private static final int FILTER=7;
     private static String lightFilter(String s){
         // Reading between two sizes of the texture is what the sampler does by itself.
         String low="rgssColorLow += textureLod(source, sampleUV, mipLevelLow);";
         String high="rgssColorHigh += textureLod(source, sampleUV, mipLevelHigh);";
         String mix="vec4 rgssColor = mix(rgssColorLow, rgssColorHigh, mipBlend);";
-        if(s.contains(low) && s.contains(high) && s.contains(mix))
+        if((FILTER&1)!=0 && s.contains(low) && s.contains(high) && s.contains(mix))
             s=s.replace(low,"rgssColorLow += textureLod(source, sampleUV, min(mipLevelExact, 10.0));").replace(high,"")
                .replace(mix,"vec4 rgssColor = rgssColorLow;");
         // This filter never comes with anisotropy, so one level says as much as two gradients.
@@ -120,12 +121,13 @@ final class Programs {
         String near="sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize)";
         String signature="vec4 sampleNearest(sampler2D sampler, vec2 uv, vec2 pixelSize, vec2 du, vec2 dv, vec2 texelScreenSize) {";
         int start=s.indexOf(signature),end=start<0?-1:s.indexOf("\n}",start);
-        if(from>0 && end>0 && end<from && s.substring(start,end).contains("return textureGrad(sampler, uv, du, dv);")){
+        if((FILTER&2)!=0 && from>0 && end>0 && end<from && s.substring(start,end).contains("return textureGrad(sampler, uv, du, dv);")){
             String level=s.substring(start,end+2).replace("vec4 sampleNearest(","vec4 voxyNearest(")
                 .replace("return textureGrad(sampler, uv, du, dv);",
                     "return textureLod(sampler, uv, 0.5 * log2(clamp(max(dot(du, du), dot(dv, dv)) / (pixelSize.x * pixelSize.x), 1.0, 1048576.0)));");
             s=s.substring(0,from)+level+"\n"+s.substring(from).replace(near,near.replace("sampleNearest","voxyNearest"));
         }
+        if((FILTER&4)==0) return s;
         return s.replaceAll("\\bsampler2D\\b","mediump sampler2D")
                 .replaceAll("\\bvec4 (?=(?:sampleNearest|voxyNearest|sampleRGSS|rgssColor|rgssColorLow|rgssColorHigh|nearestColor|color|apply_fog|inColor|fogColor|vertexColor|fragColor)\\b)","mediump vec4 ");
     }
