@@ -107,27 +107,34 @@ final class Programs {
         }
     }
     /** The same block textures with half the reads, and colors in the precision a mobile GPU is fastest with. */
-    private static final int FILTER=7;
     private static String lightFilter(String s){
-        // Reading between two sizes of the texture is what the sampler does by itself.
-        String low="rgssColorLow += textureLod(source, sampleUV, mipLevelLow);";
-        String high="rgssColorHigh += textureLod(source, sampleUV, mipLevelHigh);";
-        String mix="vec4 rgssColor = mix(rgssColorLow, rgssColorHigh, mipBlend);";
-        if((FILTER&1)!=0 && s.contains(low) && s.contains(high) && s.contains(mix))
-            s=s.replace(low,"rgssColorLow += textureLod(source, sampleUV, min(mipLevelExact, 10.0));").replace(high,"")
-               .replace(mix,"vec4 rgssColor = rgssColorLow;");
+        // Reading between two sizes of the texture is what the sampler does by itself. Four reads
+        // in a row need no list of places either, which is slow to look up on a mobile GPU.
+        int table=s.indexOf("const vec2 offsets[4] = vec2[]("),last=s.indexOf("vec4 rgssColor = mix(rgssColorLow, rgssColorHigh, mipBlend);",table);
+        if(table>0 && last>0){
+            String old=s.substring(table,last).replaceAll("\\s+"," ");
+            String expected="const vec2 offsets[4] = vec2[]( vec2(0.125, 0.375), vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(-0.375, 0.125) ); "
+                +"vec4 rgssColorLow = vec4(0.0); vec4 rgssColorHigh = vec4(0.0); for (int i = 0; i < 4; ++i) { vec2 sampleUV = uv + offsets[i] * pixelSize; "
+                +"rgssColorLow += textureLod(source, sampleUV, mipLevelLow); rgssColorHigh += textureLod(source, sampleUV, mipLevelHigh); } "
+                +"rgssColorLow *= 0.25; rgssColorHigh *= 0.25; ";
+            if(old.equals(expected)) s=s.substring(0,table)+"""
+                float level = min(mipLevelExact, 10.0);
+                vec2 a = vec2(0.125, 0.375) * pixelSize, b = vec2(0.375, -0.125) * pixelSize;
+                vec4 rgssColor = (textureLod(source, uv + a, level) + textureLod(source, uv - a, level)
+                    + textureLod(source, uv + b, level) + textureLod(source, uv - b, level)) * 0.25;"""
+                +s.substring(s.indexOf(';',last)+1);
+        }
         // This filter never comes with anisotropy, so one level says as much as two gradients.
         int from=s.indexOf("vec4 sampleRGSS(");
         String near="sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize)";
         String signature="vec4 sampleNearest(sampler2D sampler, vec2 uv, vec2 pixelSize, vec2 du, vec2 dv, vec2 texelScreenSize) {";
         int start=s.indexOf(signature),end=start<0?-1:s.indexOf("\n}",start);
-        if((FILTER&2)!=0 && from>0 && end>0 && end<from && s.substring(start,end).contains("return textureGrad(sampler, uv, du, dv);")){
+        if(from>0 && end>0 && end<from && s.substring(start,end).contains("return textureGrad(sampler, uv, du, dv);")){
             String level=s.substring(start,end+2).replace("vec4 sampleNearest(","vec4 voxyNearest(")
                 .replace("return textureGrad(sampler, uv, du, dv);",
                     "return textureLod(sampler, uv, 0.5 * log2(clamp(max(dot(du, du), dot(dv, dv)) / (pixelSize.x * pixelSize.x), 1.0, 1048576.0)));");
             s=s.substring(0,from)+level+"\n"+s.substring(from).replace(near,near.replace("sampleNearest","voxyNearest"));
         }
-        if((FILTER&4)==0) return s;
         return s.replaceAll("\\bsampler2D\\b","mediump sampler2D")
                 .replaceAll("\\bvec4 (?=(?:sampleNearest|voxyNearest|sampleRGSS|rgssColor|rgssColorLow|rgssColorHigh|nearestColor|color|apply_fog|inColor|fogColor|vertexColor|fragColor)\\b)","mediump vec4 ");
     }

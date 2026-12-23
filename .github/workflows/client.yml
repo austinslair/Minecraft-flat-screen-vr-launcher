@@ -12,38 +12,30 @@ concurrency:
 jobs:
   # The first entry is the app. The others test it in an emulator, all at the same time.
   client:
-    name: ${{ matrix.part && format('test ({0} {1}{2})', matrix.part, matrix.filter, matrix.copy) || 'app' }}
+    name: ${{ matrix.part && format('test ({0})', matrix.part) || 'app' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
+          - abi: arm64-v8a
+            target: aarch64
+          - abi: x86_64
+            target: x86_64
+            part: launcher
           - abi: x86_64
             target: x86_64
             part: game
-            filter: '7'
-            copy: a
           - abi: x86_64
             target: x86_64
-            part: game
-            filter: '7'
-            copy: b
+            part: sodium
           - abi: x86_64
             target: x86_64
-            part: game
-            filter: '7'
-            copy: c
+            part: older
           - abi: x86_64
             target: x86_64
-            part: game
-            filter: '7'
-            copy: d
-          - abi: x86_64
-            target: x86_64
-            part: game
-            filter: '7'
-            copy: e
+            part: essential
     env:
       ABI: ${{ matrix.abi }}
       TARGET: ${{ matrix.target }}
@@ -53,8 +45,6 @@ jobs:
       - name: Start the emulator in the background
         if: matrix.part
         run: nohup bash renderer/runtime/boot.sh > emulator.log 2>&1 &
-      - run: grep -m1 'model name' /proc/cpuinfo
-      - run: sed -i 's/int FILTER=7;/int FILTER=${{ matrix.filter }};/' renderer/client/Programs.java && grep 'int FILTER' renderer/client/Programs.java
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -120,7 +110,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && matrix.part
         with:
-          name: client-screen-${{ matrix.part }}-${{ matrix.copy }}
+          name: client-screen-${{ matrix.part }}
           path: |
             home.png
             phone.png
