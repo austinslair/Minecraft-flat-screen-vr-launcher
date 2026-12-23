@@ -24,7 +24,10 @@ fi
 "$tools/aapt2" link "${flags[@]}" -I "$platform" --manifest "$manifest" -A assets -o base.apk
 mkdir android
 # Unpacks Java 25, see prepare.py.
-curl -fsSL --retry 3 https://repo1.maven.org/maven2/org/tukaani/xz/1.10/xz-1.10.jar -o xz.jar
+kept="${RUNNER_TEMP:-$PWD}/tools/xz-1.10.jar"
+mkdir -p "$(dirname "$kept")"
+[[ -s "$kept" ]] || curl -fsSL --retry 6 --retry-all-errors --retry-max-time 240 https://repo1.maven.org/maven2/org/tukaani/xz/1.10/xz-1.10.jar -o "$kept"
+cp "$kept" xz.jar
 echo '95c63c1a55b22dd6453890a419cc1a640f790bbf7d8ae82db1e30aefefb08888  xz.jar' | sha256sum -c
 javac --release 8 -cp "$platform:xz.jar" -d android "${sources[@]}"
 "$tools/d8" --min-api 29 --lib "$platform" --output . android/dev/voxyquest/runtime/*.class xz.jar

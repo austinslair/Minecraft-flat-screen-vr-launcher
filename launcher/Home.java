@@ -846,7 +846,7 @@ public final class Home extends Activity {
             boolean rests=m.enabled && resting.contains(m.id);
             Mods.Build next=Mods.newer(m.file,version);
             LinearLayout r=item(body,face(m),m.name,(m.version.isEmpty()?"":m.version+"  ·  ")
-                +(rests?"Resting, Voxy GLES draws the world faster":(m.id==null?"Not a Fabric mod  ·  ":"")+(m.enabled?"On":"Off"))+(next==null?"":"  ·  "+brief(next.number)+" is out"));
+                +(rests?(Mods.alwaysOwn(version)?"Resting, does not work with "+version+" here yet":"Resting, Voxy GLES draws the world faster"):(m.id==null?"Not a Fabric mod  ·  ":"")+(m.enabled?"On":"Off"))+(next==null?"":"  ·  "+brief(next.number)+" is out"));
             final String project=Mods.project(m.file);
             if(project!=null){
                 r.setBackground(Ui.pressable(this,Ui.CARD,12));
@@ -858,7 +858,7 @@ public final class Home extends Activity {
                 });
             }
             rows.put(r,m.name.toLowerCase(Locale.ROOT)+" "+m.file.getName().toLowerCase(Locale.ROOT));
-            if("sodium".equals(m.id) && (rests || m.enabled && Mods.sodiumDraws(game)))
+            if("sodium".equals(m.id) && !Mods.alwaysOwn(version) && (rests || m.enabled && Mods.sodiumDraws(game)))
                 Ui.add(r,Ui.button(this,null,rests?"Use Sodium":"Use Voxy GLES",Ui.RAISED,Ui.BRIGHT,()->{
                     try{Mods.sodiumDraws(game,rests);}catch(IOException e){notifyUser("Could not change this mod.");}
                     update();

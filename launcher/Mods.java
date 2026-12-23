@@ -428,6 +428,8 @@ final class Mods {
     private static final Set<String> OWN_WORLD=new HashSet<>(Arrays.asList("26.1.2","1.21.11","1.21.10","1.21.8"));
     // These only add to Sodium, so they rest with it.
     private static final Set<String> SODIUM=new HashSet<>(Arrays.asList("sodium","sodium-extra","reeses-sodium-options"));
+    /** Sodium's own drawing does not work here with the GLES driver in these versions yet. */
+    static boolean alwaysOwn(String version){return version.startsWith("26.");}
     private static File sodiumMark(File game){return new File(game,"voxyquest-sodium");}
     static boolean sodiumDraws(File game){return sodiumMark(game).isFile();}
     static void sodiumDraws(File game,boolean on) throws IOException {
@@ -437,6 +439,18 @@ final class Mods {
     /** Sodium replaces the launcher's world renderer. These mods stay unloaded so that it can draw instead. */
     static Set<String> resting(File game,String version,List<Installed> mods){
         Set<String> rest=new HashSet<>(); // Asked about files without an id too.
+        if(alwaysOwn(version)){
+            // Sodium can not draw here, so whatever needs it has to wait as well.
+            for(boolean more=true;more;){
+                more=false;
+                for(Installed m:mods) if(m.enabled && m.id!=null && !rest.contains(m.id)){
+                    boolean needs=SODIUM.contains(m.id);
+                    for(String need:m.needs) needs|=need.equals("sodium") || need.equals("indium") || rest.contains(need);
+                    if(needs) more|=rest.add(m.id);
+                }
+            }
+            return rest;
+        }
         if(!OWN_WORLD.contains(version) || sodiumDraws(game)) return rest;
         boolean api=false;
         for(Installed m:mods) if(m.enabled){

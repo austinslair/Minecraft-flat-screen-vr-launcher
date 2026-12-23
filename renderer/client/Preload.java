@@ -17,7 +17,9 @@ import jdk.internal.org.objectweb.asm.*;
  * Fabric asks Mixin about every class while it holds the lock of that class, and Mixin has
  * one lock for everything and loads classes itself. Two threads can then wait for each other.
  * So only classes without mixins are loaded here. They skip Mixin, which would return them
- * unchanged, and each waits until all its parents need Mixin no more.
+ * unchanged, and each waits until all its parents need Mixin no more. The list is from the
+ * last start, and a mod may have changed since. So a class that asks for anything else while
+ * it loads is given up here, before this thread waits for a lock. The game loads it later.
  */
 public final class Preload {
     static final String MENU="voxy.menu",DELEGATE="net/fabricmc/loader/impl/launch/knot/KnotClassDelegate";
@@ -34,10 +36,18 @@ public final class Preload {
     static byte[] patch(byte[] bytes){
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
-        int[] found={0};
+        int[] found={0,0};
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
                 MethodVisitor out=super.visitMethod(flags,method,desc,sig,errors);
+                if(method.equals("loadClass") && desc.equals("(Ljava/lang/String;Z)Ljava/lang/Class;")) return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        found[1]++;
+                        super.visitVarInsn(Opcodes.ALOAD,1);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Preload","enter","(Ljava/lang/String;)V",false);
+                    }
+                };
                 if(!method.equals("getPostMixinClassByteArray") || !desc.startsWith("(Ljava/lang/String;")) return out;
                 return new MethodVisitor(Opcodes.ASM9,out){
                     @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
@@ -51,12 +61,30 @@ public final class Preload {
                 };
             }
         },0);
-        if(found[0]!=1) return null; // Another Fabric Loader. Start without this.
+        if(found[0]!=1 || found[1]!=1) return null; // Another Fabric Loader. Start without this.
         patched=true;
         return writer.toByteArray();
     }
     /** Fabric's question whether Mixin has to look at a class. */
-    public static boolean mixin(boolean could,String name){return could && !plain.contains(name);}
+    public static boolean mixin(boolean could,String name){
+        if(!could || plain.contains(name)) return false;
+        if(target()!=null) throw new NoClassDefFoundError(name);
+        return true;
+    }
+    /** Fabric is about to take the lock of this class. */
+    public static void enter(String name){
+        String target=target();
+        if(target==null || name.equals(target) || name.startsWith("java.") || settled(name,0)) return;
+        skipped.incrementAndGet();
+        throw new NoClassDefFoundError(name);
+    }
+    private static final java.util.concurrent.atomic.AtomicInteger skipped=new java.util.concurrent.atomic.AtomicInteger();
+    /** One of the threads here, and the class that it loads. */
+    private static final class Helper extends Thread{
+        String target;
+        Helper(Runnable job,String name){super(job,name);}
+    }
+    private static String target(){return Thread.currentThread() instanceof Helper h?h.target:null;}
 
     /** Every class that Fabric defines passes here, on the thread that loads it, after Mixin. */
     static void loaded(ClassLoader loader,String name,java.security.ProtectionDomain domain){
@@ -119,6 +147,7 @@ public final class Preload {
             while(!Boolean.getBoolean(MENU)) Thread.sleep(500);
             int count=order.size();
             if(Files.deleteIfExists(used)) Files.deleteIfExists(trouble);
+            if(skipped.get()>0) System.err.println("VoxyClient preload: left "+skipped+" to the game");
             save(loader,count,world); // Whoever leaves from here keeps the list for the world.
             // The first world needs thousands more. Get them while the player is in the menu.
             load(loader,new ConcurrentLinkedQueue<>(world),true);
@@ -130,7 +159,7 @@ public final class Preload {
     }
     private interface Job{void run() throws Exception;}
     private static void run(String name,Job job){
-        Thread t=new Thread(()->{try{job.run();}catch(Exception | LinkageError stop){System.err.println("VoxyClient preload: "+stop);}},name);
+        Thread t=new Helper(()->{try{job.run();}catch(Exception | LinkageError stop){System.err.println("VoxyClient preload: "+stop);}},name);
         t.setDaemon(true);
         t.start();
     }
@@ -171,8 +200,11 @@ public final class Preload {
                 continue;
             }
             waiting=0;
+            var self=(Helper)Thread.currentThread();
+            self.target=e.name;
             try{Class.forName(e.name,false,loader);}
             catch(ClassNotFoundException | LinkageError | RuntimeException gone){} // A removed mod. The game reports what it really misses.
+            finally{self.target=null;}
         }
     }
     private static void save(ClassLoader loader,int menu,List<Entry> later) throws java.io.IOException {

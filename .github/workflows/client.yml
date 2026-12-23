@@ -109,6 +109,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/remap-older
           key: remap-older-${{ hashFiles('renderer/client/vivecraft/resolve.py', 'renderer/runtime/prepare.py') }}
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tools
+          key: tools-xz-1.10
       - name: Compile native bindings and package client
         env:
           VOXY_REMAP: ${{ runner.temp }}/remap
