@@ -112,7 +112,10 @@ public final class QuestLoop {
     public static int light(net.minecraft.class_3568 engine){
         // At most 33 ms late.
         long now=System.nanoTime();
-        if(smoothing && now-lit<25_000_000L) return 0;
+        // But after a big change every frame does its part, or a hole stays dark for a minute.
+        boolean behind=false;
+        for(var w:waitingLight.values()) behind|=w.size>0;
+        if(smoothing && !behind && now-lit<25_000_000L) return 0;
         lit=now;
         lighting=smoothing;
         try{return engine.method_15516();}finally{lighting=false;}
@@ -135,14 +138,28 @@ public final class QuestLoop {
             if(list==null) columns.put(column,list=new it.unimi.dsi.fastutil.longs.LongArrayList());
             list.add(block);size++;
         }
+        /** What the player stands in front of comes first. */
+        long nearest(){
+            var player=((net.minecraft.class_310)client).field_1724;
+            long best=columns.firstLongKey();
+            if(player==null) return best;
+            int px=(int)Math.floor(player.method_23317())>>4,pz=(int)Math.floor(player.method_23321())>>4;
+            long least=Long.MAX_VALUE;
+            for(var i=columns.keySet().iterator();i.hasNext();){
+                long column=i.nextLong(),x=(column>>32)-px,z=(int)column-pz,far=x*x+z*z;
+                if(far<least){least=far;best=column;}
+            }
+            return best;
+        }
         long[] take(int count){
             var out=new long[count];
             for(int at=0;at<count;){
-                var list=columns.get(columns.firstLongKey());
+                long column=nearest();
+                var list=columns.get(column);
                 int n=Math.min(count-at,list.size()),from=list.size()-n;
                 list.getElements(from,out,at,n);
                 list.size(from);
-                if(from==0) columns.removeFirst();
+                if(from==0) columns.remove(column);
                 at+=n;
             }
             size-=count;
@@ -176,6 +193,8 @@ public final class QuestLoop {
         if(taken<64) return;
         measured.portion=(int)Math.max(64,Math.min(4096,Math.min(measured.portion*1.3,(double)taken*portionRoom/time)));
     }
+    /** Set by QuestTicks, which older versions do not have. */
+    public static java.util.function.LongConsumer postponed;
     public static int frame(){return frames;}
     public static boolean smooth(){return smoothing;}
     // The server sends chunks in batches. Reading a whole batch took longer than a frame.
@@ -277,16 +296,6 @@ public final class QuestLoop {
     public static void blockLooks(net.minecraft.class_761 view,net.minecraft.class_2338 p,net.minecraft.class_2680 was,net.minecraft.class_2680 is){
         if(!inBurst(p)) view.method_21596(p,was,is);
     }
-    /** On the thread that built these: the part of an upload that needs no GPU. */
-    public static void prepare(java.util.Map<net.minecraft.class_11515,net.minecraft.class_9801> layers){
-        if(!PREPARE || Thread.currentThread()==renderer) return;
-        for(var layer:layers.entrySet()){
-            String name=layer.getKey().method_72022();
-            var data=layer.getValue().method_60818().slice();
-            if(data.isDirect()) Gles.prepareSection(data,32,name.contains("translucent")?1:name.contains("cutout")?3:0);
-        }
-    }
-    private static final boolean PREPARE=!Boolean.getBoolean("voxy.separateSections") && QuestLoop.class.getResource("/net/irisshaders/iris/Iris.class")==null;
     // Many blocks changed at once, in a section that the player does not touch.
     private static java.lang.reflect.Field changedAt;
     private static boolean away(net.minecraft.class_2637 changes) throws ReflectiveOperationException {
@@ -352,7 +361,7 @@ public final class QuestLoop {
         tell((net.minecraft.class_310)mc);
         loaded(mc);
         long started=System.nanoTime();
-        dev.voxyquest.vivecraft.QuestTicks.catchUp(share(1_800_000L));
+        if(postponed!=null) postponed.accept(share(1_800_000L));
         room(0);spend(System.nanoTime()-started);
         try{
             if(!frame(false)){

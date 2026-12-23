@@ -72,7 +72,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
             for(int k=0;k<4;k++) sum+=own.getFloat(at+(k*4+r)*4)*move[c*4+k];
             out.putFloat((c*4+r)*4,sum);
         }
-        if(moved==null) moved=device.createBuffer(null,GpuBuffer.USAGE_UNIFORM|GpuBuffer.USAGE_COPY_DST,64L);
+        if(moved==null) moved=device.createBuffer(null,GpuBuffer.USAGE_UNIFORM|GpuBuffer.USAGE_COPY_DST,64);
         writeToBuffer(moved.slice(),out);
         return moved.slice();
     }

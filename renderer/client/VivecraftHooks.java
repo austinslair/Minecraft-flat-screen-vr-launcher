@@ -85,20 +85,22 @@ public final class VivecraftHooks implements ClassFileTransformer {
         boolean input=name.equals(VR+"provider/openvr_lwjgl/VRInputAction");
         boolean mirror=name.equals(VR+"render/helpers/ShaderHelper");
         boolean items=name.equals(VR+"render/VivecraftItemRendering");
-        // Vanilla classes that take most of the time when a lot happens at once.
-        boolean lamp=!classic && name.equals("net/minecraft/class_3558");
-        boolean body=!classic && name.equals("net/minecraft/class_1297");
+        // Vanilla classes that take most of the time when a lot happens at once. The code for them
+        // is made for 1.21.11 and only there with it.
+        boolean lamp=name.equals("net/minecraft/class_3558");
+        boolean body=name.equals("net/minecraft/class_1297");
         boolean wood=name.equals("net/minecraft/class_4719");
-        boolean client=!classic && name.equals("net/minecraft/class_638");
-        boolean network=!classic && name.equals("net/minecraft/class_634");
-        boolean section=!classic && name.equals("net/minecraft/class_846$class_851");
+        boolean client=name.equals("net/minecraft/class_638");
+        boolean network=name.equals("net/minecraft/class_634");
+        boolean section=name.equals("net/minecraft/class_846$class_851");
         if(!section && !client && !network && !lamp && !body && !wood && !items && !batch && !packets && !level && !world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
+        boolean spread=!classic && loader!=null && loader.getResource(TICKS+".class")!=null;
+        if(!spread && (section || network || lamp || body || wood)) return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
         boolean lists=world && listsSections(reader);
         boolean modern=world && jomlWorld(reader);
-        boolean spread=!classic;
-        boolean echo=world && !classic && echoes(reader);
+        boolean echo=world && spread && echoes(reader);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
                 var out=super.visitMethod(flags,method,desc,sig,exceptions);
@@ -162,9 +164,9 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitFrame(Opcodes.F_SAME,0,null,0,null);
                             return;
                         }
-                        if(!classic && name.equals("net/minecraft/class_846$class_851") && method.equals("method_72050") && desc.startsWith("(Ljava/util/Map;")){
+                        if(section && method.equals("method_72050") && desc.startsWith("(Ljava/util/Map;")){
                             super.visitVarInsn(Opcodes.ALOAD,1);
-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"prepare","(Ljava/util/Map;)V",false);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"prepare","(Ljava/util/Map;)V",false);
                         }
                         if(body && method.equals("method_20736") && desc.equals("(Lnet/minecraft/class_1297;Lnet/minecraft/class_243;Lnet/minecraft/class_238;Lnet/minecraft/class_1937;Ljava/util/List;)Lnet/minecraft/class_243;")){
                             var look=new Label();
@@ -267,7 +269,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitInsn(Opcodes.SWAP);
                             super.visitInsn(Opcodes.POP);
                         }
-                        if(client && owner.equals("net/minecraft/class_761") && (method.equals("method_8413") && call.equals("method_8570") || method.equals("method_16109") && call.equals("method_21596"))){
+                        if(client && spread && owner.equals("net/minecraft/class_761") && (method.equals("method_8413") && call.equals("method_8570") || method.equals("method_16109") && call.equals("method_21596"))){
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,call.equals("method_8570")?"blockChanged":"blockLooks","(L"+owner+";"+args.substring(1),false);
                             return;
                         }
