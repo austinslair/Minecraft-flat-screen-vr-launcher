@@ -16,6 +16,8 @@ adb install build/client/VoxyQuest-Alpha.apk
 adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
 snapshot() {
   for attempt in 1 2 3 4; do
+    # A failed dump still reports success and would leave the screen before this one.
+    adb shell rm -f /sdcard/screen.xml
     if adb shell uiautomator dump /sdcard/screen.xml >/dev/null &&
        adb exec-out cat /sdcard/screen.xml > screen.xml && grep -q '</hierarchy>' screen.xml; then return 0; fi
     sleep 2
