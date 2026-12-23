@@ -3,6 +3,7 @@ The game, Vivecraft and mods call desktop OpenGL. glbridge.cpp runs it on GLES 3
 Only generated files in the build directory are changed. No game code is shipped.
 """
 import json,subprocess,sys,zipfile
+from older import ticks
 from pathlib import Path
 
 version,abi=sys.argv[1:3]
@@ -41,20 +42,40 @@ nested.mkdir(exist_ok=True)
 old=not list((dst/'libraries').glob('joml-*.jar'))
 items=src/'vivecraft/QuestItems.java'
 renderer=src/'vivecraft/QuestRenderer.java'
+cull=src/'vivecraft/QuestCull.java'
 if old:
     maths='org.vivecraft.common.utils.MathUtils'
     items=source('vivecraft/QuestItems.java',('pose.method_46416(','pose.method_22904('),('pose.method_22907(turn)',f'pose.method_22907({maths}.toMcQuat(turn))'))
     renderer=source('vivecraft/QuestRenderer.java',('public Matrix4f getCachedProjectionMatrix','public net.minecraft.class_1159 getCachedProjectionMatrix'),
         ('        return getProjectionMatrix(eye,near,far);',f'        return {maths}.toMcMat4(getProjectionMatrix(eye,near,far));'))
+    # Its frustum only keeps the planes. VivecraftHooks adds a field for the matrix.
+    cull=source('vivecraft/QuestCull.java',('MATRIX=Matrix4f.class','MATRIX=Object.class'),
+        ('return (Matrix4f)matrix.get(from);','if(matrix.get(from) instanceof Matrix4f known) return known;throw new NoSuchFieldException("Copy");'),
+        ('return new class_4604(from,identity);',f'return new class_4604({maths}.toMcMat4(from),{maths}.toMcMat4(identity));'),
+        ('    /** The camera\'s place in the world. */','    private static Matrix4f known(net.minecraft.class_1159 from){\n        var numbers=java.nio.ByteBuffer.allocateDirect(64).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();\n        from.method_4932(numbers);\n        return new Matrix4f(numbers.position(0));\n    }\n'
+            '    public static Object combined(net.minecraft.class_1159 view,net.minecraft.class_1159 projection){return known(projection).mul(known(view));}\n    /** The camera\'s place in the world. */'))
     with zipfile.ZipFile(vr/'vivecraft.jar') as jar:
         for name in jar.namelist():
             if name.startswith('META-INF/jars/joml-'): (nested/'joml.jar').write_bytes(jar.read(name))
+fast=gen/'QuestTicks.java'
+fast.write_text(ticks((src/'vivecraft/QuestTicks.java').read_text(),version))
 eyes=source('classic/QuestEyes.java',*([('target.method_30277()','((net.minecraft.class_10868)target.method_30277()).method_68427()')] if version=='1.21.5' else []))
+# 1.21.5 has the newer buffers, and its own drawing of them.
+sections=[gen/'QuestSections.java']+([src/'classic/LateSections.java'] if version=='1.21.5' else [])
+if sections:
+    text=(src/'classic/QuestSections.java').read_text()
+    built,bytes_={'1.18.2':('class_287','(java.nio.ByteBuffer)null')}.get(version,('class_9801','data.method_60818()') if version.startswith('1.21') else ('class_287.class_7433','data.method_43581()'))
+    for word,value in (('BUILT ',built+' '),('=VERTICES;','='+bytes_+';'),('IS_LATE',str(version=='1.21.5').lower()),('LATE_CALL','LateSections.wait(layer,x,y,z)' if version=='1.21.5' else ''),
+            *([('class_291','class_846.class_10896'),('field_1590.method_1362()','field_1590.getVertexSize()'),
+                ('method_4619(class_1059.field_5275).method_4624()','method_4619(class_1059.field_5275).method_68004() instanceof class_10868 t?t.method_68427():0')] if version=='1.21.5' else [])):
+        if word not in text: raise ValueError('QuestSections has changed near '+word)
+        text=text.replace(word,value)
+    sections[0].write_text(text)
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
-    *(src/'vivecraft'/(n+'.java') for n in ('QuestStartup','QuestFrame','QuestProvider','TouchInput')+(() if old else ('QuestCull',))),items,renderer,
-    eyes,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);'),
-        # Before 1.20 this call took arguments, so the hook is never placed.
-        *([('return engine.method_15516();','return 0;')] if version in('1.18.2','1.19.2','1.19.4') else [])))
+    *(src/'vivecraft'/(n+'.java') for n in ('QuestStartup','QuestFrame','QuestProvider','TouchInput')),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
+    eyes,fast,*sections,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);'),
+        # Before 1.20 this call took arguments.
+        *([('return engine.method_15516();','return 0;'),('(engine,most,sky,edges)->0;','net.minecraft.class_3568::method_15516;')] if version in('1.18.2','1.19.2','1.19.4') else [])))
 (vr/'classes/fabric.mod.json').write_text(json.dumps({'schemaVersion':1,'id':'voxyxr','version':'1.0.0','environment':'client',
     'entrypoints':{'preLaunch':['dev.voxyquest.vivecraft.QuestStartup']},'depends':{'vivecraft':'*'}}))
 run('jar','cf',dst/'assets/voxyxr.jar','-C',vr/'classes','.','-C',classes,'dev')

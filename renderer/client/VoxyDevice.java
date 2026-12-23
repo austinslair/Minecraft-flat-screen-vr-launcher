@@ -135,6 +135,7 @@ public final class VoxyDevice implements GpuDevice {
             if(section>=0){SectionDraws.changes++;Gles.removeSection(section);section=-1;}
         }
         boolean mapped;
+        int changes; // How often it was mapped.
         Buffer(int section,int kind,int usage,long size){
             super(usage,size);
             this.section=section;

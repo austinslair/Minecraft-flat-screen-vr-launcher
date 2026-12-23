@@ -143,13 +143,15 @@ public final class QuestTicks {
         engine.method_3057();
         particleTime=System.nanoTime()-start;
     }
+    /** The player was among the things drawn. */
+    static boolean self;
     /** How far along its way to draw something. */
     public static float part(class_1297 entity,float partial){
         itemsDrawn=true;
-        if(entity instanceof class_746) QuestEcho.self=true;
+        if(entity instanceof class_746) self=true;
         return !late.isEmpty() && late.contains(entity)?partial+1:partial;
     }
-    static float particlePart(float partial){
+    public static float particlePart(float partial){
         particlesDrawn=true;
         return particlesDue!=null?partial+1:partial;
     }
@@ -199,15 +201,5 @@ public final class QuestTicks {
         }
         return any?level.method_20743(entity,box):List.of();
     }
-    /** On the thread that built these: the part of an upload that needs no GPU. */
-    public static void prepare(java.util.Map<net.minecraft.class_11515,net.minecraft.class_9801> layers){
-        if(!PREPARE || com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) return;
-        for(var layer:layers.entrySet()){
-            String name=layer.getKey().method_72022();
-            var data=layer.getValue().method_60818().slice();
-            if(data.isDirect()) dev.voxyquest.runtime.Gles.prepareSection(data,32,name.contains("translucent")?1:name.contains("cutout")?3:0);
-        }
-    }
-    private static final boolean PREPARE=!Boolean.getBoolean("voxy.separateSections") && QuestTicks.class.getResource("/net/irisshaders/iris/Iris.class")==null;
     static{QuestLoop.postponed=QuestTicks::catchUp;}
 }

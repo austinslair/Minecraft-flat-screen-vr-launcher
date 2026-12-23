@@ -21,11 +21,15 @@ public final class QuestCull {
     private static Field matrix;
     private static final Field[] position=new Field[3];
     private static final Matrix4f widen=new Matrix4f(),identity=new Matrix4f();
+    // Minecraft before 1.19.3 has its own matrices, see classic.py.
+    private static final Class<?> MATRIX=Matrix4f.class;
+    private static Matrix4f read(class_4604 from) throws ReflectiveOperationException {return (Matrix4f)matrix.get(from);}
+    private static class_4604 make(Matrix4f from){return new class_4604(from,identity);}
     private static void fields() throws ReflectiveOperationException {
         int n=0;
         for(var field:class_4604.class.getDeclaredFields()){
             if(Modifier.isStatic(field.getModifiers())) continue;
-            if(field.getType()==Matrix4f.class){
+            if(field.getType()==MATRIX){
                 if(matrix!=null) throw new NoSuchFieldException("Two matrices");
                 matrix=field;
             }else if(field.getType()==double.class){
@@ -47,7 +51,7 @@ public final class QuestCull {
     private static class_4604 last,exact;
     /** Whether something found through one frustum holds all that another one shows. */
     static boolean holds(Matrix4f found,class_4604 shown){
-        try{((Matrix4f)matrix.get(shown)).invert(corners);}catch(ReflectiveOperationException e){return false;}
+        try{read(shown).invert(corners);}catch(ReflectiveOperationException e){return false;}
         for(int i=0;i<4;i++){
             corner.set((i&1)*2-1,(i&2)-1,1,1).mul(corners).mul(found);
             if(!(corner.w>0) || Math.abs(corner.x)>corner.w || Math.abs(corner.y)>corner.w) return false;
@@ -59,8 +63,8 @@ public final class QuestCull {
     /** The same with some room around it, for a head that turns. The chunks are not looked for in there. */
     static class_4604 roomy(class_4604 both,Matrix4f out){
         try{
-            ((Matrix4f)matrix.get(both)).scaleLocal(.82f,.82f,1,out);
-            last=new class_4604(out,identity);
+            read(both).scaleLocal(.82f,.82f,1,out);
+            last=make(out);
             last.method_23088(position[0].getDouble(both),position[1].getDouble(both),position[2].getDouble(both));
             return last;
         }catch(ReflectiveOperationException e){return both;}
@@ -71,7 +75,7 @@ public final class QuestCull {
         if(own.getClass()!=class_4604.class || !FRAME.widen(widen)) return null;
         try{
             if(matrix==null) fields();
-            last=new class_4604(widen.mul((Matrix4f)matrix.get(own),new Matrix4f()),identity);
+            last=make(widen.mul(read(own),new Matrix4f()));
             last.method_23088(position[0].getDouble(own),position[1].getDouble(own),position[2].getDouble(own));
             return exact=last;
         }catch(ReflectiveOperationException e){return null;}

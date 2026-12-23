@@ -65,18 +65,20 @@ final class Programs {
         boolean block=s.contains("ivec3 ChunkPosition;");
         int main=s.indexOf("void main()");
         int open=s.indexOf('{',main);
-        if(main<0 || open<0 || !s.contains("in ivec2 UV2;") || (!block && !s.contains("vec3 ModelOffset;"))) return null;
+        if(main<0 || open<0 || !s.contains("in ivec2 UV2;") || (!block && !(s.contains("vec3 ModelOffset;") && s.contains("mat4 TextureMat;")))) return null;
         String head=lightOnly(s.substring(0,main)),body=s.substring(open+1).replaceAll("\\bUV2\\b","(UV2 & 255)");
         // Only the main function may use it, or a helper would still read the old value.
         String name=block?"ChunkPosition":"ModelOffset";
         if(head.indexOf(name)!=head.lastIndexOf(name) || !body.contains(name)) return null;
         body=block?body.replaceAll("ChunkPosition\\s*-\\s*CameraBlockPos","vec3(voxySlot.xyz - CameraBlockPos)")
                        .replaceAll("\\bChunkPosition\\b","voxySlot.xyz")
-                  :body.replaceAll("\\bModelOffset\\b","intBitsToFloat(voxySlot.xyz)");
+                  :body.replaceAll("\\bModelOffset\\b","voxyOffset");
         return head+"layout(std140) uniform VoxySections { ivec4 VoxySection["+SLOTS+"]; };\n"
             +(block?"flat out float voxyVisibility;\n":"")+"void main() {\n"
             +"    ivec4 voxySlot = VoxySection[((UV2.x >> 8) & 255) | (((UV2.y >> 8) & 15) << 8)];\n"
-            +(block?"    voxyVisibility = intBitsToFloat(voxySlot.w);\n":"")+body;
+            // A list with places in the world brings the camera along, see older/SectionValues.java.
+            +(block?"    voxyVisibility = intBitsToFloat(voxySlot.w);\n":"    vec3 voxyOffset = TextureMat[3].w == 2.0 ? vec3(voxySlot.xyz - ivec3(TextureMat[0].xyz) * 4096"
+                +" - ivec3(TextureMat[1].xyz)) - TextureMat[2].xyz : intBitsToFloat(voxySlot.xyz);\n")+body;
     }
     private static String sectionFragment(String s){
         int main=s.indexOf("void main()");

@@ -120,6 +120,24 @@ public final class QuestLoop {
         lighting=smoothing;
         try{return engine.method_15516();}finally{lighting=false;}
     }
+    // Until 1.19.4 the engine takes a number of steps itself and goes on from there next time.
+    private static int steps=2048;
+    private static boolean unlit;
+    public static int light(net.minecraft.class_3568 engine,int most,boolean sky,boolean edges){
+        long now=System.nanoTime();
+        if(smoothing && !unlit && now-lit<25_000_000L) return most;
+        lit=now;
+        if(!smoothing){unlit=false;return OLD_LIGHT.run(engine,most,sky,edges);}
+        long room=room(1_500_000L);
+        int left=OLD_LIGHT.run(engine,steps,sky,edges);
+        long time=Math.max(1000,System.nanoTime()-now);
+        spend(time);
+        unlit=left<=0;
+        if(unlit || time>room) steps=(int)Math.max(256,Math.min(65536,Math.min(steps*1.3,(double)steps*room/time)));
+        return unlit?0:most;
+    }
+    private interface OldLight{int run(net.minecraft.class_3568 engine,int most,boolean sky,boolean edges);}
+    private static final OldLight OLD_LIGHT=(engine,most,sky,edges)->0; // classic.py puts the call here.
     // A big hole changes the light of a hundred thousand blocks at once. That was one frame of
     // half a second. Work through them in portions, each of which leaves the light complete.
     private static boolean lighting;
@@ -203,6 +221,7 @@ public final class QuestLoop {
     private static int packetFrame=-1;
     private static long packetStart,packetsEmpty,packetRoom;
     public static boolean packetsDone(java.util.Queue<?> queue){
+        if(changes!=null && !smoothing) while(change()); // A screen opened in between.
         boolean done=queue.isEmpty();
         if(!smoothing || Thread.currentThread()!=renderer) return done;
         long now=System.nanoTime();
@@ -219,10 +238,46 @@ public final class QuestLoop {
     // Only ever stop in front of a chunk. A teleport and the floor placed under it in the
     // same server tick must arrive together, or the player falls through.
     private static java.lang.reflect.Method packet;
+    // Until 1.21.8 packets are ordinary tasks of the game, and each holds its packet.
+    private static final boolean PACKETS=net.minecraft.class_310.class.getClassLoader().getResource("net/minecraft/class_11980.class")!=null;
+    private static java.lang.reflect.Field tasks;
+    private static final ClassValue<java.util.Optional<java.lang.reflect.Field>> CARRIES=new ClassValue<>(){
+        @Override protected java.util.Optional<java.lang.reflect.Field> computeValue(Class<?> type){
+            try{
+                for(var field:type.getDeclaredFields()) if(net.minecraft.class_2596.class.isAssignableFrom(field.getType())){
+                    field.setAccessible(true);
+                    return java.util.Optional.of(field);
+                }
+            }catch(RuntimeException closed){}
+            return java.util.Optional.empty();
+        }
+    };
+    public static void tasks(net.minecraft.class_1255<?> game){
+        if(!PACKETS) try{
+            if(tasks==null){
+                var field=net.minecraft.class_1255.class.getDeclaredField("field_5750");
+                field.setAccessible(true);
+                tasks=field;
+            }
+            var queue=(java.util.Queue<?>)tasks.get(game);
+            pumping=true;
+            while(!packetsDone(queue) && game.method_16075());
+            return;
+        }catch(ReflectiveOperationException e){}
+        finally{pumping=PACKETS;}
+        while(game.method_16075());
+    }
+    private static boolean pumping=PACKETS;
     private static boolean chunkNext(java.util.Queue<?> queue){
         Object next=queue.peek();
         if(next==null) return false;
         try{
+            if(!PACKETS){
+                var held=CARRIES.get(next.getClass());
+                if(held.isEmpty()) return false;
+                Object what=held.get().get(next);
+                return what instanceof net.minecraft.class_2672 || what instanceof net.minecraft.class_2637 changes && away(changes);
+            }
             if(packet==null){
                 var method=next.getClass().getDeclaredMethod("comp_4822");
                 method.setAccessible(true);
@@ -248,7 +303,7 @@ public final class QuestLoop {
                 changedStates=states;changedCells=cells;
             }
             if(smoothing && changes==null && Thread.currentThread()==renderer){
-                boolean later=away(all);
+                boolean later=pumping && away(all);
                 changes=all;changeOne=one;changeNext=0;changesWorld=((net.minecraft.class_310)client).field_1687;
                 do change(); while(!later && changes!=null);
                 return;

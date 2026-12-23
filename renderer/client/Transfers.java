@@ -143,6 +143,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
            (write && (b.usage()&GpuBuffer.USAGE_MAP_WRITE)==0))
             throw new IllegalArgumentException("Unsupported buffer map");
         b.whole();
+        b.changes++;
         var stream=read?null:b.stream(slice.offset(),slice.length());
         var bytes=stream!=null?stream:Gles.map(b.id(),slice.offset(),slice.length(),read,write);
         if(bytes==null) throw new IllegalStateException("Buffer map failed");

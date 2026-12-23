@@ -7,6 +7,8 @@
 #include <mutex>
 #include <shared_mutex>
 #include <atomic>
+#include <array>
+#include <cstdio>
 #include <thread>
 #include <chrono>
 #include <deque>
@@ -173,6 +175,7 @@ struct DrawState {
 };
 }
 #include "terrain.h"
+#include "shadow.h"
 static std::shared_mutex building;
 static Terrain* builders=nullptr; // Where other threads leave sections they prepared.
 namespace {
@@ -415,6 +418,249 @@ bool drawBatch(GLenum mode,const GLsizei* count,GLenum type,const void* const* f
     return true;
 }
 #define GPU(name) Java_dev_voxyquest_runtime_Gles_##name
+namespace {
+// The other eye, and the next frame while nothing changed, draw the same commands.
+// They leave a block of margin, so moving half a block does not matter.
+struct Ready {
+    int id=0,part=-1;
+    bool facing=false;
+    float far=0;
+    double x=0,y=0,z=0;
+    GLuint index=0;
+    int bytes=0;
+    struct Part {int arena,from,n;};
+    std::vector<Part> parts;
+    // Which commands belong to one section, and where that is.
+    std::vector<Terrain::Place> places;
+    std::vector<Terrain::Command> commands;
+};
+Ready lists[8];
+// Nine numbers per draw: section, index buffer, index bytes, first index, count and
+// the four values of its table entry. Ordered draws are transparent and keep their order.
+// The id names this list, or is zero. Then the eye, in the world or relative to it like the table. A negative margin draws all sides.
+// Part 0 is what needs no test for holes and part 1 the rest. Part -1 is everything. Beyond the
+// far distance, in blocks, leaves have no holes. Zero means they always have. The last value
+// is the whole matrix from positions relative to the eye to the screen, or null.
+template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jint stride,jint block,bool ordered,
+                                       double x,double y,double z,float margin,bool relative,int part,float far,const float* seen){
+    constexpr int N=9;
+    auto& t=current->terrain;
+    auto& caps=current->caps;
+    const Terrain::View view(seen);
+    const bool facing=margin>=0 && current->state.cull==1;
+    const bool detail=far<=0 || margin<0; // Below zero keeps every section as it is, to compare.
+    far=std::abs(far);
+    auto select=[&](Terrain::Arena& a){
+        GLuint table=t.table(caps,current->clock,a);
+        if(!table) return false;
+        current->stream.bind(a.memory.id,0);
+        current->state.uniform(block,table,0,Terrain::SLOTS*sizeof(Terrain::Entry));
+        return true;
+    };
+    static int next=0;
+    auto draw=[&](Ready& r){
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,r.index);
+        const GLenum type=r.bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT;
+        static std::vector<Terrain::Command> shown;
+        uint64_t triangles=0;
+        size_t place=0;
+        const double ox=relative?0:x,oy=relative?0:y,oz=relative?0:z;
+        for(auto& p:r.parts){
+            shown.clear();
+            for(int at=p.from;at<p.from+p.n;place++){
+                auto& s=r.places[place];
+                if(view.sees(float(s.x-ox),float(s.y-oy),float(s.z-oz)))
+                    shown.insert(shown.end(),r.commands.begin()+at,r.commands.begin()+s.to);
+                at=s.to;
+            }
+            if(shown.empty()) continue;
+            for(auto& c:shown) triangles+=c.count/3;
+            if(!select(*t.arenas[p.arena])) return false;
+            drawMany(*current,mode,type,r.bytes,shown.data(),int(shown.size()));
+        }
+        t.triangles[0]+=triangles;
+        if(r.part==1) t.triangles[1]+=triangles;
+        return true;
+    };
+    if(id && !ordered) for(auto& r:lists)
+        if(r.id==id && r.part==part && r.facing==facing && std::abs(r.far-far)<=far*.15f && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
+    static std::vector<jint> kept;
+    kept.resize(size);
+    if(!read(kept.data())) return false;
+    const jint* all=kept.data();
+    for(auto& a:t.arenas){a->commands.clear();a->places.clear();}
+    for(int i=0;i<size;i+=N){
+        const jint* d=all+i;
+        if(d[0]<0 || d[0]>=int(t.sections.size()) || t.sections[d[0]].arena<0) return false;
+        auto& s=t.sections[d[0]];
+        auto& a=*t.arenas[s.arena];
+        Terrain::Entry next;
+        std::memcpy(next.v,d+5,sizeof(next.v));
+        if(a.table[s.slot]!=next){a.table[s.slot]=next;a.dirty=true;}
+        if(ordered) continue;
+        double where[3]={double(next.v[0]),double(next.v[1]),double(next.v[2])};
+        if(relative) for(int k=0;k<3;k++){float v;std::memcpy(&v,next.v+k,4);where[k]=v;}
+        struct Mark { // Runs however this section's turn ends.
+            Terrain::Arena& a;const double* at;
+            ~Mark(){
+                int to=int(a.commands.size());
+                if(to>(a.places.empty()?0:a.places.back().to)) a.places.push_back({to,at[0],at[1],at[2]});
+            }
+        } mark{a,where};
+        const bool known=s.sides.split && !d[3] && GLuint(d[4])==s.sides.first[Terrain::GROUPS]*6;
+        if(part==0 && !(known && s.sides.looks)) continue;
+        if(!known || (!facing && part<0)){
+            a.commands.push_back({GLuint(d[4]),1,GLuint(d[3]),GLint(s.at/stride),0});
+            continue;
+        }
+        float eye[3];
+        if(relative){
+            std::memcpy(eye,next.v,sizeof(eye));
+            for(auto& v:eye) v=-v;
+        }else{eye[0]=float(x-next.v[0]);eye[1]=float(y-next.v[1]);eye[2]=float(z-next.v[2]);}
+        bool distant=false;
+        float away=0;
+        if(far>0 && margin>=0){
+            for(float v:eye){float out=std::max({-v,v-16,0.f});away+=out*out;}
+            distant=away>far*far;
+        }
+        const bool divided=part>=0 && s.sides.looks;
+        const int level=detail?-1:Terrain::level(s.sides,away,far);
+        if(level>=0){
+            const auto* first=s.sides.lod[level];
+            if(part<=0) for(int side=0,from=-1;side<=Terrain::SIDES;side++){
+                if(side<Terrain::SIDES && first[side]==first[side+1]) continue;
+                const bool draw=side<Terrain::SIDES && (!facing || Terrain::visible(s.sides,side,eye,margin+4));
+                if(draw && from<0) from=side;
+                if(draw || from<0) continue;
+                const GLuint n=first[side]-first[from];
+                // Counting from its own start keeps the indices inside what the game prepared.
+                a.commands.push_back({n*6,1,0,GLint(s.at/stride+first[from]*4),0});
+                from=-1;
+            }
+            // Plants stay until they are about as small as the simplest copy's blocks.
+            if(level>0 || !s.sides.looks || part==0) continue;
+        }
+        for(int g=0,from=-1;g<=Terrain::GROUPS;g++){
+            const bool end=g==Terrain::GROUPS;
+            if(!end && s.sides.first[g]==s.sides.first[g+1]) continue;
+            bool draw=!end && (!facing || Terrain::visible(s.sides,Terrain::sideOf(g),eye,margin));
+            if(draw && divided){
+                const int look=Terrain::lookOf(g);
+                if(level>=0) draw=look==Terrain::HOLES;
+                else draw=look==Terrain::SOLID?part==0:look==Terrain::LEAF?part==(distant?0:1):
+                     look==Terrain::INNER?part==1 && !distant:part==1;
+            }
+            if(draw && from<0) from=g;
+            if(draw || from<0) continue;
+            GLuint first=s.sides.first[from],n=s.sides.first[g]-first;
+            if(n) a.commands.push_back({n*6,1,first*6,GLint(s.at/stride),0});
+            from=-1;
+        }
+    }
+    if(ordered){
+        // Join neighbours that use the same buffers. One call keeps their order.
+        static std::vector<Terrain::Command> run;
+        run.clear();
+        int arena=-1,bytes=0;
+        GLuint index=0;
+        auto flush=[&]{
+            if(!run.empty()) drawMany(*current,mode,bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,bytes,run.data(),int(run.size()));
+            run.clear();
+        };
+        // Far water is flat, so its sections do not cover each other. Those in a row are drawn
+        // one shared buffer after the other instead of changing buffers for each.
+        static std::vector<std::vector<Terrain::Command>> flat;
+        flat.resize(t.arenas.size());
+        static std::vector<int> used;
+        auto spread=[&]{
+            if(used.empty()) return true;
+            flush();
+            if(t.quads.id!=index) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index=t.quads.id);
+            bytes=2;
+            bool fine=true;
+            for(int a:used){
+                if(fine && a!=arena && (fine=select(*t.arenas[a]))) arena=a;
+                if(fine){run.swap(flat[a]);flush();}
+                flat[a].clear();
+            }
+            used.clear();
+            return fine;
+        };
+        for(int i=0;i<size;i+=N){
+            const jint* d=all+i;
+            float at[3];
+            if(relative) std::memcpy(at,d+5,sizeof(at));
+            else{at[0]=float(d[5]-x);at[1]=float(d[6]-y);at[2]=float(d[7]-z);}
+            if(!view.sees(at[0],at[1],at[2])) continue;
+            auto& s=t.sections[d[0]];
+            float away=0;
+            for(float v:at){float out=std::max({v,-16-v,0.f});away+=out*out;}
+            const int level=detail || at[1]>-16?-1:Terrain::level(s.sides,away,far);
+            if(level>=0 && t.index(caps)){
+                const auto* first=s.sides.lod[level];
+                const GLuint n=first[Terrain::SIDES]-first[0];
+                if(!n) continue;
+                t.triangles[0]+=n*2;
+                if(flat[s.arena].empty()) used.push_back(s.arena);
+                flat[s.arena].push_back({n*6,1,0,GLint(s.at/stride+first[0]*4),0});
+                continue;
+            }
+            if(!spread()) return false;
+            t.triangles[0]+=d[4]/3;
+            GLuint buffer=GLuint(d[1]),first=GLuint(d[3]);
+            if(d[1]<0){ // Sorted indices in a shared buffer.
+                int id=-1-d[1];
+                if(id>=int(t.sections.size()) || t.sections[id].arena<0) return false;
+                buffer=t.arenas[t.sections[id].arena]->memory.id;
+                first+=GLuint(t.sections[id].at/d[2]);
+            }
+            if(s.arena!=arena || buffer!=index || d[2]!=bytes) flush();
+            if(s.arena!=arena){
+                if(!select(*t.arenas[s.arena])) return false;
+                arena=s.arena;
+            }
+            if(buffer!=index) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index=buffer);
+            bytes=d[2];
+            run.push_back({GLuint(d[4]),1,first,GLint(s.at/stride),0});
+        }
+        if(!spread()) return false;
+        flush();
+        return true;
+    }
+    // Opaque draws share Minecraft's one index buffer.
+    auto& r=lists[next++%8];
+    r.id=id;r.part=part;r.far=far;r.facing=facing;r.x=x;r.y=y;r.z=z;
+    r.index=GLuint(all[1]);r.bytes=all[2];
+    r.parts.clear();r.commands.clear();r.places.clear();
+    for(size_t i=0;i<t.arenas.size();i++){
+        auto& list=t.arenas[i]->commands;
+        if(list.empty()) continue;
+        r.parts.push_back({int(i),int(r.commands.size()),int(list.size())});
+        r.commands.insert(r.commands.end(),list.begin(),list.end());
+        const int from=r.parts.back().from;
+        for(auto& p:t.arenas[i]->places) r.places.push_back({from+p.to,p.x,p.y,p.z});
+    }
+    return draw(r);
+}
+#ifndef NOTE
+#ifdef __ANDROID__
+#define NOTE(...) __android_log_print(ANDROID_LOG_INFO,"VoxyGL",__VA_ARGS__)
+#else
+#define NOTE(...) (std::fprintf(stderr,"VoxyGL " __VA_ARGS__),std::fputc('\n',stderr))
+#endif
+#endif
+#include "classic.h"
+#include "shapes.h"
+}
+bool sectionWhole(){return classic.whole && !classic.paused;}
+bool sectionData(GLenum target,GLsizeiptr size,const void* data){return classic.take(target,size,data);}
+bool shapeData(GLenum target,GLsizeiptr size,const void* data,GLenum usage){return shapes.data(target,size,data,usage);}
+void shapeFill(GLuint buffer,GLenum target){shapes.fill(buffer,target);}
+void shapeOwn(GLuint buffer){if(!shapes.hollow.empty()) shapes.hollow.erase(buffer);}
+bool shapeDraw(GLenum mode,GLsizei count,GLenum type,const void* at){return shapes.draw(mode,count,type,at);}
+void sectionsGone(GLsizei n,const GLuint* ids){classic.gone(n,ids);shapes.gone(n,ids);}
+void sectionProgram(GLuint program,const std::string& vertex,const std::string& fragment){classic.program(program,vertex,fragment);}
 extern "C" {
 // Called wherever Minecraft calls glfwSwapInterval. Applied at the next present.
 JNIEXPORT void JNICALL GPU(swapInterval)(JNIEnv*,jclass,jint frames){
@@ -680,6 +926,35 @@ JNIEXPORT void JNICALL GPU(releaseTexture)(JNIEnv*,jclass,jint id){
     }
     glDeleteTextures(1,&name);
 }
+// The clouds' shader reads its list of faces from a buffer on the desktop. ES 3.1 has no such
+// thing, so the list is copied to a picture 1024 wide. It stays the same for many frames.
+JNIEXPORT jint JNICALL GPU(faces)(JNIEnv*,jclass,jint buffer,jint bytes){
+    constexpr GLsizei WIDTH=1024;
+    static thread_local GLuint texture=0;
+    static thread_local GLsizei height=0;
+    if(!current || bytes<=0) return jint(texture);
+    const GLsizei rows=(bytes+WIDTH-1)/WIDTH;
+    current->state.scratch();
+    if(rows>height){
+        if(texture) GPU(releaseTexture)(nullptr,nullptr,jint(texture));
+        height=(rows+63)/64*64;
+        glGenTextures(1,&texture);
+        glBindTexture(GL_TEXTURE_2D,texture);
+        glTexStorage2D(GL_TEXTURE_2D,1,GL_R8I,WIDTH,height);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    }else glBindTexture(GL_TEXTURE_2D,texture);
+    GLint old=0;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&old);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,buffer);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    if(const GLsizei full=bytes/WIDTH) glTexSubImage2D(GL_TEXTURE_2D,0,0,0,WIDTH,full,GL_RED_INTEGER,GL_BYTE,nullptr);
+    if(const GLsizei rest=bytes%WIDTH) glTexSubImage2D(GL_TEXTURE_2D,0,0,bytes/WIDTH,rest,1,GL_RED_INTEGER,GL_BYTE,reinterpret_cast<const void*>(intptr_t(bytes-rest)));
+    glPixelStorei(GL_UNPACK_ALIGNMENT,4);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,old);
+    glBindTexture(GL_TEXTURE_2D,0);
+    return jint(texture);
+}
 // Only on 16/17-unit devices using Vivecraft improved transparency.
 // GPU-local copies before resource binding, with no pixel readback.
 JNIEXPORT jboolean JNICALL GPU(packLayers)(JNIEnv*,jclass,jint array,jint w,jint h,jint a,jint b,jint c){
@@ -791,6 +1066,20 @@ JNIEXPORT void JNICALL GPU(prepareSection)(JNIEnv* env,jclass,jobject data,jint 
     if(builders && ptr && size>0) builders->prepare(ptr,size,stride,kind);
 }
 // Look at the block atlas before the first section that uses it.
+JNIEXPORT void JNICALL GPU(blockAtlas)(JNIEnv*,jclass,jint texture){
+    if(!current) return;
+    GLint old=0,read=0,w=0,h=0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&old);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT,&h);
+    glBindTexture(GL_TEXTURE_2D,old);
+    current->state={};
+    current->terrain.atlas.read(current->state,texture,w,h);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+    current->state={};
+}
 JNIEXPORT void JNICALL GPU(atlas)(JNIEnv*,jclass,jint texture,jint w,jint h){
     if(current) current->terrain.atlas.read(current->state,texture,w,h);
 }
@@ -814,234 +1103,25 @@ JNIEXPORT jint JNICALL GPU(copySection)(JNIEnv*,jclass,jint id,jlong size){
     glDeleteBuffers(1,&name);
     return 0;
 }
-// Nine numbers per draw: section, index buffer, index bytes, first index, count and
-// the four values of its table entry. Ordered draws are transparent and keep their order.
-// The id names this list, or is zero. Then the eye, in the world or relative to it like the table. A negative margin draws all sides.
-// Part 0 is what needs no test for holes and part 1 the rest. Part -1 is everything. Beyond the
-// far distance, in blocks, leaves have no holes. Zero means they always have. The last value
-// is the whole matrix from positions relative to the eye to the screen, or null.
 JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,jint size,jint id,jint mode,jint stride,jint block,jboolean ordered,
                                                jdouble x,jdouble y,jdouble z,jfloat margin,jboolean relative,jint part,jfloat far,jfloatArray seen){
-    constexpr int N=9;
-    if(!current || size<=0 || size%N || size>env->GetArrayLength(data)) return false;
-    auto& t=current->terrain;
-    auto& caps=current->caps;
+    if(!current || size<=0 || size%9 || size>env->GetArrayLength(data)) return false;
     float matrix[16];
     if(seen) env->GetFloatArrayRegion(seen,0,16,matrix);
-    const Terrain::View view(seen?matrix:nullptr);
-    const bool facing=margin>=0 && current->state.cull==1;
-    const bool detail=far<=0 || margin<0; // Below zero keeps every section as it is, to compare.
-    far=std::abs(far);
-    auto select=[&](Terrain::Arena& a){
-        GLuint table=t.table(caps,current->clock,a);
-        if(!table) return false;
-        current->stream.bind(a.memory.id,0);
-        current->state.uniform(block,table,0,Terrain::SLOTS*sizeof(Terrain::Entry));
-        return true;
-    };
-    // The other eye, and the next frame while nothing changed, draw the same commands.
-    // They leave a block of margin, so moving half a block does not matter.
-    struct Ready {
-        int id=0,part=-1;
-        bool facing=false;
-        float far=0;
-        double x=0,y=0,z=0;
-        GLuint index=0;
-        int bytes=0;
-        struct Part {int arena,from,n;};
-        std::vector<Part> parts;
-        // Which commands belong to one section, and where that is.
-        std::vector<Terrain::Place> places;
-        std::vector<Terrain::Command> commands;
-    };
-    static Ready lists[8];
-    static int next=0;
-    auto draw=[&](Ready& r){
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,r.index);
-        const GLenum type=r.bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT;
-        static std::vector<Terrain::Command> shown;
-        uint64_t triangles=0;
-        size_t place=0;
-        const double ox=relative?0:x,oy=relative?0:y,oz=relative?0:z;
-        for(auto& p:r.parts){
-            shown.clear();
-            for(int at=p.from;at<p.from+p.n;place++){
-                auto& s=r.places[place];
-                if(view.sees(float(s.x-ox),float(s.y-oy),float(s.z-oz)))
-                    shown.insert(shown.end(),r.commands.begin()+at,r.commands.begin()+s.to);
-                at=s.to;
-            }
-            if(shown.empty()) continue;
-            for(auto& c:shown) triangles+=c.count/3;
-            if(!select(*t.arenas[p.arena])) return false;
-            drawMany(*current,mode,type,r.bytes,shown.data(),int(shown.size()));
-        }
-        t.triangles[0]+=triangles;
-        if(r.part==1) t.triangles[1]+=triangles;
-        return true;
-    };
-    if(id && !ordered) for(auto& r:lists)
-        if(r.id==id && r.part==part && r.facing==facing && std::abs(r.far-far)<=far*.15f && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
-    auto* words=static_cast<jint*>(env->GetPrimitiveArrayCritical(data,nullptr));
-    if(!words) return false;
-    static std::vector<jint> kept;
-    kept.assign(words,words+size);
-    env->ReleasePrimitiveArrayCritical(data,words,JNI_ABORT);
-    const jint* all=kept.data();
-    for(auto& a:t.arenas){a->commands.clear();a->places.clear();}
-    for(int i=0;i<size;i+=N){
-        const jint* d=all+i;
-        if(d[0]<0 || d[0]>=int(t.sections.size()) || t.sections[d[0]].arena<0) return false;
-        auto& s=t.sections[d[0]];
-        auto& a=*t.arenas[s.arena];
-        Terrain::Entry next;
-        std::memcpy(next.v,d+5,sizeof(next.v));
-        if(a.table[s.slot]!=next){a.table[s.slot]=next;a.dirty=true;}
-        if(ordered) continue;
-        double where[3]={double(next.v[0]),double(next.v[1]),double(next.v[2])};
-        if(relative) for(int k=0;k<3;k++){float v;std::memcpy(&v,next.v+k,4);where[k]=v;}
-        struct Mark { // Runs however this section's turn ends.
-            Terrain::Arena& a;const double* at;
-            ~Mark(){
-                int to=int(a.commands.size());
-                if(to>(a.places.empty()?0:a.places.back().to)) a.places.push_back({to,at[0],at[1],at[2]});
-            }
-        } mark{a,where};
-        const bool known=s.sides.split && !d[3] && GLuint(d[4])==s.sides.first[Terrain::GROUPS]*6;
-        if(part==0 && !(known && s.sides.looks)) continue;
-        if(!known || (!facing && part<0)){
-            a.commands.push_back({GLuint(d[4]),1,GLuint(d[3]),GLint(s.at/stride),0});
-            continue;
-        }
-        float eye[3];
-        if(relative){
-            std::memcpy(eye,next.v,sizeof(eye));
-            for(auto& v:eye) v=-v;
-        }else{eye[0]=float(x-next.v[0]);eye[1]=float(y-next.v[1]);eye[2]=float(z-next.v[2]);}
-        bool distant=false;
-        float away=0;
-        if(far>0 && margin>=0){
-            for(float v:eye){float out=std::max({-v,v-16,0.f});away+=out*out;}
-            distant=away>far*far;
-        }
-        const bool divided=part>=0 && s.sides.looks;
-        const int level=detail?-1:Terrain::level(s.sides,away,far);
-        if(level>=0){
-            const auto* first=s.sides.lod[level];
-            if(part<=0) for(int side=0,from=-1;side<=Terrain::SIDES;side++){
-                if(side<Terrain::SIDES && first[side]==first[side+1]) continue;
-                const bool draw=side<Terrain::SIDES && (!facing || Terrain::visible(s.sides,side,eye,margin+4));
-                if(draw && from<0) from=side;
-                if(draw || from<0) continue;
-                const GLuint n=first[side]-first[from];
-                // Counting from its own start keeps the indices inside what the game prepared.
-                a.commands.push_back({n*6,1,0,GLint(s.at/stride+first[from]*4),0});
-                from=-1;
-            }
-            // Plants stay until they are about as small as the simplest copy's blocks.
-            if(level>0 || !s.sides.looks || part==0) continue;
-        }
-        for(int g=0,from=-1;g<=Terrain::GROUPS;g++){
-            const bool end=g==Terrain::GROUPS;
-            if(!end && s.sides.first[g]==s.sides.first[g+1]) continue;
-            bool draw=!end && (!facing || Terrain::visible(s.sides,Terrain::sideOf(g),eye,margin));
-            if(draw && divided){
-                const int look=Terrain::lookOf(g);
-                if(level>=0) draw=look==Terrain::HOLES;
-                else draw=look==Terrain::SOLID?part==0:look==Terrain::LEAF?part==(distant?0:1):
-                     look==Terrain::INNER?part==1 && !distant:part==1;
-            }
-            if(draw && from<0) from=g;
-            if(draw || from<0) continue;
-            GLuint first=s.sides.first[from],n=s.sides.first[g]-first;
-            if(n) a.commands.push_back({n*6,1,first*6,GLint(s.at/stride),0});
-            from=-1;
-        }
-    }
-    if(ordered){
-        // Join neighbours that use the same buffers. One call keeps their order.
-        static std::vector<Terrain::Command> run;
-        run.clear();
-        int arena=-1,bytes=0;
-        GLuint index=0;
-        auto flush=[&]{
-            if(!run.empty()) drawMany(*current,mode,bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,bytes,run.data(),int(run.size()));
-            run.clear();
-        };
-        // Far water is flat, so its sections do not cover each other. Those in a row are drawn
-        // one shared buffer after the other instead of changing buffers for each.
-        static std::vector<std::vector<Terrain::Command>> flat;
-        flat.resize(t.arenas.size());
-        static std::vector<int> used;
-        auto spread=[&]{
-            if(used.empty()) return true;
-            flush();
-            if(t.quads.id!=index) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index=t.quads.id);
-            bytes=2;
-            bool fine=true;
-            for(int a:used){
-                if(fine && a!=arena && (fine=select(*t.arenas[a]))) arena=a;
-                if(fine){run.swap(flat[a]);flush();}
-                flat[a].clear();
-            }
-            used.clear();
-            return fine;
-        };
-        for(int i=0;i<size;i+=N){
-            const jint* d=all+i;
-            float at[3];
-            if(relative) std::memcpy(at,d+5,sizeof(at));
-            else{at[0]=float(d[5]-x);at[1]=float(d[6]-y);at[2]=float(d[7]-z);}
-            if(!view.sees(at[0],at[1],at[2])) continue;
-            auto& s=t.sections[d[0]];
-            float away=0;
-            for(float v:at){float out=std::max({v,-16-v,0.f});away+=out*out;}
-            const int level=detail || at[1]>-16?-1:Terrain::level(s.sides,away,far);
-            if(level>=0 && t.index(caps)){
-                const auto* first=s.sides.lod[level];
-                const GLuint n=first[Terrain::SIDES]-first[0];
-                if(!n) continue;
-                t.triangles[0]+=n*2;
-                if(flat[s.arena].empty()) used.push_back(s.arena);
-                flat[s.arena].push_back({n*6,1,0,GLint(s.at/stride+first[0]*4),0});
-                continue;
-            }
-            if(!spread()) return false;
-            t.triangles[0]+=d[4]/3;
-            GLuint buffer=GLuint(d[1]),first=GLuint(d[3]);
-            if(d[1]<0){ // Sorted indices in a shared buffer.
-                int id=-1-d[1];
-                if(id>=int(t.sections.size()) || t.sections[id].arena<0) return false;
-                buffer=t.arenas[t.sections[id].arena]->memory.id;
-                first+=GLuint(t.sections[id].at/d[2]);
-            }
-            if(s.arena!=arena || buffer!=index || d[2]!=bytes) flush();
-            if(s.arena!=arena){
-                if(!select(*t.arenas[s.arena])) return false;
-                arena=s.arena;
-            }
-            if(buffer!=index) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index=buffer);
-            bytes=d[2];
-            run.push_back({GLuint(d[4]),1,first,GLint(s.at/stride),0});
-        }
-        if(!spread()) return false;
-        flush();
-        return true;
-    }
-    // Opaque draws share Minecraft's one index buffer.
-    auto& r=lists[next++%8];
-    r.id=id;r.part=part;r.far=far;r.facing=facing;r.x=x;r.y=y;r.z=z;
-    r.index=GLuint(all[1]);r.bytes=all[2];
-    r.parts.clear();r.commands.clear();r.places.clear();
-    for(size_t i=0;i<t.arenas.size();i++){
-        auto& list=t.arenas[i]->commands;
-        if(list.empty()) continue;
-        r.parts.push_back({int(i),int(r.commands.size()),int(list.size())});
-        r.commands.insert(r.commands.end(),list.begin(),list.end());
-        const int from=r.parts.back().from;
-        for(auto& p:t.arenas[i]->places) r.places.push_back({from+p.to,p.x,p.y,p.z});
-    }
-    return draw(r);
+    return drawSections([&](jint* out){env->GetIntArrayRegion(data,0,size,out);return true;},
+        size,id,mode,stride,block,ordered,x,y,z,margin,relative,part,far,seen?matrix:nullptr);
+}
+// Chunk sections of Minecraft versions that call OpenGL themselves, see classic.h.
+JNIEXPORT jlong JNICALL GPU(sectionUpload)(JNIEnv*,jclass,jint kind){return classic.begin(kind);}
+JNIEXPORT jboolean JNICALL GPU(shapesBegin)(JNIEnv*,jclass,jint part){return shapes.begin(part);}
+JNIEXPORT jboolean JNICALL GPU(shapesEnd)(JNIEnv*,jclass){return shapes.end();}
+JNIEXPORT jboolean JNICALL GPU(shapesReady)(JNIEnv*,jclass,jint part){return shapes.ready(part);}
+JNIEXPORT jboolean JNICALL GPU(shapesReplay)(JNIEnv*,jclass,jint part){return shapes.replay(part);}
+JNIEXPORT void JNICALL GPU(sectionsOff)(JNIEnv*,jclass){classic.stop();}
+JNIEXPORT jboolean JNICALL GPU(classicSections)(JNIEnv* env,jclass,jintArray data,jint size,jint id,jboolean ordered,
+                                                  jdouble x,jdouble y,jdouble z,jfloat pixels){
+    if(!current || size<0 || size%9 || size>env->GetArrayLength(data)) return false;
+    return classic.draw([&](jint* out){env->GetIntArrayRegion(data,0,size,out);return true;},size,id,ordered,x,y,z,pixels);
 }
 JNIEXPORT jboolean JNICALL GPU(copy)(JNIEnv*,jclass,jint src,jlong from,jint dst,jlong to,jlong bytes){
     if(current) current->settle();

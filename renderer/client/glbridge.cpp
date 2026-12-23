@@ -22,8 +22,15 @@
 #define NOTE(...) (std::fprintf(stderr,"VoxyGL " __VA_ARGS__),std::fputc('\n',stderr))
 #endif
 
+#include "shadow.h"
 bool foreignState=false,foreignCode=false;
+Shadow shadow;
 bool drawBatch(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n,const GLint* base); // gpu.cpp
+// Chunk sections go to the large shared buffers of terrain.h, see classic.h.
+bool sectionData(GLenum target,GLsizeiptr size,const void* data);
+bool sectionWhole();
+void sectionsGone(GLsizei n,const GLuint* ids);
+void sectionProgram(GLuint program,const std::string& vertex,const std::string& fragment);
 namespace {
 using Convert=char*(*)(const char*,int);
 Convert converter=nullptr;
@@ -48,31 +55,31 @@ template<class T> T real(const char* name){return reinterpret_cast<T>(dlsym(libr
 // Same call, same meaning. Only tell the renderer that shared state changed.
 #define PASS(name,params,args) void name params { foreignState=true; ::name args; }
 namespace shared {
-PASS(glActiveTexture,(GLenum a),(a))
-PASS(glBindTexture,(GLenum a,GLuint b),(a,b))
+void glActiveTexture(GLenum a){foreignState=true;shadow.unit=int(a-GL_TEXTURE0);::glActiveTexture(a);}
+void glBindTexture(GLenum a,GLuint b){foreignState=true;if(a==GL_TEXTURE_2D && shadow.unit<4) shadow.state.textures[shadow.unit]=b;else shadow.stop("glBindTexture");::glBindTexture(a,b);}
 PASS(glBindSampler,(GLuint a,GLuint b),(a,b))
-PASS(glBindFramebuffer,(GLenum a,GLuint b),(a,b))
-PASS(glBindVertexArray,(GLuint a),(a))
+void glBindFramebuffer(GLenum a,GLuint b){foreignState=true;if(a!=GL_READ_FRAMEBUFFER) shadow.framebuffer=b;::glBindFramebuffer(a,b);}
+void glBindVertexArray(GLuint a){foreignState=true;shadow.bindArray(a);::glBindVertexArray(a);}
 PASS(glBindBufferBase,(GLenum a,GLuint b,GLuint c),(a,b,c))
 PASS(glBindBufferRange,(GLenum a,GLuint b,GLuint c,GLintptr d,GLsizeiptr e),(a,b,c,d,e))
-PASS(glUseProgram,(GLuint a),(a))
+void glUseProgram(GLuint a){foreignState=true;shadow.use(a);::glUseProgram(a);}
 PASS(glViewport,(GLint a,GLint b,GLsizei c,GLsizei d),(a,b,c,d))
-PASS(glScissor,(GLint a,GLint b,GLsizei c,GLsizei d),(a,b,c,d))
-PASS(glColorMask,(GLboolean a,GLboolean b,GLboolean c,GLboolean d),(a,b,c,d))
-PASS(glDepthMask,(GLboolean a),(a))
-PASS(glDepthFunc,(GLenum a),(a))
-PASS(glCullFace,(GLenum a),(a))
+void glScissor(GLint a,GLint b,GLsizei c,GLsizei d){foreignState=true;shadow.stop("glScissor");::glScissor(a,b,c,d);}
+void glColorMask(GLboolean a,GLboolean b,GLboolean c,GLboolean d){foreignState=true;auto& m=shadow.state.color;m[0]=a;m[1]=b;m[2]=c;m[3]=d;::glColorMask(a,b,c,d);}
+void glDepthMask(GLboolean a){foreignState=true;shadow.state.mask=a;::glDepthMask(a);}
+void glDepthFunc(GLenum a){foreignState=true;shadow.state.func=GLint(a);::glDepthFunc(a);}
+void glCullFace(GLenum a){foreignState=true;shadow.stop("glCullFace");::glCullFace(a);}
 PASS(glFrontFace,(GLenum a),(a))
-PASS(glBlendFunc,(GLenum a,GLenum b),(a,b))
-PASS(glBlendFuncSeparate,(GLenum a,GLenum b,GLenum c,GLenum d),(a,b,c,d))
-PASS(glBlendEquation,(GLenum a),(a))
-PASS(glBlendEquationSeparate,(GLenum a,GLenum b),(a,b))
+void glBlendFunc(GLenum a,GLenum b){foreignState=true;auto& s=shadow.state;s.src=s.srcA=GLint(a);s.dst=s.dstA=GLint(b);::glBlendFunc(a,b);}
+void glBlendFuncSeparate(GLenum a,GLenum b,GLenum c,GLenum d){foreignState=true;auto& s=shadow.state;s.src=GLint(a);s.dst=GLint(b);s.srcA=GLint(c);s.dstA=GLint(d);::glBlendFuncSeparate(a,b,c,d);}
+void glBlendEquation(GLenum a){foreignState=true;shadow.state.equation=GLint(a);::glBlendEquation(a);}
+void glBlendEquationSeparate(GLenum a,GLenum b){foreignState=true;shadow.state.equation=GLint(a);if(a!=b) shadow.stop("glBlendEquationSeparate");::glBlendEquationSeparate(a,b);}
 PASS(glPixelStorei,(GLenum a,GLint b),(a,b))
-PASS(glPolygonOffset,(GLfloat a,GLfloat b),(a,b))
+void glPolygonOffset(GLfloat a,GLfloat b){foreignState=true;shadow.state.factor=a;shadow.state.units=b;::glPolygonOffset(a,b);}
 PASS(glDeleteTextures,(GLsizei a,const GLuint* b),(a,b))
 PASS(glDeleteFramebuffers,(GLsizei a,const GLuint* b),(a,b))
-PASS(glDeleteProgram,(GLuint a),(a))
-PASS(glDeleteBuffers,(GLsizei a,const GLuint* b),(a,b))
+void glDeleteProgram(GLuint a){foreignState=true;shadow.unlinked(a);::glDeleteProgram(a);}
+void glDeleteBuffers(GLsizei a,const GLuint* b){foreignState=true;sectionsGone(a,b);::glDeleteBuffers(a,b);}
 }
 // GLES has no switch for these. Enabling one would only leave an error behind.
 bool known(GLenum cap){
@@ -85,8 +92,18 @@ bool known(GLenum cap){
         default: return false;
     }
 }
-void enable(GLenum cap){if(known(cap)){foreignState=true;glEnable(cap);}}
-void disable(GLenum cap){if(known(cap)){foreignState=true;glDisable(cap);}}
+void noteCap(GLenum cap,GLboolean on){
+    switch(cap){
+        case GL_BLEND: shadow.state.blend=on;break;
+        case GL_CULL_FACE: shadow.state.cull=on;break;
+        case GL_DEPTH_TEST: shadow.state.test=on;break;
+        case GL_POLYGON_OFFSET_FILL: shadow.state.offset=on;break;
+        case GL_SCISSOR_TEST: if(on) shadow.stop("state");break; // It is off while noting.
+        default: shadow.stop("state");
+    }
+}
+void enable(GLenum cap){if(known(cap)){foreignState=true;noteCap(cap,1);glEnable(cap);}}
+void disable(GLenum cap){if(known(cap)){foreignState=true;noteCap(cap,0);glDisable(cap);}}
 GLboolean isEnabled(GLenum cap){return known(cap)?glIsEnabled(cap):GLboolean(0);}
 
 const GLubyte* getString(GLenum name){
@@ -118,6 +135,7 @@ void getIntegerv(GLenum name,GLint* out){
 
 void bindBuffer(GLenum target,GLuint id){
     if(target==GL_PIXEL_UNPACK_BUFFER || target==GL_PIXEL_PACK_BUFFER) foreignState=true;
+    shadow.bindBuffer(target,id);
     glBindBuffer(target,id);
 }
 // Default uniform values, which glsl.cpp leaves in comments. Set them after linking.
@@ -137,6 +155,20 @@ void linkProgram(GLuint program){
     glGetAttachedShaders(program,4,&count,shaders);
     GLint old=0,ok=0;
     glGetProgramiv(program,GL_LINK_STATUS,&ok);
+    if(ok){
+        shadow.linked(program);
+        std::string text[2];
+        for(int i=0;i<count;i++){
+            GLint type=0,length=0;
+            glGetShaderiv(shaders[i],GL_SHADER_TYPE,&type);
+            glGetShaderiv(shaders[i],GL_SHADER_SOURCE_LENGTH,&length);
+            auto& s=text[type==GL_FRAGMENT_SHADER];
+            s.resize(std::max(length,1));
+            glGetShaderSource(shaders[i],length,nullptr,s.data());
+            s.resize(std::strlen(s.c_str()));
+        }
+        sectionProgram(program,text[0],text[1]);
+    }
     if(!ok || defaults.empty()) return;
     glGetIntegerv(GL_CURRENT_PROGRAM,&old);
     glUseProgram(program);
@@ -199,12 +231,56 @@ void shaderSource(GLuint shader,GLsizei count,const GLchar* const* text,const GL
             line=end?const_cast<char*>(end)+1:nullptr;
         }
     }
+    if(type==GL_VERTEX_SHADER && converted && *converted!='!' && std::strstr(converted,"in ivec2 UV2;")
+        && (std::strstr(converted,"uniform vec3 ChunkOffset;") || std::strstr(converted,"uniform vec3 ModelOffset;"))){
+        // Shared section buffers keep the section's slot above the light value.
+        std::string s=converted;
+        for(size_t at=s.find("void main");(at=s.find("UV2",at))!=std::string::npos;at+=11) s.replace(at,3,"(UV2 & 255)");
+        std::free(converted);
+        converted=strdup(s.c_str());
+    }
     const char* use=converted && *converted!='!'?converted:source.c_str();
     if(converted && *converted=='!') NOTE("Shader not converted: %.900s",converted+1);
     keepDefaults(shader,use);
     glShaderSource(shader,1,&use,nullptr);
     std::free(converted);
 }
+void bufferData(GLenum target,GLsizeiptr size,const void* data,GLenum usage){
+    if(shadow.noting() && shapeData(target,size,data,usage)) return;
+    if(target==GL_ARRAY_BUFFER) shapeOwn(shadow.buffer);
+    if(sectionData(target,size,data)) size=0,data=nullptr;
+    glBufferData(target,size,data,usage);
+}
+void bufferSubData(GLenum target,GLintptr at,GLsizeiptr size,const void* data){
+    if(!at && sectionData(target,size,data)) return;
+    // 1.21.5 keeps the buffers that it fills again and again.
+    if(shadow.noting()){
+        if(at) shadow.stop("state");
+        else if(shapeData(target,size,data,0)) return;
+    }
+    if(target==GL_ARRAY_BUFFER) shapeFill(shadow.buffer,target);
+    // The buffer itself may be empty, because its last data went to the shared ones.
+    if(!at && sectionWhole()) glBufferData(target,size,data,GL_STATIC_DRAW);
+    else glBufferSubData(target,at,size,data);
+}
+void bufferNote(){if(shadow.noting()) shadow.stop("bufferNote");}
+void attribute(GLuint i,GLint size,GLenum type,bool normal,bool whole,GLsizei stride,const void* at){
+    if(i>=16){shadow.stop("state");return;}
+    auto& a=shadow.array->attributes[i];
+    a={a.on,normal,whole,size,type,stride,reinterpret_cast<GLintptr>(at),shadow.buffer};
+}
+void drawElements(GLenum mode,GLsizei count,GLenum type,const void* at){
+    if(shadow.noting() && shapeDraw(mode,count,type,at)) return;
+    glDrawElements(mode,count,type,at);
+}
+void drawArrays(GLenum mode,GLint first,GLsizei count){bufferNote();glDrawArrays(mode,first,count);}
+void uniform1i(GLint at,GLint v){shadow.set(at,2,1,&v);glUniform1i(at,v);}
+void uniform1f(GLint at,GLfloat v){shadow.set(at,1,1,&v);glUniform1f(at,v);}
+#define UNIFORM(name,type,kind,size) void u##name(GLint at,GLsizei n,const type* v){shadow.set(at,kind,(size)*n,v);if(n>1) shadow.stop("UNIFORM");gl##name(at,n,v);}
+UNIFORM(Uniform1fv,GLfloat,1,1) UNIFORM(Uniform2fv,GLfloat,1,2) UNIFORM(Uniform3fv,GLfloat,1,3) UNIFORM(Uniform4fv,GLfloat,1,4)
+UNIFORM(Uniform1iv,GLint,2,1) UNIFORM(Uniform2iv,GLint,2,2) UNIFORM(Uniform3iv,GLint,2,3) UNIFORM(Uniform4iv,GLint,2,4)
+#define MATRIX(name,size) void u##name(GLint at,GLsizei n,GLboolean flip,const GLfloat* v){shadow.set(at,3,(size)*n,v);if(n>1 || flip) shadow.stop("MATRIX");gl##name(at,n,flip,v);}
+MATRIX(UniformMatrix2fv,4) MATRIX(UniformMatrix3fv,9) MATRIX(UniformMatrix4fv,16)
 void bindFragDataLocation(GLuint,GLuint,const char*){} // One output is always zero in GLES.
 void clearDepth(double v){glClearDepthf(float(v));}
 void depthRange(double a,double b){glDepthRangef(float(a),float(b));}
@@ -248,17 +324,23 @@ void setAttribute(GLuint i,GLint size,GLenum type,GLboolean norm,GLboolean integ
 }
 void attribPointer(GLuint i,GLint size,GLenum type,GLboolean norm,GLsizei stride,const void* at){
     glVertexAttribPointer(i,size,type,norm,stride,at);
+    attribute(i,size,type,norm,false,stride,at);
     setAttribute(i,size,type,norm,0,stride,at);
 }
 void attribIPointer(GLuint i,GLint size,GLenum type,GLsizei stride,const void* at){
     glVertexAttribIPointer(i,size,type,stride,at);
+    attribute(i,size,type,false,true,stride,at);
     setAttribute(i,size,type,0,1,stride,at);
 }
-void enableAttrib(GLuint i){glEnableVertexAttribArray(i);if(moves() && i<16) layout()[i].on=1;}
-void disableAttrib(GLuint i){glDisableVertexAttribArray(i);if(moves() && i<16) layout()[i].on=0;}
+void enableAttrib(GLuint i){if(i<16) shadow.array->attributes[i].on=true;glEnableVertexAttribArray(i);if(moves() && i<16) layout()[i].on=1;}
+void disableAttrib(GLuint i){if(i<16) shadow.array->attributes[i].on=false;glDisableVertexAttribArray(i);if(moves() && i<16) layout()[i].on=0;}
 void deleteArrays(GLsizei n,const GLuint* ids){
     foreignState=true;
-    for(GLsizei i=0;i<n;i++) layouts.erase(ids[i]);
+    for(GLsizei i=0;i<n;i++) if(ids[i]){
+        layouts.erase(ids[i]);
+        if(shadow.arrayId==ids[i]) shadow.bindArray(0);
+        shadow.arrays.erase(ids[i]);
+    }
     glDeleteVertexArrays(n,ids);
 }
 void moveAttributes(const Layout& from,GLint base){
@@ -272,6 +354,7 @@ void moveAttributes(const Layout& from,GLint base){
     }
 }
 void multiDrawBase(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n,const GLint* base){
+    bufferNote();
     static const auto direct=moves()?nullptr:real<decltype(&glDrawElementsBaseVertex)>("glDrawElementsBaseVertex");
     if(direct){
         if(n>=8 && drawBatch(mode,count,type,first,n,base)) return;
@@ -292,9 +375,11 @@ void drawBase(GLenum mode,GLsizei count,GLenum type,const void* first,GLint base
     multiDrawBase(mode,&count,type,&first,1,&base);
 }
 void multiDrawElements(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n){
+    bufferNote();
     for(GLsizei i=0;i<n;i++) if(count[i]>0) glDrawElements(mode,count[i],type,first[i]);
 }
 void multiDrawArrays(GLenum mode,const GLint* first,const GLsizei* count,GLsizei n){
+    bufferNote();
     for(GLsizei i=0;i<n;i++) if(count[i]>0) glDrawArrays(mode,first[i],count[i]);
 }
 // Desktop code may pick any pair of formats. GLES wants matching ones.
@@ -447,7 +532,11 @@ const Entry TABLE[]={
     SHARED(glDeleteFramebuffers),SHARED(glDeleteProgram),SHARED(glDeleteBuffers),SHARED(glPixelStorei),SHARED(glPolygonOffset),OWN("glBindBuffer",bindBuffer),
     OWN("glEnable",enable),OWN("glDisable",disable),OWN("glIsEnabled",isEnabled),
     OWN("glGetString",getString),OWN("glGetStringi",getStringi),OWN("glGetIntegerv",getIntegerv),
-    OWN("glShaderSource",shaderSource),OWN("glLinkProgram",linkProgram),OWN("glBindFragDataLocation",bindFragDataLocation),
+    OWN("glDrawElements",drawElements),OWN("glDrawArrays",drawArrays),OWN("glUniform1i",uniform1i),OWN("glUniform1f",uniform1f),
+    OWN("glUniform1fv",uUniform1fv),OWN("glUniform2fv",uUniform2fv),OWN("glUniform3fv",uUniform3fv),OWN("glUniform4fv",uUniform4fv),
+    OWN("glUniform1iv",uUniform1iv),OWN("glUniform2iv",uUniform2iv),OWN("glUniform3iv",uUniform3iv),OWN("glUniform4iv",uUniform4iv),
+    OWN("glUniformMatrix2fv",uUniformMatrix2fv),OWN("glUniformMatrix3fv",uUniformMatrix3fv),OWN("glUniformMatrix4fv",uUniformMatrix4fv),
+    OWN("glBufferData",bufferData),OWN("glBufferSubData",bufferSubData),OWN("glShaderSource",shaderSource),OWN("glLinkProgram",linkProgram),OWN("glBindFragDataLocation",bindFragDataLocation),
     OWN("glClearDepth",clearDepth),OWN("glDepthRange",depthRange),OWN("glDrawBuffer",drawBuffer),
     OWN("glMapBuffer",mapBuffer),OWN("glGetBufferSubData",getBufferSubData),
     OWN("glVertexAttribPointer",attribPointer),OWN("glVertexAttribIPointer",attribIPointer),

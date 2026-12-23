@@ -193,6 +193,8 @@ public final class Gles implements AutoCloseable {
     public static native void releaseBuffer(int id);
     public static native int texture(int format,int width,int height,int layers,int levels,boolean cube);
     public static native void releaseTexture(int id);
+    /** Copies a list of small numbers to a picture 1024 wide, or with no bytes gives the last one. */
+    public static native int faces(int buffer,int bytes);
     public static native boolean packLayers(int array,int width,int height,int a,int b,int c);
     public static native int sampler(boolean u,boolean v,boolean min,boolean mag,float maxLod,int anisotropy);
     public static native void releaseSampler(int id);
@@ -207,6 +209,16 @@ public final class Gles implements AutoCloseable {
     public static native int copySection(int id,long size);
     public static native boolean drawSections(int[] draws,int size,int id,int mode,int stride,int block,boolean ordered,
         double x,double y,double z,float margin,boolean relative,int part,float far,float[] view);
+    /** Zero ends an upload. -1 leaves out what comes until -2. */
+    public static native long sectionUpload(int kind);
+    public static native void sectionsOff();
+    // Notes what is drawn between these two, to draw it again for the other eye. See shapes.h.
+    public static native boolean shapesBegin(int part);
+    public static native boolean shapesEnd();
+    public static native boolean shapesReady(int part);
+    public static native boolean shapesReplay(int part);
+    public static native boolean classicSections(int[] sections,int size,int id,boolean ordered,double x,double y,double z,float pixels);
+    public static native void blockAtlas(int texture);
     public static native void atlas(int texture,int width,int height);
     public static native boolean copy(int src,long from,int dst,long to,long size);
     public static native ByteBuffer map(int id,long offset,long bytes,boolean read,boolean write);

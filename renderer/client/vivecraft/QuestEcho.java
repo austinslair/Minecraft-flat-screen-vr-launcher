@@ -32,10 +32,9 @@ public final class QuestEcho {
     private static int recorded;
     private static double cost;
     private static Object world;
-    static boolean self;
     private static boolean repeatable(class_4604 both){
         var game=class_310.method_1551();
-        return crowded && complete && !Echo.broken && !self && recorded==QuestLoop.frame()-1 && world==game.field_1687
+        return crowded && complete && !Echo.broken && !QuestTicks.self && recorded==QuestLoop.frame()-1 && world==game.field_1687
             && QuestLoop.smooth() && game.field_1724!=null && !game.field_1724.method_5765()
             && far(eye[0],here)<1 && QuestCull.holds(found,both)
             && RenderSystem.getDevice().createCommandEncoder() instanceof Echo.Keeper notes && notes.ready(0);
@@ -57,7 +56,7 @@ public final class QuestEcho {
             eye[1]=here.clone();
             stage=LEFT;
             if(again) return both;
-            Echo.turn[0]++;self=complete=false;
+            Echo.turn[0]++;QuestTicks.self=complete=false;
             eye[0]=here.clone();
             if(crowded) return QuestCull.roomy(both,found);
             found.zero();
@@ -71,7 +70,7 @@ public final class QuestEcho {
     /** True when this eye needs no list of mobs and chests. */
     public static boolean skip(){return stage==RIGHT || again;}
     public static void particles(class_702 engine,class_11943 out,class_4604 frustum,class_4184 camera,float partial){
-        if(stage!=RIGHT) engine.method_74283(out,frustum,camera,QuestTicks.particlePart(partial));
+        if(stage!=RIGHT) engine.method_74283(out,frustum,camera,partial);
     }
     // The outline of a glowing mob goes to a picture of its own.
     private static boolean glowing(){

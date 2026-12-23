@@ -2,6 +2,7 @@
 Only generated files in the build directory are changed. No game code is shipped.
 """
 import sys, subprocess
+from older import ticks
 from pathlib import Path
 
 version=sys.argv[1]
@@ -61,8 +62,11 @@ run('javac','--release','21','-proc:none','-cp',f'{classes}:{cp}','-d',classes/'
 print('Compiled Voxy GLES for',version,flush=True)
 run(sys.executable,src/'vivecraft/resolve.py',dst,version)
 vr=dst/'vivecraft'
+fast=dst/'QuestTicks.java'
+fast.write_text(ticks((src/'vivecraft/QuestTicks.java').read_text(),version))
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{dst}/libraries/*','-d',vr/'classes',
-    *(src/'vivecraft'/(name+'.java') for name in ('QuestStartup','QuestEyes','QuestGraphics','QuestFrame','QuestProvider','QuestItems','QuestCull','TouchInput','QuestRenderer')),src/'QuestLoop.java')
+    *(src/'vivecraft'/(name+'.java') for name in ('QuestStartup','QuestEyes','QuestGraphics','QuestFrame','QuestProvider','QuestItems','QuestCull','QuestBuild','QuestTerrain','TouchInput','QuestRenderer')+(('QuestEcho',) if version=='1.21.10' else ())),fast,src/'older/SectionValues.java',src/'QuestLoop.java',
+    *(src/'older'/(name+'.java') for name in (('QuestShapes','Shapes') if version=='1.21.8' else ())))
 print('Compiled Vivecraft bindings',version,flush=True)
 import shutil
 (vr/'classes/fabric.mod.json').write_text('{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","entrypoints":{"preLaunch":["dev.voxyquest.vivecraft.QuestStartup"]},"depends":{"vivecraft":"*"}}')

@@ -253,11 +253,15 @@ final class Pass implements RenderPass, Echo.Player {
             depth,blend==null?-1:factor(blend.sourceColor()),blend==null?0:factor(blend.destColor()),
             blend==null?0:factor(blend.sourceAlpha()),blend==null?0:factor(blend.destAlpha()));
     }
+    // The clouds' faces, three bytes each. See Gles.faces.
+    private static VoxyDevice.Buffer cloudList;
+    private static int cloudChanges,cloudBytes,facesUsed;
     private void bindResources(Programs.Program program){
         if(uniformsDirty) for(var u:uniforms.entrySet()){
             var s=u.getValue();
             int block=program.location(u.getKey(),true);
             if(block>=0) Gles.uniform(block,encoder.buffer(s).id(),s.offset(),s.length());
+            else if(u.getKey().equals("CloudFaces")) rebind=true;
         }
         uniformsDirty=false;
         if(!rebind) return;
@@ -281,6 +285,15 @@ final class Pass implements RenderPass, Echo.Player {
             int kind=(texture.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0
                 ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;
             Gles.bind(program.assign(location,slot),slot++,kind,texture.id(),binding.sampler.id);
+        }
+        var faces=uniforms.get("CloudFaces");
+        int location=faces==null?-1:program.location("CloudFaces",false);
+        if(location>=0){
+            var list=encoder.buffer(faces);
+            // Only what the draw reads. A new list comes in another buffer.
+            boolean same=cloudList==list && cloudChanges==list.changes && cloudBytes>=facesUsed;
+            if(!same){cloudList=list;cloudChanges=list.changes;cloudBytes=facesUsed;encoder.flushUploads();}
+            Gles.bind(program.assign(location,slot),slot,0x0de1,Gles.faces(same?0:list.id(),same?0:(int)Math.min(facesUsed,list.size())),0);
         }
     }
     // All callers have checked the owning thread. Whole vertex/index
@@ -431,6 +444,7 @@ final class Pass implements RenderPass, Echo.Player {
         if(first<0 || count<0 || ((long)first+count)*indexType.c>index.size())
             throw new IllegalArgumentException("Index buffer range");
         if(waiting && batch==null && isEye(color) && finished()) return;
+        facesUsed=(first+count)/2; // Six indices for each.
         if(batch==null){if(!prepare(base)) return;}
         else if(vertex!=batchVertex){
             // drawMultipleIndexed always uses base zero and one pipeline.
@@ -482,16 +496,19 @@ final class Pass implements RenderPass, Echo.Player {
             out[n+8]=program.sectionOffset?0:values.getInt(at+64);
             n+=9;
         }
+        inWorld=!program.sectionOffset;
         uniforms.put(name,first); // What all sections share: the camera and the atlas size.
         return submit(program,out,n,ordered,0);
     }
     // The same from plain arrays, which hold the whole layer already.
     private boolean layer(SectionDraws<?> s,Programs.Program program,GpuBuffer shared,VertexFormat.a type,Object context){
         int count=s.length;
-        if(program.sectionOffset || !(context instanceof GpuBufferSlice[] common) || common.length==0) return false;
+        if(!(context instanceof GpuBufferSlice[] common) || common.length==0) return false;
+        String name=program.sectionOffset?"DynamicTransforms":"ChunkSection";
+        inWorld=true;
         int sharedId=whole(shared);
         if(s.packedSize>0 && s.packedSize==count*9 && s.packedChanges==SectionDraws.changes && s.packedIndex==sharedId && s.packedReversed==s.reversed){
-            uniforms.put("ChunkSection",common[0]);
+            uniforms.put(name,common[0]);
             return submit(program,s.packed,s.packedSize,s.ordered,s.packedId);
         }
         if(s.packed==null || s.packed.length<count*9) s.packed=new int[Math.max(count*9,2304)*5/4];
@@ -513,7 +530,7 @@ final class Pass implements RenderPass, Echo.Player {
             n+=9;
         }
         s.packed(n);s.packedChanges=SectionDraws.changes;s.packedIndex=sharedId;s.packedReversed=s.reversed;s.ordered=ordered;
-        uniforms.put("ChunkSection",common[0]);
+        uniforms.put(name,common[0]);
         return submit(program,out,n,ordered,s.packedId);
     }
     // The shader puts the eye at zero, moved by the model view matrix. View bobbing and the
@@ -533,6 +550,12 @@ final class Pass implements RenderPass, Echo.Player {
         if(matrix==null) return;
         int at=(int)section.offset();
         if(!relative){
+            if(!uniforms.containsKey("ChunkSection")){
+                int c=at+96; // The camera in the texture matrix, see older/SectionValues.java.
+                eyeX=matrix.getFloat(c)*4096.+matrix.getFloat(c+16)+matrix.getFloat(c+32);
+                eyeY=matrix.getFloat(c+4)*4096.+matrix.getFloat(c+20)+matrix.getFloat(c+36);
+                eyeZ=matrix.getFloat(c+8)*4096.+matrix.getFloat(c+24)+matrix.getFloat(c+40);
+            }else{
             var globals=uniforms.get("Globals");
             var camera=globals==null?null:((VoxyDevice.Buffer)globals.buffer()).known();
             if(camera==null) return;
@@ -540,6 +563,7 @@ final class Pass implements RenderPass, Echo.Player {
             eyeX=camera.getInt(c)-(double)camera.getFloat(c+16);
             eyeY=camera.getInt(c+4)-(double)camera.getFloat(c+20);
             eyeZ=camera.getInt(c+8)-(double)camera.getFloat(c+24);
+            }
         }
         float moved=Math.abs(matrix.getFloat(at+48))+Math.abs(matrix.getFloat(at+52))+Math.abs(matrix.getFloat(at+56));
         // Something other than looking around, such as a map drawn from above.
@@ -556,6 +580,7 @@ final class Pass implements RenderPass, Echo.Player {
             VIEW[c*4+r]=sum;
         }
     }
+    private boolean inWorld; // The list holds places in the world, not distances.
     private boolean draw(Programs.Program program,boolean relative,int[] out,int n,boolean ordered,int id,int part){
         uniformsDirty=rebind=true;
         configure(program.id);
@@ -578,12 +603,13 @@ final class Pass implements RenderPass, Echo.Player {
     private boolean submit(Programs.Program program,int[] out,int n,boolean ordered,int id){
         if(program.location("VoxySections",true)<0) return false;
         encoder.flushUploads();
-        findEye(program.sectionOffset);
+        boolean relative=!inWorld;
+        findEye(relative);
         boolean drawn;
         // What has no holes goes first and hides what is behind it.
         if(program.solid!=null && !ordered && PARTS)
-            drawn=draw(program.solid,program.sectionOffset,out,n,false,id,0) && draw(program,program.sectionOffset,out,n,false,id,1);
-        else drawn=draw(program,program.sectionOffset,out,n,ordered,id,-1);
+            drawn=draw(program.solid,relative,out,n,false,id,0) && draw(program,relative,out,n,false,id,1);
+        else drawn=draw(program,relative,out,n,ordered,id,-1);
         applied=null;boundFormat=null;boundVertex=null;
         uniformsDirty=rebind=true;
         if(!drawn) throw new IllegalStateException("Terrain batch failed");
