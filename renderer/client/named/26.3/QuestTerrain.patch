@@ -1,0 +1,26 @@
+--- a/QuestTerrain.java
++++ b/QuestTerrain.java
+@@ -31,7 +31,7 @@
+             if(slices==null) slices=SectionValues.each(values,length,frame.view,frame.x,frame.y,frame.z,frame.atlas);
+             var slice=slices[i];
+             return new RenderPass.Draw<>(0,(com.mojang.renderpearl.api.buffers.GpuBuffer)vertices[i],(com.mojang.renderpearl.api.buffers.GpuBuffer)indices[i],
+-                (com.mojang.renderpearl.api.pipeline.IndexType)types[i],0,counts[i],0,(ignored,out)->out.upload(SectionValues.NAME,slice));
++                (com.mojang.renderpearl.api.pipeline.IndexType)types[i],0,counts[i],0,(ignored,out)->out.setUniform(SectionValues.NAME,slice));
+         }
+     }
+     // An eye is drawn before the next one is listed, but keep a spare set in case one is not.
+@@ -92,12 +92,8 @@
+         frame.x=x;frame.y=y;frame.z=z;
+         if(!again) fill(sections,set);
+         listed=SectionDraws.changes;
+-        var layers=new EnumMap<net.minecraft.client.renderer.chunk.ChunkSectionLayer,it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<List<RenderPass.Draw<GpuBufferSlice[]>>>>(net.minecraft.client.renderer.chunk.ChunkSectionLayer.class);
+-        for(int l=0;l<LAYERS.length;l++) {
+-            var one=new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<List<RenderPass.Draw<GpuBufferSlice[]>>>(2);
+-            one.put(0,set[l]);
+-            layers.put(LAYERS[l],one);
+-        }
++        var layers=new EnumMap<net.minecraft.client.renderer.chunk.ChunkSectionLayer,List<RenderPass.Draw<GpuBufferSlice[]>>>(net.minecraft.client.renderer.chunk.ChunkSectionLayer.class);
++        for(int l=0;l<LAYERS.length;l++) layers.put(LAYERS[l],set[l]);
+         return SectionValues.layers(layers,most,frame.view,x,y,z,frame.atlas);
+     }
+     private static void fill(List<net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection> sections,Layer[] set){

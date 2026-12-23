@@ -1,0 +1,22 @@
+package org.lwjgl.sdl;
+
+import java.nio.FloatBuffer;
+import static org.lwjgl.glfw.GLFW.*;
+
+public final class SDLMouse {
+    static float x,y;
+    public static int SDL_GetMouseState(FloatBuffer outX,FloatBuffer outY){
+        outX.put(outX.position(),x);outY.put(outY.position(),y);
+        return SDLEvents.buttons;
+    }
+    public static int SDL_GetGlobalMouseState(FloatBuffer outX,FloatBuffer outY){return SDL_GetMouseState(outX,outY);}
+    public static void SDL_WarpMouseInWindow(long window,float toX,float toY){x=toX;y=toY;}
+    // ClientPlatform sees this mode and tells Android to lock the mouse.
+    public static boolean SDL_SetWindowRelativeMouseMode(long window,boolean relative){
+        glfwSetInputMode(window,GLFW_CURSOR,relative?GLFW_CURSOR_DISABLED:GLFW_CURSOR_NORMAL);
+        return true;
+    }
+    public static long SDL_GetDefaultCursor(){return 1;}
+    public static long SDL_CreateSystemCursor(int shape){return shape+2;}
+    public static boolean SDL_SetCursor(long cursor){return true;}
+}

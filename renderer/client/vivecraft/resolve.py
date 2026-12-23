@@ -20,6 +20,7 @@ tag=mc+'-1.3.19'
 filename='vivecraft-'+tag+'-fabric.jar'
 mod_url=f'https://github.com/Vivecraft/VivecraftMod/releases/download/{tag}/{filename}'
 mod_hash,mapping_hash={
+    '26.3':('99c05165e7c819912a55c6c133eb75a29558a253837e9b7986d447d709172c9e',None),
     '26.2':('cb12c9a00dbe1650f5e9c185310f22b6577e3ec2e9cca22508e5f799ebf5ea9e',None),
     '26.1.2':('6b080e56f96577514ad0c5fd019a7ce05e9c971b3f3336b5f2e1b737fe63b4d3',None),
     '1.18.2':('e2341d34b2330fa882b28c45a4f2239ae74ad6a69816d70c56b8c5a3ca914daa','fc9863bf2f3e93478b24f1c71c2ce316ebd9f768f408ab3a25cd575bf31340df'),

@@ -9,10 +9,11 @@ classic=()
 modern=()
 newest=()
 if [[ "${PART:-}" == older ]]; then classic=(1.20.1); fi
-if [[ "${PART:-}" == newest ]]; then newest=(26.2); fi
-if [[ "${PART:-}" == previous ]]; then newest=(26.1.2); fi
+if [[ "${PART:-}" == newest ]]; then newest=(26.3); fi
+if [[ "${PART:-}" == previous ]]; then newest=(26.2); fi
+if [[ "${PART:-}" == first26 ]]; then newest=(26.1.2); fi
 if [[ "$TARGET" == aarch64 ]]; then
-    newest=(26.1.2 26.2)
+    newest=(26.1.2 26.2 26.3)
     modern=(1.21.8 1.21.10)
     classic=(1.18.2 1.19.2 1.19.4 1.20.1 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5)
 fi

@@ -1,0 +1,71 @@
+--- a/QuestEcho.java
++++ b/QuestEcho.java
+@@ -1,12 +1,9 @@
+ package dev.voxyquest.vivecraft;
+ 
+-import com.mojang.renderpearl.backend.api.CommandEncoderBackend;
+ import com.mojang.renderpearl.api.commands.RenderPass;
+-import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+ import com.mojang.blaze3d.systems.RenderSystem;
+ import dev.voxyquest.runtime.Echo;
+ import dev.voxyquest.runtime.QuestLoop;
+-import java.util.OptionalDouble;
+ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.renderer.RenderBuffers;
+ import net.minecraft.client.renderer.SubmitNodeCollector;
+@@ -90,7 +87,7 @@
+         int last=stage;
+         stage=OFF;
+         // Particles, dropped items and clouds have pictures of their own with "Improved Transparency".
+-        if(!usable || !VRState.VR_ENABLED || !FRAME.valid() || Minecraft.getInstance().gameRenderer.gameRenderState().useShaderTransparency()){again=false;return own;}
++        if(!usable || !VRState.VR_ENABLED || !FRAME.valid() || Minecraft.getInstance().gameRenderer.useImprovedTransparency()){again=false;return own;}
+         String pass=String.valueOf(ClientDataHolderVR.getInstance().currentPass);
+         if(pass.equals("LEFT")){
+             again=false;
+@@ -160,22 +157,22 @@
+             crowd.frame=null;
+         }
+     }
+-    public static void solid(FeatureRenderDispatcher.PreparedFrame own){step(0);own.executeSolid();}
+-    public static void translucent(FeatureRenderDispatcher.PreparedFrame own){step(1);own.executeTranslucent();}
++    public static void solid(FeatureRenderDispatcher.PreparedFrame own,RenderPass pass){step(0,pass);own.executeSolid(pass);}
++    public static void translucent(FeatureRenderDispatcher.PreparedFrame own,RenderPass pass){step(1,pass);own.executeTranslucent(pass);}
+     /** Behind water and glass, once those are drawn. */
+-    public static void late(FeatureRenderDispatcher.PreparedFrame own){step(2);own.executeTranslucentAfterTerrain();}
+-    private static void step(int step){
++    public static void late(FeatureRenderDispatcher.PreparedFrame own,RenderPass pass){step(2,pass);own.executeTranslucentAfterTerrain(pass);}
++    private static void step(int step,RenderPass pass){
+         if(stage==OFF) return;
+         for(int c=0;c<2;c++){
+             int part=c*STEPS+step;
+-            if(stage==RIGHT || again && c==MOBS){replay(part,eye[c]);continue;}
++            if(stage==RIGHT || again && c==MOBS){replay(part,eye[c],pass);continue;}
+             var shapes=crowds[c].frame;
+             long start=System.nanoTime();
+             Echo.part=part;
+             try{
+-                if(step==0) shapes.executeSolid();
+-                else if(step==1) shapes.executeTranslucent();
+-                else shapes.executeTranslucentAfterTerrain();
++                if(step==0) shapes.executeSolid(pass);
++                else if(step==1) shapes.executeTranslucent(pass);
++                else shapes.executeTranslucentAfterTerrain(pass);
+             }finally{Echo.part=-1;}
+             RenderSystem.getModelViewMatrixCopy().invert(view[part]);
+             if(c==MOBS) spent+=System.nanoTime()-start;
+@@ -185,13 +182,8 @@
+         crowded=cost>(crowded?800_000:1_400_000);
+         complete=!Echo.broken;recorded=QuestLoop.frame();world=Minecraft.getInstance().level;
+     }
+-    private static void replay(int part,double[] from){
+-        var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
++    private static void replay(int part,double[] from,RenderPass pass){
+         move.set(RenderSystem.getModelViewMatrixCopy()).translate((float)(from[0]-here[0]),(float)(from[1]-here[1]),(float)(from[2]-here[2])).mul(view[part]);
+-        var encoder=(CommandEncoderBackend)Echo.keeper;
+-        var pass=encoder.createRenderPass(RenderPassDescriptor.create(()->"Second eye").withColorAttachment(target.getColorTextureView())
+-            .withDepthAttachment(target.getDepthTextureView(),OptionalDouble.empty()).withRenderArea(new RenderPass.RenderArea(0,0,target.width,target.height)));
+-        try{((Echo.Player)pass).replay(part,move.get(new float[16]));}
+-        finally{encoder.submitRenderPass();}
++        ((Echo.Player)pass).replay(part,move.get(new float[16])); // Into the pass that draws the world.
+     }
+ }

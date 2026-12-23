@@ -1,0 +1,24 @@
+--- a/Gles.java
++++ b/Gles.java
+@@ -71,10 +71,8 @@
+         destroy(handle);
+         handle=0;
+     }
+-    public static Runnable critical; // Compiles what the first picture needs. ClientPlatform keeps it here.
+-    public static GpuDevice device(long window,int debug,boolean sync,Object shaders,boolean labels) throws Exception {
+-        if(window==0) throw new IllegalStateException("No game window");
+-        return new GpuDevice((com.mojang.renderpearl.backend.api.GpuDeviceBackend)Class.forName("VoxyDevice",true,Gles.class.getClassLoader()).getConstructor(Object.class).newInstance(shaders),critical);
++    public static GpuDevice device() throws Exception { // The window comes later.
++        return (GpuDevice)Class.forName("VoxyDevice",true,Gles.class.getClassLoader()).getMethod("open").invoke(null);
+     }
+     public static void imageVerified(int width,int height){
+         try{ClientEntry.stage("Minecraft texture verified "+width+"x"+height+" (copy and fence passed)");}
+@@ -179,7 +177,7 @@
+     /** Android's clipboard. Copies the text first unless it is null. */
+     static native String clipboard(String copy);
+     /** Opens a web page in the headset's browser. */
+-    static native void browse(String address);
++    public static native void browse(String address);
+     static native void rested(long nanos);
+     static native void scene(String name);
+     static native void exitVr();

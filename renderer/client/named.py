@@ -14,14 +14,25 @@ gen=dst/'source'
 gen.mkdir(parents=True,exist_ok=True)
 tools=Path(os.environ.get('VOXY_JDK25','/usr/lib/jvm/java-25-openjdk-amd64'))/'bin'
 patched=set()
+# Minecraft 26.2 has another graphics interface. What it needs is in patches of the generated
+# sources, one for each file. 26.3 is made from the result: many classes moved, and it has
+# patches of its own.
+steps=['26.2'] if version=='26.2' else ['26.2','26.3'] if version=='26.3' else []
+def patch(file):
+    if file in patched: return
+    patched.add(file)
+    for step in steps:
+        if step=='26.3':
+            text=file.read_text()
+            for line in (src/'named/26.3/moved.txt').read_text().split():
+                old,new=line.split('=')
+                for a,b in ((old,new),(old.replace('/','.'),new.replace('/','.'))): text=re.sub(re.escape(a)+r'(?![A-Za-z0-9_])',b,text)
+            file.write_text(text)
+        fix=src/'named'/step/(file.stem+'.patch')
+        if fix.is_file(): subprocess.run(['patch','-s','--no-backup-if-mismatch',str(file),str(fix)],check=True)
 def run(*args,**more):
-    # Minecraft 26.2 has another graphics interface. What it needs is in patches of the
-    # generated sources, one for each file.
     for a in args:
-        fix=src/'named'/version/(Path(str(a)).stem+'.patch')
-        if str(a).endswith('.java') and Path(str(a)).parent==gen and fix.is_file() and fix not in patched:
-            patched.add(fix)
-            subprocess.run(['patch','-s','--no-backup-if-mismatch',str(a),str(fix)],check=True)
+        if str(a).endswith('.java') and Path(str(a)).parent==gen: patch(Path(str(a)))
     subprocess.run([str(a) for a in args],check=True,**more)
 
 class Names:
@@ -107,6 +118,7 @@ run(tools/'javac','-proc:none','-cp',cp,'-d',classes,
         ('.newInstance(shaders);\n','.newInstance(shaders));\n')),
     source('ModHooks.java',*((f'"class_{n}".getBytes',f'"net/minecraft/class_{n}".getBytes') for n in (10868,10865,12134,10859))),
     src/'named/NewerLwjgl.java',
+    *(sorted((src/'named/26.3').rglob('*.java')) if version=='26.3' else ()),
     # The device is made by the backend that belongs to the window.
     source('ClientPlatform.java',('        if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);','''        if("org/lwjgl/glfw/GLFW".equals(name)) return polled(NewerLwjgl.add(name,bytes));
         if(NewerLwjgl.changes(name)) return NewerLwjgl.add(name,bytes);
@@ -343,7 +355,7 @@ print('Compiled Vivecraft bindings',version,flush=True)
 
 
 (vr/'classes/fabric.mod.json').write_text('{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","entrypoints":{"preLaunch":["dev.voxyquest.vivecraft.QuestStartup"]},"depends":{"vivecraft":"*"}}')
-run(tools/'jar','cf',dst/'assets/voxyxr.jar','-C',classes/'device','.','-C',vr/'classes','.','-C',classes,'dev')
+run(tools/'jar','cf',dst/'assets/voxyxr.jar','-C',classes/'device','.','-C',vr/'classes','.','-C',classes,'dev',*(('-C',classes,'org') if version=='26.3' else ()))
 shutil.copyfile(swap/'com/mojang/blaze3d/vertex/UberGpuBuffer.class',dst/'UberGpuBuffer.bin')
 manifest=dst/'client.mf'
 manifest.write_text("Premain-Class: dev.voxyquest.runtime.ClientPlatform\n"+manifest.read_text())

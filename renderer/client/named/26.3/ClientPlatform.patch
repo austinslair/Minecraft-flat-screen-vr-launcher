@@ -1,0 +1,112 @@
+--- a/ClientPlatform.java
++++ b/ClientPlatform.java
+@@ -16,7 +16,7 @@
+     private static final String CREATE="(IILjava/lang/CharSequence;JJ)J";
+     private static final String PLATFORM="dev/voxyquest/runtime/ClientPlatform";
+     private static final String RENDER="com/mojang/renderpearl/backend/opengl/GlBackend";
+-    private static final String DEVICE="(JIZLjava/lang/Object;Z)Lcom/mojang/renderpearl/api/device/GpuDevice;";
++    private static final String DEVICE="()Lcom/mojang/renderpearl/api/device/GpuDevice;";
+     // Minecraft before 1.21.8, which draws with OpenGL itself. See classic/Classic.java.
+     private static final String CLASSIC="voxy.classic";
+     private final boolean classic=Boolean.getBoolean(CLASSIC);
+@@ -65,6 +65,14 @@
+         if("com/mojang/blaze3d/platform/NativeLibrariesBootstrap".equals(name)) return without(bytes,"loadLibraries","()V");
+         // It can also draw with Vulkan, which needs classes that are not in here. See ClientEntry.
+         if("net/minecraft/client/PreferredGraphicsApi".equals(name)) return without(bytes,"getBackendsToTry","()[Lcom/mojang/renderpearl/api/device/GpuBackend;");
++        if("com/mojang/renderpearl/backend/vulkan/VulkanBackend".equals(name)) return without(bytes,"checkBackendAvailable","()Lcom/mojang/renderpearl/api/device/BackendCreationException;");
++        if("com/mojang/renderpearl/backend/vulkan/VulkanFeatureSets".equals(name)) return without(without(bytes,"<clinit>","()V"),"bootstrap","()V");
++        // Turns shaders into Vulkan's, and those back into OpenGL's. Programs reads them as they are.
++        if("com/mojang/renderpearl/frontend/shaders/PipelineBuilder".equals(name))
++            return without(without(bytes,"<init>","(Lcom/mojang/renderpearl/backend/api/GpuDeviceBackend;)V"),"close","()V");
++        // "Improved Transparency" draws into several pictures at once here, which is far too slow for VR.
++        if("net/minecraft/client/renderer/GameRenderer".equals(name)) return without(bytes,"useImprovedTransparency","()Z");
++        if("net/minecraft/client/FramerateLimiter".equals(name)) return rested(bytes);
+         if("net/minecraft/util/ThreadingDetector".equals(name)) return unguarded(bytes);
+         if("net/minecraft/util/Util$OS".equals(name) || name!=null && name.endsWith("/universal/UDesktop")) return links(bytes);
+         if(name!=null && type==null && loader!=null && loader.getClass().getName().endsWith("KnotClassLoader")) Preload.loaded(loader,name,domain);
+@@ -77,7 +85,7 @@
+         boolean flip=classic && (RENDER.equals(name) || "com/mojang/renderpearl/backend/opengl/GlDevice".equals(name));
+         boolean splash="net/minecraft/client/gui/screens/LoadingOverlay".equals(name);
+         boolean clipboard="com/mojang/blaze3d/platform/ClipboardManager".equals(name);
+-        if(!splash && !clipboard && !backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
++        if(!splash && !clipboard && !backend && !indexed && !screen && !files && !flip) return null; // SDLVideo makes the window.
+         var reader=new ClassReader(bytes);
+         var writer=new ClassWriter(reader,0);
+         if(splash){
+@@ -186,19 +194,19 @@
+                     }
+                 };
+                 if(backend){
++                    if(method.equals("loadLibrary") || method.equals("unloadLibrary")){ // There is no libGL.
++                        target.visitCode();
++                        target.visitInsn(Opcodes.RETURN);
++                        target.visitMaxs(0,1);
++                        target.visitEnd();
++                        return null;
++                    }
+                     if(method.equals("createDevice")){
+                         redirects++;
+                         target.visitCode();
+-                        target.visitVarInsn(Opcodes.ALOAD,5);
+-                        target.visitFieldInsn(Opcodes.PUTSTATIC,"dev/voxyquest/runtime/Gles","critical","Ljava/lang/Runnable;");
+-                        target.visitVarInsn(Opcodes.LLOAD,1);
+-                        target.visitInsn(Opcodes.ICONST_0);
+-                        target.visitInsn(Opcodes.ICONST_0);
+-                        target.visitVarInsn(Opcodes.ALOAD,3);
+-                        target.visitInsn(Opcodes.ICONST_0);
+                         target.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","device",DEVICE,false);
+                         target.visitInsn(Opcodes.ARETURN);
+-                        target.visitMaxs(6,6);
++                        target.visitMaxs(1,2);
+                         target.visitEnd();
+                         return null;
+                     }
+@@ -282,14 +290,46 @@
+                     out.visitMethodInsn(Opcodes.INVOKESPECIAL,"com/mojang/renderpearl/backend/opengl/GlBackend","<init>","()V",false);
+                     out.visitInsn(Opcodes.AASTORE);
+                     out.visitInsn(Opcodes.ARETURN);
+-                }else out.visitInsn(Opcodes.RETURN);
+-                out.visitMaxs(args.endsWith("V")?0:5,(flags&Opcodes.ACC_STATIC)!=0?0:1);
++                }else if(args.endsWith("Z")){
++                    out.visitInsn(Opcodes.ICONST_0);
++                    out.visitInsn(Opcodes.IRETURN);
++                }else if(!args.endsWith("V")){
++                    out.visitInsn(Opcodes.ACONST_NULL);
++                    out.visitInsn(Opcodes.ARETURN);
++                }else{
++                    if(method.equals("<init>")){
++                        out.visitVarInsn(Opcodes.ALOAD,0);
++                        out.visitMethodInsn(Opcodes.INVOKESPECIAL,"java/lang/Object","<init>","()V",false);
++                    }
++                    out.visitInsn(Opcodes.RETURN);
++                }
++                out.visitMaxs(5,Type.getArgumentsAndReturnSizes(args)>>2);
+                 out.visitEnd();
+                 return null;
+             }
+         },0);
+         return writer.toByteArray();
+     }
++    private static byte[] rested(byte[] bytes){
++        var reader=new ClassReader(bytes);
++        var writer=new ClassWriter(reader,0);
++        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
++            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
++                return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
++                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
++                        super.visitMethodInsn(op,call.equals("parkNanos") && args.equals("(J)V")?PLATFORM:owner,call,args,iface);
++                    }
++                };
++            }
++        },0);
++        return writer.toByteArray();
++    }
++    /** The wait for the frame limit. */
++    public static void parkNanos(long time){
++        long from=System.nanoTime();
++        java.util.concurrent.locks.LockSupport.parkNanos(time);
++        Gles.rested(System.nanoTime()-from);
++    }
+     // Every chunk section has three of these. They only crash the game with a report when two
+     // threads change one section at once. At 32 chunks they were a tenth of all memory.
+     private static byte[] unguarded(byte[] bytes){

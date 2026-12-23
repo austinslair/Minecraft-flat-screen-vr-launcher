@@ -1,0 +1,133 @@
+--- a/Pass.java
++++ b/Pass.java
+@@ -1,5 +1,5 @@
+ import com.mojang.renderpearl.api.textures.GpuTexture;
+-import com.mojang.blaze3d.buffers.*;
++import com.mojang.renderpearl.api.buffers.*;
+ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+ import com.mojang.renderpearl.api.commands.RenderPass;
+ import com.mojang.renderpearl.api.textures.GpuTextureView;
+@@ -14,7 +14,7 @@
+ import java.util.function.Supplier;
+ 
+ /** Single-target passes for the vanilla GUI. Names a/b are pinned to 1.21.11. */
+-final class Pass implements com.mojang.renderpearl.backend.api.RenderPassBackend, Echo.Player {
++final class Pass implements com.mojang.renderpearl.backend.api.RenderPassBackend, RenderPass.UniformUploader, Echo.Player {
+     private static final boolean MODS=Boolean.getBoolean("voxy.mods");
+     private final Transfers encoder;
+     private final Gles gl;
+@@ -162,8 +162,11 @@
+     private boolean cut;
+     public void enableScissor(int x,int y,int w,int h){check();begin();cut=true;Gles.scissor(x,y,w,h);}
+     public void disableScissor(){check();begin();cut=false;Gles.scissor(0,0,-1,0);}
+-    public void setPipeline(RenderPipeline p){
++    public void setUniform(int at,Object value){throw new UnsupportedOperationException("Uniform "+at);}
++    public void pushConstants(ByteBuffer value){throw new UnsupportedOperationException("Push constants in "+pipeline.getLocation());}
++    public void setPipeline(com.mojang.renderpearl.backend.api.BackendRenderPipeline made){
+         check();
++        var p=((VoxyDevice.Ready)made).pipeline();
+         pipeline=p;
+         if(!terrainPass && terrainFrames<60) terrainPass=p.getLocation().toString().endsWith("/solid_terrain");
+     }
+@@ -249,7 +252,7 @@
+         configure(id,pipeline);
+     }
+     static void configure(int id,RenderPipeline pipeline){
+-        var target=pipeline.getColorTargetStates()[0];
++        var target=pipeline.getColorTargetStates().getFirst();
+         var tested=pipeline.getDepthStencilState();
+         var blend=target.blendFunction().orElse(null);
+         int depth=tested==null?0:switch(tested.depthTest()){
+@@ -285,7 +288,7 @@
+                 target(textures.get("VrUnoccludedSampler").view),target(textures.get("VrHandsSampler").view));
+         }
+         int slot=0;
+-        for(String name:com.mojang.renderpearl.api.pipeline.BindGroupLayout.flattenSamplers(pipeline.getBindGroupLayouts())){
++        for(String name:program.samplerNames(pipeline)){
+             int location=program.location(name,false);
+             if(location<0) continue;
+             var binding=textures.get(name);
+@@ -337,8 +340,8 @@
+     private static final VertexFormat NONE=VertexFormat.builder(0).build();
+     static VertexFormat format(RenderPipeline pipeline){
+         var all=pipeline.getVertexFormatBindings();
+-        for(int i=1;i<all.length;i++) if(all[i]!=null) throw new UnsupportedOperationException("Multiple vertex streams in "+pipeline.getLocation());
+-        return all.length==0 || all[0]==null?NONE:all[0];
++        for(int i=1;i<all.size();i++) if(all.get(i)!=null) throw new UnsupportedOperationException("Multiple vertex streams in "+pipeline.getLocation());
++        return all.isEmpty() || all.getFirst()==null?NONE:all.getFirst();
+     }
+     private static int[] layout(VertexFormat format){
+         int[] packed=new int[format.getElements().size()*4];
+@@ -444,8 +447,11 @@
+         check();
+         var list=encoder.notes(part);
+         if(list.isEmpty()) return;
++        // The game goes on in this pass and expects its values, first of all the projection.
++        var values=new HashMap<>(uniforms);
++        var pictures=new HashMap<>(textures);
++        var after=pipeline;
+         begin();
+-        com.mojang.blaze3d.systems.RenderSystem.bindDefaultUniforms(new RenderPass(this,encoder.device,List.of(),()->{},null));
+         var own=projection();
+         if(own==null) return;
+         var projection=encoder.projection(own,(int)uniforms.get("Projection").offset(),move);
+@@ -468,6 +474,10 @@
+             Gles.vertexStream(n.vertex,stride,n.at+(long)n.base*stride,encoder.layouts.computeIfAbsent(format,Pass::layout));
+             Gles.draw(mode,n.index,n.bytes,n.first,n.count,n.instances);
+         }
++        uniforms.clear();uniforms.putAll(values);
++        textures.clear();textures.putAll(pictures);
++        pipeline=after;
++        uniformsDirty=rebind=true;
+         boundFormat=null;boundVertex=null;applied=null;
+     }
+     public void drawIndexed(int count,int instances,int first,int base,int firstInstance){
+@@ -493,6 +503,10 @@
+     private static int[] draws=new int[9*1024];
+     private GpuBufferSlice captured;
+     private String capturedName;
++    private final RenderPass.UniformUploader capture=new RenderPass.UniformUploader(){
++        public void setUniform(String key,GpuBufferSlice slice){captured=slice;capturedName=key;}
++        public void pushConstants(ByteBuffer value){throw new UnsupportedOperationException("Push constants");}
++    };
+     /** Draw a whole terrain layer at once. False draws nothing and uses the general path. */
+     private <T> boolean sections(Collection<RenderPass.Draw<T>> list,GpuBuffer shared,IndexType type,T context){
+         var program=programs.compile(pipeline,null).sections;
+@@ -510,7 +524,7 @@
+         for(var d:list){
+             if(d.slot()!=0 || d.uniformUploaderConsumer()==null || !(d.vertexBuffer() instanceof VoxyDevice.Buffer b) || b.section<0) return false;
+             captured=null;
+-            d.uniformUploaderConsumer().accept(context,(key,slice)->{captured=slice;capturedName=key;});
++            d.uniformUploaderConsumer().accept(context,capture);
+             if(captured==null) return false;
+             var values=((VoxyDevice.Buffer)captured.buffer()).streamed();
+             if(values==null) return false;
+@@ -526,8 +540,8 @@
+             if(d.indexBuffer()!=null) ordered=true;
+             int at=(int)captured.offset();
+             out[n]=b.section;out[n+1]=lastId;out[n+2]=it.bytes;out[n+3]=d.firstIndex();out[n+4]=d.indexCount();
+-            out[n+5]=values.getInt(at+80);out[n+6]=values.getInt(at+84);out[n+7]=values.getInt(at+88);
+-            out[n+8]=program.sectionOffset?0:values.getInt(at+64);
++            out[n+5]=values.getInt(at);out[n+6]=values.getInt(at+4);out[n+7]=values.getInt(at+8);
++            out[n+8]=program.sectionOffset?0:values.getInt(at+12);
+             n+=9;
+         }
+         inWorld=!program.sectionOffset;
+@@ -579,7 +593,7 @@
+         eyeMargin=-1;
+         seen=null;
+         if(ALL_SIDES) return;
+-        var section=uniforms.get(uniforms.containsKey("ChunkSection")?"ChunkSection":"DynamicTransforms");
++        var section=uniforms.get("TerrainUniform");
+         var matrix=section==null?null:((VoxyDevice.Buffer)section.buffer()).known();
+         if(matrix==null) return;
+         int at=(int)section.offset();
+@@ -678,7 +692,7 @@
+                             batchVertex=vertex;
+                         }
+                     }
+-                    d.uniformUploaderConsumer().accept(context,this::setUniform);
++                    d.uniformUploaderConsumer().accept(context,this);
+                 }
+                 indexed(d.baseVertex(),d.firstIndex(),d.indexCount(),1);
+                 if(batch==null){

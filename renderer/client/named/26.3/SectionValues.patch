@@ -1,0 +1,31 @@
+--- a/SectionValues.java
++++ b/SectionValues.java
+@@ -10,19 +10,20 @@
+ /** What the shader wants to know about a chunk section, as 1.21.11 has it. */
+ final class SectionValues {
+     static final String NAME="ChunkSection";
+-    static float shown(net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection section,long now){return section.getVisibility(now);}
++    static float shown(net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection section,long now){
++        return section.getVisibility(now,net.minecraft.util.Util.toMillis(net.minecraft.client.Minecraft.getInstance().gameRenderer.gameRenderState().optionsRenderState.chunkSectionFadeInTime));
++    }
+     /** One for each section, for a pass that cannot take the arrays. */
+     static GpuBufferSlice[] each(int[] values,int count,Matrix4f view,double x,double y,double z,net.minecraft.client.renderer.texture.AbstractTexture texture){
+-        var atlas=texture.getTextureView();
+-        var data=new net.minecraft.client.renderer.DynamicUniforms.ChunkSectionInfo[count];
+-        for(int n=0;n<count;n++) data[n]=new net.minecraft.client.renderer.DynamicUniforms.ChunkSectionInfo(view,values[n*4],values[n*4+1],values[n*4+2],
+-            Float.intBitsToFloat(values[n*4+3]),atlas.getWidth(0),atlas.getHeight(0));
++        var data=new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo[count];
++        for(int n=0;n<count;n++) data[n]=new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo(values[n*4],values[n*4+1],values[n*4+2],Float.intBitsToFloat(values[n*4+3]));
+         return RenderSystem.getDynamicUniforms().writeChunkSections(data);
+     }
+     /** The matrix and atlas size, which all sections share. */
+-    static net.minecraft.client.renderer.chunk.ChunkSectionsToRender layers(EnumMap<net.minecraft.client.renderer.chunk.ChunkSectionLayer,it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<List<RenderPass.Draw<GpuBufferSlice[]>>>> layers,int most,Matrix4f view,double x,double y,double z,net.minecraft.client.renderer.texture.AbstractTexture texture){
++    static net.minecraft.client.renderer.chunk.ChunkSectionsToRender layers(EnumMap<net.minecraft.client.renderer.chunk.ChunkSectionLayer,List<RenderPass.Draw<GpuBufferSlice[]>>> layers,int most,Matrix4f view,double x,double y,double z,net.minecraft.client.renderer.texture.AbstractTexture texture){
+         var atlas=texture.getTextureView();
+-        return new net.minecraft.client.renderer.chunk.ChunkSectionsToRender(atlas,layers,most,RenderSystem.getDynamicUniforms().writeChunkSections(
+-            new net.minecraft.client.renderer.DynamicUniforms.ChunkSectionInfo[]{new net.minecraft.client.renderer.DynamicUniforms.ChunkSectionInfo(view,0,0,0,1,atlas.getWidth(0),atlas.getHeight(0))}));
++        if(most!=0) RenderSystem.getSequentialBuffer(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS).requestIndexCount(most);
++        return new net.minecraft.client.renderer.chunk.ChunkSectionsToRender.DrawSeparate(RenderSystem.getDynamicUniforms().writeTerrainTransform(view,atlas.getWidth(0),atlas.getHeight(0)),
++            layers,most,RenderSystem.getDynamicUniforms().writeChunkSections(new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo(0,0,0,1)));
+     }
+ }

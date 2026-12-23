@@ -1,0 +1,33 @@
+--- a/VivecraftHooks.java
++++ b/VivecraftHooks.java
+@@ -16,7 +16,7 @@
+     private static boolean provider(String owner){
+         return owner.equals(VR+"provider/nullvr/NullVR") || owner.equals(VR+"provider/openvr_lwjgl/MCOpenVR");
+     }
+-    private static final String SECTIONS="prepareChunkRenders",SECTIONS_ARGS="(Lorg/joml/Matrix4fc;)Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;";
++    private static final String SECTIONS="prepareChunkRenders",SECTIONS_ARGS="(Lorg/joml/Matrix4fc;Z)Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;";
+     /** Minecraft had its own matrix classes before 1.19.3. */
+     private static final String ECHO="dev/voxyquest/vivecraft/QuestEcho",TICKS="dev/voxyquest/vivecraft/QuestTicks",LOOP="dev/voxyquest/runtime/QuestLoop",LONGS="it/unimi/dsi/fastutil/longs/LongOpenHashSet";
+     private static final String SPARKS="net/minecraft/client/renderer/state/level/ParticlesRenderState";
+@@ -40,7 +40,7 @@
+         if(method.equals("submitFeatures")) return call.equals("submitEntities")?"mobs":call.equals("submitBlockEntities")?"chests":owner.equals(SPARKS) && call.equals("submit")?"sparks":null;
+         if(method.equals("render") && owner.equals(FEATURED) && call.equals("prepareFrame")) return "prepare";
+         if(method.equals("render") && owner.equals(PREPARED) && call.equals("close")) return "close";
+-        if(method.startsWith("lambda$addMainPass$") && owner.equals(PREPARED)) return switch(call){
++        if((method.equals("executeSolid") || method.equals("executeClassicTransparency")) && owner.equals(PREPARED)) return switch(call){
+             case "executeSolid" -> "solid";
+             case "executeTranslucent" -> "translucent";
+             case "executeTranslucentAfterTerrain" -> "late";
+@@ -77,10 +77,10 @@
+                 if(!method.equals(SECTIONS) || !desc.equals(SECTIONS_ARGS)) return null;
+                 return new MethodVisitor(Opcodes.ASM9){
+                     @Override public void visitTypeInsn(int op,String owner){
+-                        if((owner.equals("net/minecraft/client/renderer/DynamicUniforms$ChunkSectionInfo") || owner.equals("net/minecraft/client/renderer/DynamicUniforms$Transform")) && found[0]==0) found[0]=1;
++                        if((owner.equals("net/minecraft/client/renderer/DynamicGpuData$ChunkSectionInfo") || owner.equals("java/util/ArrayList")) && found[0]==0) found[0]=1;
+                     }
+                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+-                        if(owner.equals(reader.getClassName())) found[0]=2;
++                        if(owner.equals(reader.getClassName()) && !call.equals("extractSectionDrawGroups")) found[0]=2;
+                     }
+                 };
+             }

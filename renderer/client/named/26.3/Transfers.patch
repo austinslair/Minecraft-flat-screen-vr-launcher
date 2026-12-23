@@ -1,0 +1,54 @@
+--- a/Transfers.java
++++ b/Transfers.java
+@@ -2,9 +2,12 @@
+ import dev.voxyquest.runtime.ClientPlatform;
+ import dev.voxyquest.runtime.GlBridge;
+ import com.mojang.renderpearl.api.GpuFormat;
+-import com.mojang.blaze3d.buffers.*;
++import com.mojang.renderpearl.api.buffers.*;
+ import com.mojang.blaze3d.systems.*;
+-import com.mojang.blaze3d.textures.*;
++import com.mojang.renderpearl.api.commands.*;
++import com.mojang.renderpearl.api.device.*;
++import com.mojang.renderpearl.backend.api.*;
++import com.mojang.renderpearl.api.textures.*;
+ import dev.voxyquest.runtime.Echo;
+ import dev.voxyquest.runtime.Gles;
+ import java.nio.ByteBuffer;
+@@ -174,7 +177,7 @@
+     }
+     /** Memory until the end of the frame. The game only uses it to change textures, which
+      * GLES takes straight from the CPU. So this never makes a buffer on the GPU. */
+-    private final class Staging extends GpuBuffer{
++    private final class Staging extends com.mojang.renderpearl.backend.common.BaseGpuBuffer{
+         final ByteBuffer bytes;
+         private final int born=submits;
+         private boolean closed;
+@@ -313,7 +316,8 @@
+     }
+     public void clearColorTexture(GpuTexture t,org.joml.Vector4fc color){clear(t,argb(color),null,1);}
+     public void clearColorAndDepthTextures(GpuTexture t,org.joml.Vector4fc color,GpuTexture depth,double z){clear(t,argb(color),depth,z);}
+-    public void clearColorAndDepthTextures(GpuTexture t,org.joml.Vector4fc color,GpuTexture depth,double z,int x,int y,int w,int h){
++    public void clearColorAndDepthTextures(GpuTexture t,org.joml.Vector4fc color,GpuTexture depth,double z,int x,int y,int w,int h,int mip){
++        if(mip!=0) throw new UnsupportedOperationException("Clear of a smaller copy");
+         clear(t,argb(color),depth,z,x,y,w,h);
+     }
+     public void clearDepthTexture(GpuTexture t,double depth){
+@@ -344,7 +348,7 @@
+         Pass.configure(0,(com.mojang.renderpearl.api.pipeline.RenderPipeline)pipeline);
+     }
+     // Fail at the first missing feature instead of placing blank frames in the swapchain.
+-    private Pass pass;
++    Pass pass;
+     public RenderPassBackend createRenderPass(RenderPassDescriptor want){
+         gl.check();
+         if(want.colorAttachments().size()!=1 || want.colorAttachments().getFirst()==null) throw new UnsupportedOperationException("Pass with "+want.colorAttachments().size()+" pictures");
+@@ -352,7 +356,7 @@
+         var depth=want.depthAttachment();
+         var clear=color.clearValue();
+         return pass=new Pass(this,gl,programs,want.label(),color.textureView(),clear.isPresent()?OptionalInt.of(argb(clear.get())):OptionalInt.empty(),
+-            depth==null?null:depth.textureView(),depth==null?OptionalDouble.empty():depth.clearValue(),want.renderArea);
++            depth==null?null:depth.textureView(),depth==null?OptionalDouble.empty():depth.clearValue(),want.renderArea());
+     }
+     public void submitRenderPass(){
+         var done=pass;

@@ -1,0 +1,169 @@
+--- a/Programs.java
++++ b/Programs.java
+@@ -1,4 +1,3 @@
+-import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+ import com.mojang.renderpearl.api.pipeline.ShaderType;
+ import dev.voxyquest.runtime.ClientEntry;
+@@ -8,7 +7,14 @@
+ 
+ /** Own linked programs for one graphics context and resource-pack generation. */
+ final class Programs {
+-    static final class Program implements CompiledRenderPipeline {
++    static final class Program {
++        private String[] names;
++        /** The pictures among its uniforms. */
++        String[] samplerNames(RenderPipeline p){
++            if(names==null) names=com.mojang.renderpearl.api.pipeline.BindGroupLayout.flattenUniforms(p.getBindGroupLayouts()).stream()
++                .filter(u->u.type()==com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER).map(u->u.name()).toArray(String[]::new);
++            return names;
++        }
+         boolean packedVr;
+         Program solid; // The section shader without the test for holes, for quads that have none.
+         Program sections; // The same shader for chunk sections in shared buffers.
+@@ -44,9 +50,8 @@
+     private record Variant(String vertex,String fragment,String defines,java.util.List<String> attributes){}
+     private final java.util.Map<Variant,Program> linked=new java.util.HashMap<>();
+     private final Gles gl;
+-    private final com.mojang.renderpearl.api.pipeline.ShaderSource defaults;
+     private final IdentityHashMap<RenderPipeline,Program> cache=new IdentityHashMap<>();
+-    Programs(Gles gl,com.mojang.renderpearl.api.pipeline.ShaderSource defaults){this.gl=gl;this.defaults=defaults;}
++    Programs(Gles gl,com.mojang.renderpearl.api.pipeline.ShaderSource defaults){this.gl=gl;}
+ 
+     private final java.util.Map<String,String> translated=new java.util.HashMap<>();
+     private String translatedSource(String source,String defines){
+@@ -71,13 +76,13 @@
+         String name=block?"ChunkPosition":"ModelOffset";
+         if(head.indexOf(name)!=head.lastIndexOf(name) || !body.contains(name)) return null;
+         body=block?body.replaceAll("ChunkPosition\\s*-\\s*CameraBlockPos","vec3(voxySlot.xyz - CameraBlockPos)")
+-                       .replaceAll("\\bChunkPosition\\b","voxySlot.xyz")
++                       .replaceAll("\\bChunkPosition\\b","voxySlot.xyz").replaceAll("\\bChunkVisibility\\b","intBitsToFloat(voxySlot.w)")
+                   :body.replaceAll("\\bModelOffset\\b","voxyOffset");
+         return head+"layout(std140) uniform VoxySections { ivec4 VoxySection["+SLOTS+"]; };\n"
+-            +(block?"flat out float voxyVisibility;\n":"")+"void main() {\n"
++            +"void main() {\n"
+             +"    ivec4 voxySlot = VoxySection[((UV2.x >> 8) & 255) | (((UV2.y >> 8) & 15) << 8)];\n"
+             // A list with places in the world brings the camera along, see older/SectionValues.java.
+-            +(block?"    voxyVisibility = intBitsToFloat(voxySlot.w);\n":"    vec3 voxyOffset = TextureMat[3].w == 2.0 ? vec3(voxySlot.xyz - ivec3(TextureMat[0].xyz) * 4096"
++            +(block?"":"    vec3 voxyOffset = TextureMat[3].w == 2.0 ? vec3(voxySlot.xyz - ivec3(TextureMat[0].xyz) * 4096"
+                 +" - ivec3(TextureMat[1].xyz)) - TextureMat[2].xyz : intBitsToFloat(voxySlot.xyz);\n")+body;
+     }
+     private static String sectionFragment(String s){
+@@ -205,29 +210,50 @@
+     // Early loading screens can request a pipeline before the first resource reload.
+     // Prefer the client provider, then resolve built-in shaders in the verified JAR.
+     private static String shader(com.mojang.renderpearl.api.pipeline.ShaderSource source,net.minecraft.resources.Identifier key,ShaderType type) throws java.io.IOException {
+-        String text=source.get(key,type);
+-        if(text!=null) return text;
+-        return builtin(key.toString(),type==ShaderType.VERTEX?".vsh":".fsh",new java.util.HashSet<>());
++        String text=source==null?null:source.getShader(key,type);
++        text=text!=null?include(source,separate(text),0):include(source,separate(builtin(key.toString(),type==ShaderType.VERTEX?".vsh":".fsh")),0);
++        // Both stages are matched by name here. The numbers are for the desktop.
++        text=text.replaceAll("(?m)^\\h*#extension\\h+GL_ARB_separate_shader_objects\\b.*$","")
++            .replaceAll("\\bgl_VertexIndex\\b","gl_VertexID").replaceAll("\\bgl_InstanceIndex\\b","gl_InstanceID")
++            .replaceAll("layout\\s*\\(\\s*location\\s*=\\s*\\d+\\s*\\)\\s*((?:flat|smooth|noperspective)\\s+)?in\\b","$1in");
++        if(type==ShaderType.VERTEX || !text.matches("(?s).*location\\s*=\\s*[1-9]\\d*\\s*\\)\\s*out\\b.*"))
++            text=text.replaceAll("layout\\s*\\(\\s*location\\s*=\\s*\\d+\\s*\\)\\s*((?:flat|smooth|noperspective)\\s+)?out\\b","$1out");
++        return text;
++    }
++    /** Without the second way to draw terrain, which needs more vertex streams than there are here. */
++    private static String separate(String s){
++        return s.replaceAll("(?s)#ifdef MULTIDRAW_TERRAIN\\s.*?#endif","").replaceAll("#ifndef MULTIDRAW_TERRAIN\\s+(#include[^\\n]*)\\s+#endif","$1");
++    }
++    private static String include(com.mojang.renderpearl.api.pipeline.ShaderSource source,String s,int deep) throws java.io.IOException {
++        if(deep>16) throw new java.io.IOException("Shader includes itself");
++        var matcher=IMPORT.matcher(s);
++        var output=new StringBuilder();
++        while(matcher.find()){
++            var key=net.minecraft.resources.Identifier.parse(matcher.group(1));
++            var own=source==null?null:source.getInclude(key);
++            String code=own!=null?org.lwjgl.util.shaderc.ShadercIncludeResult.text(own.includeResultPtr()):builtin(key.toString(),"");
++            matcher.appendReplacement(output,java.util.regex.Matcher.quoteReplacement(include(source,code,deep+1)+"\n"));
++        }
++        return matcher.appendTail(output).toString();
++    }
++    private com.mojang.renderpearl.api.pipeline.ShaderSource current;
++    /** After a change of resource packs all pipelines come again, before the old ones go. */
++    void ready(RenderPipeline p,com.mojang.renderpearl.api.pipeline.ShaderSource source){
++        if(source!=current){current=source;cache.clear();}
++        int streams=0;
++        for(var f:p.getVertexFormatBindings()) if(f!=null) streams++;
++        if(streams>1 || p.getColorTargetStates().size()!=1 || p.getColorTargetStates().getFirst()==null || p.getLocation().getPath().startsWith("pipeline/oit_")) return; // Never drawn here.
++        compile(p,source);
+     }
+     private static final java.util.regex.Pattern IMPORT=java.util.regex.Pattern.compile(
+-        "(?m)^\\h*#moj_import\\h+<([^>]+)>\\h*$");
+-    private static String builtin(String key,String suffix,java.util.Set<String> loaded) throws java.io.IOException {
++        "(?m)^\\h*#(?:moj_import|include)\\h+<([^>]+)>\\h*$");
++    private static String builtin(String key,String suffix) throws java.io.IOException {
+         String[] id=key.split(":",2);
+-        String name=id.length==1?id[0]:id[1];
+-        String ns=id.length==1?"minecraft":id[0];
+-        String path="assets/"+ns+"/shaders/"+(suffix.isEmpty()?"include/":"")+name+suffix;
++        String path="assets/"+(id.length==1?"minecraft":id[0])+"/shaders/"+(suffix.isEmpty()?"include/":"")+id[id.length-1]+suffix;
+         if(!path.matches("[a-z0-9_./-]+") || path.contains("..")) throw new java.io.IOException("Bad shader key");
+-        if(!loaded.add(path)) return "";
+         try(var stream=Gles.class.getClassLoader().getResourceAsStream(path)){
+             if(stream==null) throw new java.io.IOException("Missing "+path);
+-            String raw=new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+-            var matcher=IMPORT.matcher(raw.replaceAll("(?m)^\\h*#version[^\\r\\n]*",""));
+-            var output=new StringBuilder();
+-            while(matcher.find()){
+-                String code=builtin(matcher.group(1),"",loaded);
+-                matcher.appendReplacement(output,java.util.regex.Matcher.quoteReplacement(code+"\n"));
+-            }
+-            return matcher.appendTail(output).toString();
++            return new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+         }
+     }
+     // The 1.21.11 sprite pass packs the animation fraction into the high
+@@ -283,17 +309,17 @@
+         gl.check();
+         Program existing=cache.get(pipeline);
+         if(existing!=null) return existing;
+-        com.mojang.renderpearl.api.pipeline.ShaderSource source=override==null?defaults:override;
++        com.mojang.renderpearl.api.pipeline.ShaderSource source=override==null?current:override;
+         String defines=pipeline.getShaderDefines().asSourceDirectives();
+         try{
+-            Variant variant=new Variant(shader(source,pipeline.getVertexShader(),ShaderType.VERTEX),
+-                shader(source,pipeline.getFragmentShader(),ShaderType.FRAGMENT),defines,
++            Variant variant=new Variant(shader(source,pipeline.getShaders().get(ShaderType.VERTEX),ShaderType.VERTEX),
++                shader(source,pipeline.getShaders().get(ShaderType.FRAGMENT),ShaderType.FRAGMENT),defines,
+                 Pass.format(pipeline).getElements().stream().map(com.mojang.renderpearl.api.vertex.VertexFormatElement::name).toList());
+             // Only specialize the built-in sprite atlas passes. Keep custom
+             // shaders and all world rendering on the normal translation path.
+-            if(pipeline.getVertexShader().toString().equals("minecraft:core/animate_sprite")
++            if(pipeline.getShaders().get(ShaderType.VERTEX).toString().equals("minecraft:core/animate_sprite")
+                 && variant.vertex.contains("gl_VertexID & 7") && variant.vertex.contains("SpriteAnimationInfo")){
+-                String fragment=switch(pipeline.getFragmentShader().toString()){
++                String fragment=switch(pipeline.getShaders().get(ShaderType.FRAGMENT).toString()){
+                     case "minecraft:core/animate_sprite_blit" -> BLIT;
+                     case "minecraft:core/animate_sprite_interpolate" -> INTERPOLATE;
+                     default -> null;
+@@ -302,7 +328,7 @@
+             }
+             // GLES guarantees only 16 fragment samplers. Vivecraft uses 18.
+             // Combine the three same-sized RGBA targets, preserving all depths.
+-            boolean pack=gl.fragmentUnits<18 && pipeline.getFragmentShader().toString().equals("vivecraft:post/vrtransparency")
++            boolean pack=gl.fragmentUnits<18 && pipeline.getShaders().get(ShaderType.FRAGMENT).toString().equals("vivecraft:post/vrtransparency")
+                 && variant.fragment.contains("uniform sampler2D VrOccludedSampler;");
+             if(pack){
+                 String f=variant.fragment;
+@@ -321,7 +347,7 @@
+                 if(id==0) throw new IllegalStateException("No program allocated");
+                 p=new Program(id);
+                 p.packedVr=pack;
+-                if(pipeline.getVertexShader().toString().equals("minecraft:core/terrain")) p.sections=sections(variant,defines);
++                if(pipeline.getShaders().get(ShaderType.VERTEX).toString().equals("minecraft:core/terrain")) p.sections=sections(variant,defines);
+                 linked.put(variant,p);
+             }
+             cache.put(pipeline,p);
+@@ -333,7 +359,7 @@
+             // Report invalid precompiled variants to the resource manager. During play,
+             // leave out what this shader draws. One bad shader must not end the game.
+             Program missing=new Program(0);
+-            if(override==null) cache.put(pipeline,missing);
++            cache.put(pipeline,missing);
+             return missing;
+         }
+     }

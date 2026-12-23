@@ -1,0 +1,11 @@
+--- a/QuestItems.java
++++ b/QuestItems.java
+@@ -49,7 +49,7 @@
+         var turn=turn(upright,ClientDataHolderVR.getInstance().vr.getGunAngle());
+         var at=offset(px,py,turn);
+         pose.translate(at.x,at.y,at.z);
+-        pose.mulPose(turn);
++        pose.mulPose(new org.joml.Matrix4f().rotation(turn));
+         pose.scale(SCALE,SCALE,SCALE);
+         return true;
+     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise the same app on a clean CI emulator, including service isolation.
-# emulator.sh launcher|game|sodium|older|newest|previous|essential: parts that run side by side, each on its own machine.
+# emulator.sh launcher|game|sodium|older|newest|previous|first26|essential: parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
 # A crashed emulator never answers, so say what it printed last instead of waiting for it.
@@ -539,8 +539,9 @@ fi
 # An older version, which keeps the OpenGL renderer of the game itself, or one of the
 # newest, which run on a Java of their own.
 version=1.20.1
-if [[ $part == newest ]]; then version=26.2; fi
-if [[ $part == previous ]]; then version=26.1.2; fi
+if [[ $part == newest ]]; then version=26.3; fi
+if [[ $part == previous ]]; then version=26.2; fi
+if [[ $part == first26 ]]; then version=26.1.2; fi
 tap_label Discover
 tap_label "Choose version"
 adb exec-out screencap -p > dropdown.png

@@ -1,0 +1,150 @@
+--- a/VoxyDevice.java
++++ b/VoxyDevice.java
+@@ -4,7 +4,10 @@
+ import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+ import com.mojang.blaze3d.systems.*;
+-import com.mojang.blaze3d.textures.*;
++import com.mojang.renderpearl.api.commands.*;
++import com.mojang.renderpearl.api.device.*;
++import com.mojang.renderpearl.backend.api.*;
++import com.mojang.renderpearl.api.textures.*;
+ import dev.voxyquest.runtime.Gles;
+ import java.nio.ByteBuffer;
+ import java.util.List;
+@@ -16,6 +19,7 @@
+     private final Gles gl;
+ 
+     private final Transfers transfers;
++    public static GpuDevice open() throws Exception {return new Front(new VoxyDevice(null));}
+     public VoxyDevice(Object shaders) throws Exception {
+         gl=new Gles();
+         programs=new Programs(gl,(com.mojang.renderpearl.api.pipeline.ShaderSource)shaders);
+@@ -24,9 +28,9 @@
+     private DeviceInfo info;
+     public DeviceInfo getDeviceInfo(){
+         if(info==null) info=new DeviceInfo(gl.renderer,gl.vendor,gl.version,false,"VoxyQuest GLES",1,
+-            new DeviceLimits(gl.maxAnisotropy,gl.alignment,gl.maxTexture,Integer.MAX_VALUE,0,1),
+-            new DeviceFeatures(false,false,false,false,false,false,false),java.util.Set.copyOf(gl.extensions),
+-            new HintsAndWorkarounds(false,false),DeviceType.INTEGRATED);
++            new DeviceLimits(gl.maxAnisotropy,gl.alignment,gl.maxTexture,Integer.MAX_VALUE,0,1,1),
++            new DeviceFeatures(false,false,false,false,false,false,false,false),java.util.Set.copyOf(gl.extensions),
++            new HintsAndWorkarounds(false,false,false,false),DeviceType.INTEGRATED);
+         return info;
+     }
+     /** Nothing here measures the GPU this way, so there is never a value. */
+@@ -42,9 +46,9 @@
+             public void close(){}
+         };
+     }
+-    public long getTimestampNow(){return System.nanoTime();}
++    public long getTimestampCalibrationOffset(){return 0;}
+     /** ClientPlatform and Transfers show the finished picture. */
+-    public GpuSurfaceBackend createSurface(long window){
++    public GpuSurfaceBackend createSurface(long window,java.util.function.BooleanSupplier hidden){
+         return new GpuSurfaceBackend(){
+             public void configure(GpuSurface.Configuration c){Gles.swapInterval(c.presentMode()==GpuSurface.PresentMode.FIFO?1:0);}
+             public boolean isSuboptimal(){return false;}
+@@ -64,7 +68,7 @@
+     private int streamBytes;
+     private ByteBuffer scratch;
+     private Buffer scratchOf;
+-    final class Buffer extends GpuBuffer implements Gles.Resource {
++    final class Buffer extends com.mojang.renderpearl.backend.common.BaseGpuBuffer implements Gles.Resource {
+         // A mod is about to use this buffer directly and may change it.
+         @Override public int voxyTexture(){transfers.flushUploads();gpuWritten();whole();return id();}
+         // Only CPU-produced streaming data. Fall back permanently after
+@@ -253,7 +257,7 @@
+     }
+     // Shader mods remember texture numbers and use them on their own.
+     private static final boolean DEFER=!Boolean.getBoolean("voxy.separateSections") && VoxyDevice.class.getResource("/net/irisshaders/iris/Iris.class")==null;
+-    final class Texture extends GpuTexture implements Gles.Resource {
++    final class Texture extends com.mojang.renderpearl.backend.common.BaseGpuTexture implements Gles.Resource {
+         public int voxyTexture(){gl.check();return id();}
+         private int name;
+         final int role; // 1 is a finished eye picture, 2 is where Vivecraft draws the world.
+@@ -323,7 +327,7 @@
+     public GpuTexture createTexture(String label,int usage,com.mojang.renderpearl.api.GpuFormat format,int w,int h,int layers,int levels){
+         return new Texture(usage,label==null?"":label,format,w,h,layers,levels);
+     }
+-    private static final class View extends GpuTextureView {
++    private static final class View extends com.mojang.renderpearl.backend.common.BaseGpuTextureView {
+         private boolean closed;
+         View(GpuTexture texture,int base,int levels){super(texture,base,levels);}
+         public boolean isClosed(){return closed || texture().isClosed();}
+@@ -338,8 +342,9 @@
+             throw new IllegalArgumentException("Invalid texture view");
+         return new View(texture,base,levels);
+     }
+-    final class Sampler extends GpuSampler implements Gles.Resource {
++    final class Sampler implements GpuSampler, Gles.Resource {
+         @Override public int voxyTexture(){return id;}
++        public boolean isClosed(){return id==0;}
+         private final AddressMode u,v;
+         private final FilterMode min,mag;
+         private final int anisotropy;
+@@ -365,10 +370,61 @@
+         return new Sampler(u,v,min,mag,anisotropy,max);
+     }
+     private final Programs programs;
+-    public CompiledRenderPipeline precompilePipeline(RenderPipeline pipeline,com.mojang.renderpearl.api.pipeline.ShaderSource source){
+-        return programs.compile(pipeline,source);
++    /** Minecraft's own way needs compilers made for desktops. See Front. */
++    public BackendRenderPipeline.Pending compilePipeline(BackendRenderPipeline.CreateInfo info){throw new UnsupportedOperationException(info.name());}
++    record Ready(RenderPipeline pipeline) implements BackendRenderPipeline {
++        public boolean isClosed(){return false;}
++        public void close(){}
++    }
++    /** Minecraft's device around this one. It gives the shaders as they are written, and whole layers of terrain. */
++    static final class Front extends com.mojang.renderpearl.frontend.FrontendGpuDevice {
++        private final VoxyDevice device;
++        private final Encoder encoder;
++        Front(VoxyDevice device){super(device);this.device=device;encoder=new Encoder(device);}
++        // It keeps the names to itself, and Texture knows the pictures of the eyes by them.
++        @Override public GpuTexture createTexture(Supplier<String> label,int usage,com.mojang.renderpearl.api.GpuFormat format,int w,int h,int layers,int levels){
++            return createTexture(label==null?null:label.get(),usage,format,w,h,layers,levels);
++        }
++        @Override public com.mojang.renderpearl.api.commands.CommandEncoder createCommandEncoder(){return encoder==null?super.createCommandEncoder():encoder;}
++        @Override public java.util.concurrent.CompletableFuture<CompiledRenderPipeline.Pending> compilePipeline(RenderPipeline p,com.mojang.renderpearl.api.pipeline.ShaderSource source,java.util.concurrent.Executor executor){
++            return java.util.concurrent.CompletableFuture.completedFuture(()->{
++                var uniforms=com.mojang.renderpearl.api.pipeline.BindGroupLayout.flattenUniforms(p.getBindGroupLayouts());
++                var places=new it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap<String>();
++                for(var u:uniforms) places.put(u.name(),places.size());
++                device.programs.ready(p,source);
++                return new com.mojang.renderpearl.frontend.FrontendRenderPipeline(p.getLocation().toString(),new Ready(p),p.getVertexFormatBindings(),
++                    places,uniforms,p.getColorTargetStates(),p.wantsDepthTexture(),p.pushConstantSize());
++            });
++        }
++    }
++    private static final class Encoder extends com.mojang.renderpearl.frontend.FrontendCommandEncoder {
++        private final VoxyDevice device;
++        Encoder(VoxyDevice device){super(null,device,device.transfers);this.device=device;}
++        @Override public RenderPass createRenderPass(RenderPassDescriptor want){
++            super.createRenderPass(want);
++            return new Front2(device.transfers.pass,device,want,this::submitRenderPass);
++        }
++    }
++    /** Keeps its values by name, as Pass wants them. */
++    static final class Front2 extends com.mojang.renderpearl.frontend.FrontendRenderPass implements dev.voxyquest.runtime.Echo.Player {
++        private final Pass pass;
++        private static RenderPass.RenderArea area(RenderPassDescriptor want){
++            if(want.renderArea()!=null) return want.renderArea();
++            var one=want.colorAttachments().isEmpty() || want.colorAttachments().getFirst()==null?want.depthAttachment().textureView():want.colorAttachments().getFirst().textureView();
++            return new RenderPass.RenderArea(0,0,one.getWidth(0),one.getHeight(0));
++        }
++        Front2(Pass pass,VoxyDevice device,RenderPassDescriptor want,Runnable done){
++            super(pass,device,want.colorAttachments(),want.depthAttachment()!=null,done,area(want));
++            this.pass=pass;
++        }
++        @Override public void replay(int part,float[] move){pass.replay(part,move);}
++        @Override public void setUniform(String name,GpuTextureView view,GpuSampler sampler){pass.bindTexture(name,view,sampler);}
++        @Override public void setUniform(String name,GpuBuffer value){pass.setUniform(name,value.slice());}
++        @Override public void setUniform(String name,GpuBufferSlice value){pass.setUniform(name,value);}
++        @Override public <T> void drawMultipleIndexed(java.util.Collection<Draw<T>> list,GpuBuffer shared,com.mojang.renderpearl.api.pipeline.IndexType type,java.util.Collection<String> dynamic,T context){
++            pass.drawMultipleIndexed(list,shared,type,dynamic,context);
++        }
+     }
+-    public void clearPipelineCache(){programs.clear();}
+     public com.mojang.renderpearl.backend.api.CommandEncoderBackend createCommandEncoder(){
+         gl.check();
+         return transfers;
