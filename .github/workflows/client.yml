@@ -22,19 +22,19 @@ jobs:
           - abi: x86_64
             target: x86_64
             part: game
-            filter: '0'
+            filter: '3'
           - abi: x86_64
             target: x86_64
             part: game
-            filter: '1'
+            filter: '5'
           - abi: x86_64
             target: x86_64
             part: game
-            filter: '2'
+            filter: '6'
           - abi: x86_64
             target: x86_64
             part: game
-            filter: '4'
+            filter: '7'
     env:
       ABI: ${{ matrix.abi }}
       TARGET: ${{ matrix.target }}
