@@ -1,0 +1,133 @@
+--- a/VoxyDevice.java
++++ b/VoxyDevice.java
+@@ -1,9 +1,9 @@
+ import dev.voxyquest.runtime.SectionDraws;
+ import com.mojang.blaze3d.buffers.GpuBuffer;
++import com.mojang.blaze3d.buffers.GpuBufferSlice;
+ import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
+ import com.mojang.blaze3d.pipeline.RenderPipeline;
+-import com.mojang.blaze3d.systems.CommandEncoder;
+-import com.mojang.blaze3d.systems.GpuDevice;
++import com.mojang.blaze3d.systems.*;
+ import com.mojang.blaze3d.textures.*;
+ import dev.voxyquest.runtime.Gles;
+ import java.nio.ByteBuffer;
+@@ -21,15 +21,42 @@
+         programs=new Programs(gl,(com.mojang.blaze3d.shaders.ShaderSource)shaders);
+         dev.voxyquest.runtime.Echo.keeper=transfers=new Transfers(this,gl,programs);
+     }
+-    public String getImplementationInformation(){return gl.version+" / "+gl.renderer;}
+-    public String getVendor(){return gl.vendor;}
+-    public String getVersion(){return gl.version;}
+-    public String getRenderer(){return gl.renderer;}
+-    public String getBackendName(){return "VoxyQuest GLES";}
+-    public int getMaxTextureSize(){return gl.maxTexture;}
+-    public int getUniformOffsetAlignment(){return gl.alignment;}
+-    public List<String> getEnabledExtensions(){return gl.extensions;}
+-    public int getMaxSupportedAnisotropy(){return gl.maxAnisotropy;}
++    private DeviceInfo info;
++    public DeviceInfo getDeviceInfo(){
++        if(info==null) info=new DeviceInfo(gl.renderer,gl.vendor,gl.version,false,"VoxyQuest GLES",1,
++            new DeviceLimits(gl.maxAnisotropy,gl.alignment,gl.maxTexture,Integer.MAX_VALUE,0,1),
++            new DeviceFeatures(false,false,false,false,false,false,false),java.util.Set.copyOf(gl.extensions),
++            new HintsAndWorkarounds(false,false),DeviceType.INTEGRATED);
++        return info;
++    }
++    /** Nothing here measures the GPU this way, so there is never a value. */
++    public GpuQueryPool createTimestampQueryPool(int size){
++        return new GpuQueryPool(){
++            public int size(){return size;}
++            public java.util.OptionalLong getValue(int i){return java.util.OptionalLong.empty();}
++            public java.util.OptionalLong[] getValues(int from,int count){
++                var none=new java.util.OptionalLong[count];
++                java.util.Arrays.fill(none,java.util.OptionalLong.empty());
++                return none;
++            }
++            public void close(){}
++        };
++    }
++    public long getTimestampNow(){return System.nanoTime();}
++    /** ClientPlatform and Transfers show the finished picture. */
++    public GpuSurfaceBackend createSurface(long window){
++        return new GpuSurfaceBackend(){
++            public void configure(GpuSurface.Configuration c){Gles.swapInterval(c.presentMode()==GpuSurface.PresentMode.FIFO?1:0);}
++            public boolean isSuboptimal(){return false;}
++            public void acquireNextTexture(){}
++            public void blitFromTexture(CommandEncoderBackend encoder,GpuTextureView view){transfers.presentTexture(view);}
++            public void present(){}
++            public void close(){}
++            public java.util.Collection<GpuSurface.PresentMode> supportedPresentModes(){
++                return java.util.EnumSet.of(GpuSurface.PresentMode.FIFO,GpuSurface.PresentMode.IMMEDIATE);
++            }
++        };
++    }
+     public boolean isDebuggingEnabled(){return false;}
+     public List<String> getLastDebugMessages(){return List.of();}
+     public void close(){transfers.close();programs.clear();gl.close();}
+@@ -149,6 +176,9 @@
+             name=Gles.buffer(size,data);
+             if(name==0) throw new IllegalStateException("Buffer allocation failed: "+size);
+         }
++        public GpuBufferSlice.MappedView map(long offset,long length,boolean read,boolean write){
++            return transfers.mapBuffer(slice(offset,length),read,write);
++        }
+         public boolean isClosed(){return closed;}
+         public void close(){
+             if(mapped) throw new IllegalStateException("Close mapping first");
+@@ -211,7 +241,7 @@
+         boolean clearing;
+         int clearColor;
+         float clearDepth;
+-        boolean depth(){return getFormat()==TextureFormat.DEPTH32;}
++        boolean depth(){return getFormat()==com.mojang.blaze3d.GpuFormat.D32_FLOAT;}
+         void clearLater(int color,float depth){
+             clearing=true;clearColor=color;clearDepth=depth;
+             if(!DEFER) settle();
+@@ -225,7 +255,7 @@
+         int target(){clearing=false;return name;}
+         final int physicalLevels;
+         int mip(int level){return Math.min(physicalLevels-1,level);}
+-        Texture(int usage,String label,TextureFormat format,int w,int h,int layers,int levels){
++        Texture(int usage,String label,com.mojang.blaze3d.GpuFormat format,int w,int h,int layers,int levels){
+             super(usage,label,format,w,h,
+                 (usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0 && layers==1?6:layers,levels);
+             gl.check();
+@@ -237,10 +267,11 @@
+                levels<1 || levels>32 ||
+                (cube && (w!=h || layers!=6))) throw new IllegalArgumentException("Invalid texture dimensions "+label+" "+w+"x"+h+" layers="+layers+" levels="+levels+" cube="+cube+" limit="+gl.maxTexture);
+             int internal=switch(format){
+-                case RGBA8 -> 0x8058;
+-                case RED8 -> 0x8229;
+-                case RED8I -> 0x8231;
+-                case DEPTH32 -> 0x8cac;
++                case RGBA8_UNORM -> 0x8058;
++                case R8_UNORM -> 0x8229;
++                case R8_SINT -> 0x8231;
++                case D32_FLOAT -> 0x8cac;
++                default -> throw new UnsupportedOperationException("Texture format "+format);
+             };
+             // Animation frames inherit the atlas level count, even beyond 1x1.
+             physicalLevels=Math.min(levels,32-Integer.numberOfLeadingZeros(Math.max(w,h)));
+@@ -259,10 +290,10 @@
+         public boolean isClosed(){return name==0;}
+         public void close(){if(name!=0){gl.check();Gles.releaseTexture(name);name=0;}}
+     }
+-    public GpuTexture createTexture(Supplier<String> label,int usage,TextureFormat format,int w,int h,int layers,int levels){
++    public GpuTexture createTexture(Supplier<String> label,int usage,com.mojang.blaze3d.GpuFormat format,int w,int h,int layers,int levels){
+         return createTexture(label==null?null:label.get(),usage,format,w,h,layers,levels);
+     }
+-    public GpuTexture createTexture(String label,int usage,TextureFormat format,int w,int h,int layers,int levels){
++    public GpuTexture createTexture(String label,int usage,com.mojang.blaze3d.GpuFormat format,int w,int h,int layers,int levels){
+         return new Texture(usage,label==null?"":label,format,w,h,layers,levels);
+     }
+     private static final class View extends GpuTextureView {
+@@ -311,9 +342,6 @@
+         return programs.compile(pipeline,source);
+     }
+     public void clearPipelineCache(){programs.clear();}
+-    public void setVsync(boolean on){Gles.swapInterval(on?1:0);}
+-    public void presentFrame(){}
+-    public boolean isZZeroToOne(){return false;}
+     public com.mojang.blaze3d.systems.CommandEncoderBackend createCommandEncoder(){
+         gl.check();
+         return transfers;

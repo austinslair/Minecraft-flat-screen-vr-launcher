@@ -1,0 +1,11 @@
+--- a/QuestProvider.java
++++ b/QuestProvider.java
+@@ -61,7 +61,7 @@
+     @Override public float getIPD(){return FRAME.ipd();}
+     @Override public VRRenderer createVRRenderer(){return new QuestRenderer(this);}
+     @Override public void processInputs(){
+-        if(touch!=null) touch.poll(sample,mc.screen!=null,dh,ignorePressesNextFrame);
++        if(touch!=null) touch.poll(sample,mc.gui.screen()!=null,dh,ignorePressesNextFrame);
+         ignorePressesNextFrame=false;
+     }
+     public ControllerType getOriginControllerType(long id){

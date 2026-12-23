@@ -1,0 +1,14 @@
+--- a/Gles.java
++++ b/Gles.java
+@@ -71,9 +71,10 @@
+         destroy(handle);
+         handle=0;
+     }
++    public static Runnable critical; // Compiles what the first picture needs. ClientPlatform keeps it here.
+     public static GpuDevice device(long window,int debug,boolean sync,Object shaders,boolean labels) throws Exception {
+         if(window==0) throw new IllegalStateException("No game window");
+-        return new GpuDevice((com.mojang.blaze3d.systems.GpuDeviceBackend)Class.forName("VoxyDevice",true,Gles.class.getClassLoader()).getConstructor(Object.class).newInstance(shaders));
++        return new GpuDevice((com.mojang.blaze3d.systems.GpuDeviceBackend)Class.forName("VoxyDevice",true,Gles.class.getClassLoader()).getConstructor(Object.class).newInstance(shaders),critical);
+     }
+     public static void imageVerified(int width,int height){
+         try{ClientEntry.stage("Minecraft texture verified "+width+"x"+height+" (copy and fence passed)");}

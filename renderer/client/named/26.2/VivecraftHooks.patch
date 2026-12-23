@@ -1,0 +1,99 @@
+--- a/VivecraftHooks.java
++++ b/VivecraftHooks.java
+@@ -106,6 +106,7 @@
+             catch(java.io.IOException e){throw new IllegalStateException(e);}
+         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
+         boolean world=name.equals("net/minecraft/client/renderer/LevelRenderer");
++        boolean extract=name.equals("net/minecraft/client/renderer/extract/LevelExtractor");
+         boolean chunks=name.equals("net/minecraft/client/renderer/chunk/SectionRenderDispatcher");
+         boolean game=name.equals("net/minecraft/client/Minecraft");
+         boolean packets=name.equals("net/minecraft/network/PacketProcessor"); // Since 1.21.9.
+@@ -131,11 +132,11 @@
+         boolean buffer=classic && (name.equals("net/minecraft/class_291") || name.equals("net/minecraft/class_846$class_10896"));
+         boolean order=classic && name.equals("com/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer");
+         boolean view=classic && name.equals("net/minecraft/client/renderer/culling/Frustum");
+-        if(!view && !order && !buffer && !section && !client && !network && !lamp && !body && !wood && !items && !batch && !packets && !dust && !world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
++        if(!extract && !view && !order && !buffer && !section && !client && !network && !lamp && !body && !wood && !items && !batch && !packets && !dust && !world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
+         ClassReader reader=new ClassReader(bytes);
+         ClassWriter writer=new ClassWriter(reader,0);
+         boolean lists=world && listsSections(reader);
+-        boolean echo=world && !classic && echoes(reader);
++        boolean echo=false;
+         boolean shapes=dust || world && has(reader,"method_22977");
+         boolean[] planes={false}; // Until 1.19.2 that is all a frustum keeps.
+         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+@@ -359,6 +360,12 @@
+                             super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                             return;
+                         }
++                        if(extract && method.equals("applyFrustum")){
++                            super.visitVarInsn(Opcodes.ALOAD,1);
++                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestCull","either",
++                                "(Lnet/minecraft/client/renderer/culling/Frustum;)Lnet/minecraft/client/renderer/culling/Frustum;",false);
++                            super.visitVarInsn(Opcodes.ASTORE,1);
++                        }
+                         if(!held) return;
+                         var original=new Label();
+                         super.visitVarInsn(Opcodes.ALOAD,0);
+@@ -423,13 +430,13 @@
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"particles","(Lnet/minecraft/client/particle/ParticleEngine;)V",false);
+                             return;
+                         }
+-                        if(world && method.equals("extractVisibleEntities") && owner.equals(name) && call.equals("extractEntity")){
++                        if(extract && method.equals("extractVisibleEntities") && owner.equals(name) && call.equals("extractEntity")){
+                             super.visitInsn(Opcodes.DUP2);
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"part","(Lnet/minecraft/world/entity/Entity;F)F",false);
+                             super.visitInsn(Opcodes.SWAP);
+                             super.visitInsn(Opcodes.POP);
+                         }
+-                        if(client && owner.equals("net/minecraft/client/renderer/LevelRenderer") && (method.equals("sendBlockUpdated") && call.equals("blockChanged") || method.equals("setBlocksDirty") && call.equals("setBlockDirty"))){
++                        if(client && owner.equals("net/minecraft/client/renderer/extract/LevelExtractor") && (method.equals("sendBlockUpdated") && call.equals("blockChanged") || method.equals("setBlocksDirty") && call.equals("setBlockDirty"))){
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,call.equals("blockChanged")?"blockChanged":"blockLooks","(L"+owner+";"+args.substring(1),false);
+                             return;
+                         }
+@@ -492,13 +499,13 @@
+                                 args="()L"+PROVIDER+";";
+                             }
+                         }
+-                        if(world && owner.equals("net/minecraft/client/renderer/chunk/SectionRenderDispatcher") && call.equals("rebuildSectionSync")
+-                                && args.equals("(Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;Lnet/minecraft/client/renderer/chunk/RenderRegionCache;)V")){
++                        if(world && call.equals("compileSync") && owner.equals("net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection")
++                                && args.equals("(Lnet/minecraft/client/renderer/chunk/RenderSectionRegion;)V")){
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
+-                                "rebuild","(Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;"+args.substring(1),false);
++                                "rebuild","(L"+owner+";"+args.substring(1),false);
+                             return;
+                         }
+-                        if(world && owner.equals("net/minecraft/client/renderer/chunk/SectionRenderDispatcher") && call.equals("uploadGlobalGeomBuffersToGPU") && args.equals("()V")){
++                        if(world && owner.equals("net/minecraft/client/renderer/chunk/SectionRenderDispatcher") && call.equals("uploadTerrainBuffersToGpu") && args.equals("()V")){
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
+                                 "upload","(Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;)V",false);
+                             return;
+@@ -515,10 +522,10 @@
+                                 "light","(Lnet/minecraft/world/level/lighting/LevelLightEngine;)I",false);
+                             return;
+                         }
+-                        if(world && method.equals("compileSections") && owner.equals("net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection") &&
++                        if(extract && method.equals("extract") && owner.equals("net/minecraft/client/SectionUpdateTracker$SectionDirtyState") &&
+                                 call.equals("isDirty") && args.equals("()Z")){
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
+-                                "wanted","(Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;)Z",false);
++                                "wanted","(Lnet/minecraft/client/SectionUpdateTracker$SectionDirtyState;)Z",false);
+                             return;
+                         }
+                         if(uploads && owner.equals("java/util/Queue") && call.equals("poll") && args.equals("()Ljava/lang/Object;")){
+@@ -540,8 +547,13 @@
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"tasks","(Lnet/minecraft/util/thread/BlockableEventLoop;)V",false);
+                             return;
+                         }
++                        if(game && call.equals("glfwSetWindowSizeLimits")){
++                            // It reports a resize before the game has its window.
++                            for(int i=0;i<3;i++) super.visitInsn(Opcodes.POP2);
++                            return;
++                        }
+                         // Frames are timed elsewhere. This only gave the core to a chunk builder.
+-                        if(game && method.equals("runTick") && owner.equals("java/lang/Thread") && call.equals("yield") && args.equals("()V")) return;
++                        if(game && (method.equals("runTick") || method.equals("renderFrame")) && owner.equals("java/lang/Thread") && call.equals("yield") && args.equals("()V")) return;
+                         if(game && owner.equals(name) && call.equals("runTick") && args.equals("(Z)V")){
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop","step","(Ljava/lang/Object;Z)V",false);
+                             return;

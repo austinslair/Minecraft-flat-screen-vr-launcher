@@ -139,6 +139,7 @@ public final class ClientEntry {
             if(demo) args.add("--demo");
             java.util.Collections.addAll(args,"--version",version,"--gameDir",game.toString(),
                 "--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex"));
+            if(version.startsWith("26.") && !version.startsWith("26.1")) java.util.Collections.addAll(args,"--graphicsBackend","opengl");
             // A world or server picked in the launcher. Only for this start.
             Path pick=game.resolve("voxyquest-open");
             if(Files.isRegularFile(pick)){

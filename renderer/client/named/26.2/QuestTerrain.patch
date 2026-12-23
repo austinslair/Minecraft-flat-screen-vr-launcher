@@ -1,0 +1,11 @@
+--- a/QuestTerrain.java
++++ b/QuestTerrain.java
+@@ -31,7 +31,7 @@
+             if(slices==null) slices=SectionValues.each(values,length,frame.view,frame.x,frame.y,frame.z,frame.atlas);
+             var slice=slices[i];
+             return new RenderPass.Draw<>(0,(com.mojang.blaze3d.buffers.GpuBuffer)vertices[i],(com.mojang.blaze3d.buffers.GpuBuffer)indices[i],
+-                (VertexFormat.IndexType)types[i],0,counts[i],0,(ignored,out)->out.upload(SectionValues.NAME,slice));
++                (com.mojang.blaze3d.IndexType)types[i],0,counts[i],0,(ignored,out)->out.upload(SectionValues.NAME,slice));
+         }
+     }
+     // An eye is drawn before the next one is listed, but keep a spare set in case one is not.

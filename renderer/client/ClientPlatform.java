@@ -44,6 +44,11 @@ public final class ClientPlatform implements ClassFileTransformer {
                                       ProtectionDomain domain,byte[] bytes) {
         if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
         if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);
+        // Since 26.2 the game loads every native library when it starts, also those that it never
+        // uses here. Each is still loaded with the first call that needs it.
+        if("com/mojang/blaze3d/platform/NativeLibrariesBootstrap".equals(name)) return without(bytes,"loadLibraries","()V");
+        // It can also draw with Vulkan, which needs classes that are not in here. See ClientEntry.
+        if("net/minecraft/client/PreferredGraphicsApi".equals(name)) return without(bytes,"getBackendsToTry","()[Lcom/mojang/blaze3d/systems/GpuBackend;");
         if("net/minecraft/class_5798".equals(name)) return unguarded(bytes);
         if("net/minecraft/class_156$class_158".equals(name) || name!=null && name.endsWith("/universal/UDesktop")) return links(bytes);
         if(name!=null && type==null && loader!=null && loader.getClass().getName().endsWith("KnotClassLoader")) Preload.loaded(loader,name,domain);
@@ -221,6 +226,32 @@ public final class ClientPlatform implements ClassFileTransformer {
                 out.visitMethodInsn(Opcodes.INVOKESTATIC,PLATFORM,key?"keyDown":"buttonDown","(I)I",false);
                 out.visitInsn(Opcodes.IRETURN);
                 out.visitMaxs(1,3);
+                out.visitEnd();
+                return null;
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    private static byte[] without(byte[] bytes,String wanted,String args){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(!method.equals(wanted) || !desc.equals(args)) return out;
+                out.visitCode();
+                if(args.endsWith("GpuBackend;")){ // Only the one that this class replaces.
+                    out.visitInsn(Opcodes.ICONST_1);
+                    out.visitTypeInsn(Opcodes.ANEWARRAY,"com/mojang/blaze3d/systems/GpuBackend");
+                    out.visitInsn(Opcodes.DUP);
+                    out.visitInsn(Opcodes.ICONST_0);
+                    out.visitTypeInsn(Opcodes.NEW,"com/mojang/blaze3d/opengl/GlBackend");
+                    out.visitInsn(Opcodes.DUP);
+                    out.visitMethodInsn(Opcodes.INVOKESPECIAL,"com/mojang/blaze3d/opengl/GlBackend","<init>","()V",false);
+                    out.visitInsn(Opcodes.AASTORE);
+                    out.visitInsn(Opcodes.ARETURN);
+                }else out.visitInsn(Opcodes.RETURN);
+                out.visitMaxs(args.endsWith("V")?0:5,(flags&Opcodes.ACC_STATIC)!=0?0:1);
                 out.visitEnd();
                 return null;
             }

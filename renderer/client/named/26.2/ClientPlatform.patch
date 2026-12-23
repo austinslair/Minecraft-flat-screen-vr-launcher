@@ -1,0 +1,20 @@
+--- a/ClientPlatform.java
++++ b/ClientPlatform.java
+@@ -189,6 +189,8 @@
+                     if(method.equals("createDevice")){
+                         redirects++;
+                         target.visitCode();
++                        target.visitVarInsn(Opcodes.ALOAD,5);
++                        target.visitFieldInsn(Opcodes.PUTSTATIC,"dev/voxyquest/runtime/Gles","critical","Ljava/lang/Runnable;");
+                         target.visitVarInsn(Opcodes.LLOAD,1);
+                         target.visitInsn(Opcodes.ICONST_0);
+                         target.visitInsn(Opcodes.ICONST_0);
+@@ -196,7 +198,7 @@
+                         target.visitInsn(Opcodes.ICONST_0);
+                         target.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","device",DEVICE,false);
+                         target.visitInsn(Opcodes.ARETURN);
+-                        target.visitMaxs(6,5);
++                        target.visitMaxs(6,6);
+                         target.visitEnd();
+                         return null;
+                     }

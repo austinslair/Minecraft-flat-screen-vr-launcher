@@ -1,0 +1,332 @@
+--- a/Transfers.java
++++ b/Transfers.java
+@@ -1,6 +1,7 @@
+ import dev.voxyquest.runtime.ClientEntry;
+ import dev.voxyquest.runtime.ClientPlatform;
+ import dev.voxyquest.runtime.GlBridge;
++import com.mojang.blaze3d.GpuFormat;
+ import com.mojang.blaze3d.buffers.*;
+ import com.mojang.blaze3d.systems.*;
+ import com.mojang.blaze3d.textures.*;
+@@ -41,7 +42,7 @@
+         Map<String,Pass.Binding> textures;
+         VoxyDevice.Buffer vertices,indices;
+         int vertex,index,bytes,base,first,count,instances;
+-        long ownVertex,ownIndex;
++        long ownVertex,ownIndex,at;
+     }
+     @SuppressWarnings("unchecked") final List<Note>[] notes=new List[Echo.PARTS];
+     {for(int i=0;i<notes.length;i++) notes[i]=new ArrayList<>();}
+@@ -134,10 +135,10 @@
+         if(!Gles.copy(a.id(),src.offset(),b.id(),dst.offset(),src.length()))
+             throw new IllegalStateException("Buffer copy failed");
+     }
+-    public GpuBuffer.MappedView mapBuffer(GpuBuffer b,boolean read,boolean write){
++    public GpuBufferSlice.MappedView mapBuffer(GpuBuffer b,boolean read,boolean write){
+         return mapBuffer(b.slice(),read,write);
+     }
+-    public GpuBuffer.MappedView mapBuffer(GpuBufferSlice slice,boolean read,boolean write){
++    public GpuBufferSlice.MappedView mapBuffer(GpuBufferSlice slice,boolean read,boolean write){
+         var b=buffer(slice);
+         if((!read && !write) || slice.length()>Integer.MAX_VALUE ||
+            (read && (b.usage()&GpuBuffer.USAGE_MAP_READ)==0) ||
+@@ -150,27 +151,106 @@
+         if(bytes==null) throw new IllegalStateException("Buffer map failed");
+         bytes.order(ByteOrder.nativeOrder());
+         b.mapped=true;
+-        return new GpuBuffer.MappedView(){
+-            private boolean closed;
+-            public ByteBuffer data(){
+-                gl.check();
+-                if(closed) throw new IllegalStateException("Closed mapping");
+-                return bytes;
++        var open=new boolean[]{true};
++        return new GpuBufferSlice.MappedView(slice,bytes,()->{
++            if(!open[0]) return;
++            gl.check();
++            open[0]=false;
++            b.mapped=false;
++            if(stream!=null){
++                dirty(b,(int)slice.offset(),(int)(slice.offset()+slice.length()));
++                return;
+             }
+-            public void close(){
+-                if(closed) return;
+-                gl.check();
+-                closed=true;
+-                b.mapped=false;
+-                if(stream!=null){
+-                    dirty(b,(int)slice.offset(),(int)(slice.offset()+slice.length()));
+-                    return;
+-                }
+-                if(!Gles.unmap(b.id())) throw new IllegalStateException("Buffer mapping invalidated");
++            if(!Gles.unmap(b.id())) throw new IllegalStateException("Buffer mapping invalidated");
++        });
++    }
++    /** Memory until the end of the frame. The game only uses it to change textures, which
++     * GLES takes straight from the CPU. So this never makes a buffer on the GPU. */
++    private final class Staging extends GpuBuffer{
++        final ByteBuffer bytes;
++        private final int born=submits;
++        private boolean closed;
++        Staging(int usage,int size){super(usage,size);bytes=ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());}
++        public boolean isClosed(){return closed || born!=submits;}
++        public void close(){closed=true;}
++        public GpuBufferSlice.MappedView map(long at,long size,boolean read,boolean write){throw new IllegalStateException("Temporary buffer");}
++    }
++    private int submits;
++    private final List<GpuBuffer> temporary=new ArrayList<>();
++    public void submit(){
++        submits++;
++        for(var b:temporary) if(!b.isClosed()) b.close();
++        temporary.clear();
++    }
++    private final TransientMemory memory=new TransientMemory(){
++        public ByteBuffer allocateCpu(long size,long align,long least,long element){
++            return ByteBuffer.allocateDirect(Math.toIntExact(size)).order(ByteOrder.nativeOrder());
++        }
++        public GpuBufferSlice.MappedView allocateStaging(long size,long align,int usage,long least,long element){
++            var b=new Staging(usage,Math.toIntExact(size));
++            return new GpuBufferSlice.MappedView(b.slice(),b.bytes,()->{});
++        }
++        // Mods may ask for these. They are ordinary buffers that live until the next submit.
++        public GpuBufferSlice allocateGpu(long size,long align,int usage,long least,long element){
++            var b=device.createBuffer(null,usage|GpuBuffer.USAGE_COPY_DST,size);
++            temporary.add(b);
++            return b.slice();
++        }
++        public GpuBufferSlice.MappedView allocateGpuMapped(long size,long align,int usage,long least,long element){
++            var slice=allocateGpu(size,align,usage,least,element);
++            var bytes=ByteBuffer.allocateDirect(Math.toIntExact(size)).order(ByteOrder.nativeOrder());
++            return new GpuBufferSlice.MappedView(slice,bytes,()->writeToBuffer(slice,bytes.duplicate().clear()));
++        }
++        private static long after(long at,long align){return (at+align-1)/align*align;}
++        private ByteBuffer join(List<ByteBuffer> data,long align){
++            long size=0;
++            for(var b:data) size=after(size,align)+b.remaining();
++            var all=ByteBuffer.allocateDirect(Math.toIntExact(size)).order(ByteOrder.nativeOrder());
++            for(var b:data){
++                all.position((int)after(all.position(),align));
++                all.put(b.duplicate());
+             }
+-        };
++            return all.flip();
++        }
++        public GpuBufferSlice uploadStaging(List<ByteBuffer> data,long align,int usage,long least,long element){
++            var all=join(data,align);
++            var b=new Staging(usage,all.remaining());
++            b.bytes.put(all).clear();
++            return b.slice();
++        }
++        public GpuBufferSlice uploadGpu(List<ByteBuffer> data,long align,int usage,long least,long element){
++            var b=device.createBuffer(null,usage,join(data,align));
++            temporary.add(b);
++            return b.slice();
++        }
++        public List<GpuBufferSlice> multiUploadStaging(List<ByteBuffer> data,long align,int usage){
++            var out=new ArrayList<GpuBufferSlice>();
++            for(var b:data) out.add(uploadStaging(List.of(b),align,usage,0,1));
++            return out;
++        }
++        public List<GpuBufferSlice> multiUploadGpu(List<ByteBuffer> data,long align,int usage){
++            var out=new ArrayList<GpuBufferSlice>();
++            for(var b:data) out.add(uploadGpu(List.of(b),align,usage,0,1));
++            return out;
++        }
++    };
++    public TransientMemory transientMemory(){return memory;}
++    public void copyBufferToTexture(GpuBufferSlice src,int sx,int sy,int sw,int sh,GpuTexture t,int x,int y,int w,int h,int level,int layer){
++        int size=t.getFormat().blockSize(),at=Math.toIntExact(src.offset()+((long)sy*sw+sx)*size),length=((h-1)*sw+w)*size;
++        if(src.buffer() instanceof Staging s){
++            if(s.isClosed()) throw new IllegalStateException("Closed temporary buffer");
++            upload(t,s.bytes.slice(at,length),size,sw,level,layer,x,y,w,h);
++            return;
++        }
++        var b=buffer(src);
++        flushUploads();b.whole();
++        var bytes=Gles.map(b.id(),at,length,true,false);
++        if(bytes==null) throw new IllegalStateException("Buffer map failed");
++        try{
++            var copy=ByteBuffer.allocateDirect(length).put(bytes).flip();
++            upload(t,copy,size,sw,level,layer,x,y,w,h);
++        }finally{Gles.unmap(b.id());}
+     }
+-
+     private VoxyDevice.Texture texture(GpuTexture t){
+         gl.check();
+         if(t.isClosed()) throw new IllegalStateException("Closed texture");
+@@ -182,48 +262,36 @@
+         if(level<0 || level>=t.getMipLevels() || layer<0 || layer>=t.getDepthOrLayers() ||
+            width<=0 || height<=0 || x<0 || y<0 || x>t.getWidth(level)-width || y>t.getHeight(level)-height)
+             throw new IllegalArgumentException("Texture upload outside destination");
+-        if(!((channels==4 && t.getFormat()==TextureFormat.RGBA8) ||
+-             (channels==1 && t.getFormat()==TextureFormat.RED8)))
++        if(!((channels==4 && t.getFormat()==GpuFormat.RGBA8_UNORM) ||
++             (channels==1 && t.getFormat()==GpuFormat.R8_UNORM)))
+             throw new UnsupportedOperationException("Image conversion to "+t.getFormat());
+         boolean cube=(t.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
+         if(level>=texture(t).physicalLevels) return; // GLES clamps sampling to the terminal 1x1.
+         if(!Gles.upload(id,layer,t.getDepthOrLayers(),cube,level,x,y,width,height,channels,stride,data))
+             throw new IllegalStateException("Texture upload failed: "+t.getLabel());
+     }
+-    public void writeToTexture(GpuTexture t,com.mojang.blaze3d.platform.NativeImage image){
+-        writeToTexture(t,image,0,0,0,0,image.getWidth(),image.getHeight(),0,0);
+-    }
+-    public void writeToTexture(GpuTexture t,com.mojang.blaze3d.platform.NativeImage image,int level,int layer,int x,int y,int w,int h,int sx,int sy){
+-        int stride=image.getWidth(),channels=image.format().components();
+-        if(w<=0 || h<=0 || sx<0 || sy<0 || sx>stride-w || sy>image.getHeight()-h || image.getPointer()==0)
+-            throw new IllegalArgumentException("Invalid source image");
+-        int size=Math.toIntExact(((long)(h-1)*stride+w)*channels);
+-        long start=image.getPointer()+((long)sy*stride+sx)*channels;
+-        var data=MemoryUtil.memByteBuffer(start,size);
+-        try{
+-            upload(t,data,channels,stride,level,layer,x,y,w,h);
+-            // One readback in the isolated Android startup test, never in a headset frame.
+-            if(!verified && level==0 && x==0 && y==0 && channels==4 && t.getDepthOrLayers()==1){
+-                var pixel=ByteBuffer.allocateDirect(4);
+-                int scratch=Gles.texture(0x8058,1,1,1,1,false);
+-                if(scratch==0) throw new IllegalStateException("No copy target");
+-                try{
+-                    if(!Gles.blit(texture(t).id(),scratch,0,0,0,0,0,0,1,1,false))
+-                        throw new IllegalStateException("Texture copy failed");
+-                    try(var fence=createFence()){
+-                        if(!fence.awaitCompletion(1_000_000_000L)) throw new IllegalStateException("Copy timed out");
+-                    }
+-                    if(!Gles.readPixel(scratch,pixel)) throw new IllegalStateException("Texture readback failed");
+-                }finally{Gles.releaseTexture(scratch);}
+-                for(int i=0;i<4;i++) if(pixel.get(i)!=data.get(i))
+-                    throw new IllegalStateException("Native image pixel mismatch");
+-                verified=true;
+-                Gles.imageVerified(w,h);
+-            }
+-        } finally {java.lang.ref.Reference.reachabilityFence(image);}
+-    }
+-    public void writeToTexture(GpuTexture t,ByteBuffer data,com.mojang.blaze3d.platform.NativeImage.Format format,int level,int layer,int x,int y,int w,int h){
+-        upload(t,direct(data),format.components(),w,level,layer,x,y,w,h);
++    public void writeToTexture(GpuTexture t,ByteBuffer source,int level,int layer,int x,int y,int w,int h){
++        var data=direct(source);
++        int channels=t.getFormat().componentCount();
++        upload(t,data,channels,w,level,layer,x,y,w,h);
++        // One readback in the isolated Android startup test, never in a headset frame.
++        if(!verified && level==0 && x==0 && y==0 && channels==4 && t.getDepthOrLayers()==1){
++            var pixel=ByteBuffer.allocateDirect(4);
++            int scratch=Gles.texture(0x8058,1,1,1,1,false);
++            if(scratch==0) throw new IllegalStateException("No copy target");
++            try{
++                if(!Gles.blit(texture(t).id(),scratch,0,0,0,0,0,0,1,1,false))
++                    throw new IllegalStateException("Texture copy failed");
++                try(var fence=createFence()){
++                    if(!fence.awaitCompletion(1_000_000_000L)) throw new IllegalStateException("Copy timed out");
++                }
++                if(!Gles.readPixel(scratch,pixel)) throw new IllegalStateException("Texture readback failed");
++            }finally{Gles.releaseTexture(scratch);}
++            for(int i=0;i<4;i++) if(pixel.get(i)!=data.get(i))
++                throw new IllegalStateException("Native image pixel mismatch");
++            verified=true;
++            Gles.imageVerified(w,h);
++        }
+     }
+ 
+     int attachment(GpuTexture t){
+@@ -231,22 +299,28 @@
+         if(t.getDepthOrLayers()!=1) throw new UnsupportedOperationException("Layered framebuffer");
+         return texture(t).id();
+     }
+-    public void clearColorTexture(GpuTexture t,int color){
+-        clearColorAndDepthTextures(t,color,null,1);
++    static int argb(org.joml.Vector4fc c){
++        return Math.round(Math.clamp(c.w(),0f,1f)*255)<<24|Math.round(Math.clamp(c.x(),0f,1f)*255)<<16
++            |Math.round(Math.clamp(c.y(),0f,1f)*255)<<8|Math.round(Math.clamp(c.z(),0f,1f)*255);
++    }
++    public void clearColorTexture(GpuTexture t,org.joml.Vector4fc color){clear(t,argb(color),null,1);}
++    public void clearColorAndDepthTextures(GpuTexture t,org.joml.Vector4fc color,GpuTexture depth,double z){clear(t,argb(color),depth,z);}
++    public void clearColorAndDepthTextures(GpuTexture t,org.joml.Vector4fc color,GpuTexture depth,double z,int x,int y,int w,int h){
++        clear(t,argb(color),depth,z,x,y,w,h);
+     }
+     public void clearDepthTexture(GpuTexture t,double depth){
+-        clearColorAndDepthTextures(null,0,t,depth);
++        clear(null,0,t,depth);
+     }
+-    public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z){
++    private void clear(GpuTexture t,int color,GpuTexture depth,double z){
+         if(t==null) Objects.requireNonNull(depth);
+         if((t==null || t.getDepthOrLayers()==1 && t.getMipLevels()==1) && (depth==null || depth.getDepthOrLayers()==1 && depth.getMipLevels()==1)){
+             if(t!=null) texture(t).clearLater(color,0);
+             if(depth!=null) texture(depth).clearLater(0,(float)z);
+             return;
+         }
+-        clearColorAndDepthTextures(t,color,depth,z,0,0,-1,-1); // Whole target, no scissor.
++        clear(t,color,depth,z,0,0,-1,-1); // Whole target, no scissor.
+     }
+-    public void clearColorAndDepthTextures(GpuTexture t,int color,GpuTexture depth,double z,int x,int y,int w,int h){
++    private void clear(GpuTexture t,int color,GpuTexture depth,double z,int x,int y,int w,int h){
+         if(!Gles.clear(attachment(t),color,attachment(depth),(float)z,x,y,w,h))
+             throw new IllegalStateException("Framebuffer clear failed");
+     }
+@@ -262,20 +336,29 @@
+         Pass.configure(0,(com.mojang.blaze3d.pipeline.RenderPipeline)pipeline);
+     }
+     // Fail at the first missing feature instead of placing blank frames in the swapchain.
+-    public RenderPassBackend createRenderPass(Supplier<String> name,GpuTextureView color,OptionalInt clear){
+-        return createRenderPass(name,color,clear,null,OptionalDouble.empty());
+-    }
+-    public RenderPassBackend createRenderPass(Supplier<String> name,GpuTextureView color,OptionalInt clear,GpuTextureView depth,OptionalDouble z){
++    private Pass pass;
++    public RenderPassBackend createRenderPass(RenderPassDescriptor want){
+         gl.check();
+-        return new Pass(this,gl,programs,name,color,clear,depth,z);
++        if(want.colorAttachments().size()!=1 || want.colorAttachments().getFirst()==null) throw new UnsupportedOperationException("Pass with "+want.colorAttachments().size()+" pictures");
++        var color=want.colorAttachments().getFirst();
++        var depth=want.depthAttachment();
++        var clear=color.clearValue();
++        return pass=new Pass(this,gl,programs,want.label(),color.textureView(),clear.isPresent()?OptionalInt.of(argb(clear.get())):OptionalInt.empty(),
++            depth==null?null:depth.textureView(),depth==null?OptionalDouble.empty():depth.clearValue(),want.renderArea);
++    }
++    public void submitRenderPass(){
++        var done=pass;
++        pass=null;
++        if(done!=null) done.close();
+     }
++    public void writeTimestamp(GpuQueryPool pool,int index){}
+     public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level){
+         copyTextureToBuffer(t,dst,offset,done,level,0,0,t.getWidth(level),t.getHeight(level));
+     }
+     public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level,int x,int y,int w,int h){
+         gl.check();
+         Objects.requireNonNull(done);
+-        if(t.getFormat()!=TextureFormat.RGBA8 || level<0 || level>=t.getMipLevels() ||
++        if(t.getFormat()!=GpuFormat.RGBA8_UNORM || level<0 || level>=t.getMipLevels() ||
+             w<1 || h<1 || x<0 || y<0 || x>t.getWidth(level)-w || y>t.getHeight(level)-h ||
+             offset<0 || offset>dst.size()-4L*w*h)
+             throw new IllegalArgumentException("Invalid RGBA readback");
+@@ -308,13 +391,13 @@
+            sx>src.getWidth(level)-w || sy>src.getHeight(level)-h ||
+            dx>dst.getWidth(level)-w || dy>dst.getHeight(level)-h)
+             throw new IllegalArgumentException("Invalid texture copy");
+-        if(!Gles.blit(attachment(src),attachment(dst),texture(src).mip(level),texture(dst).mip(level),sx,sy,dx,dy,w,h,src.getFormat()==TextureFormat.DEPTH32))
++        if(!Gles.blit(attachment(src),attachment(dst),texture(src).mip(level),texture(dst).mip(level),sx,sy,dx,dy,w,h,src.getFormat()==GpuFormat.D32_FLOAT))
+             throw new IllegalStateException("Texture blit failed");
+     }
+     private int presented;
+     public void presentTexture(GpuTextureView view){
+         gl.check();
+-        if(view.isClosed() || view.baseMipLevel()!=0 || view.texture().getFormat()!=TextureFormat.RGBA8)
++        if(view.isClosed() || view.baseMipLevel()!=0 || view.texture().getFormat()!=GpuFormat.RGBA8_UNORM)
+             throw new IllegalArgumentException("Unsupported display view");
+         if(!Gles.present(attachment(view.texture()),view.getWidth(0),view.getHeight(0)))
+             throw new IllegalStateException("Could not present startup frame");
+@@ -328,7 +411,6 @@
+             catch(Exception e){throw new IllegalStateException(e);}
+         }
+     }
+-    public boolean isInRenderPass(){return false;}
+     public GpuFence createFence(){
+         gl.check();
+         flushUploads();
+@@ -350,6 +432,4 @@
+             }
+         };
+     }
+-    public GpuQuery timerQueryBegin(){throw new UnsupportedOperationException("Timer query");}
+-    public void timerQueryEnd(GpuQuery query){throw new UnsupportedOperationException("Timer query");}
+ }

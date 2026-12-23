@@ -1,0 +1,297 @@
+--- a/Pass.java
++++ b/Pass.java
+@@ -3,6 +3,7 @@
+ import com.mojang.blaze3d.pipeline.RenderPipeline;
+ import com.mojang.blaze3d.systems.RenderPass;
+ import com.mojang.blaze3d.textures.GpuTextureView;
++import com.mojang.blaze3d.IndexType;
+ import com.mojang.blaze3d.vertex.VertexFormat;
+ import dev.voxyquest.runtime.ClientEntry;
+ import dev.voxyquest.runtime.Echo;
+@@ -49,15 +50,16 @@
+     private VertexFormat boundFormat;
+     private GpuBuffer boundVertex;
+     private int boundBase,mode;
++    private long boundAt;
+     private boolean rebind=true,uniformsDirty=true;
+     private GpuBuffer vertex,index;
+-    private VertexFormat.IndexType indexType;
++    private IndexType indexType;
+     private static boolean reported,terrain;
+     private boolean terrainPass;
+     private static int terrainFrames;
+ 
+     Pass(Transfers encoder,Gles gl,Programs programs,Supplier<String> name,GpuTextureView color,OptionalInt clear,
+-         GpuTextureView depth,OptionalDouble z){
++         GpuTextureView depth,OptionalDouble z,RenderPass.RenderArea area){
+         this.encoder=encoder;this.gl=gl;this.programs=programs;
+         var c=target(color);
+         var d=depth==null?null:target(depth);
+@@ -194,12 +196,17 @@
+             }
+         }
+     }
+-    public void setVertexBuffer(int slot,GpuBuffer b){
++    private long vertexAt; // Where the vertices begin in their buffer, in bytes.
++    public void setVertexBuffer(int slot,GpuBufferSlice b){
+         check();
+-        if(slot!=0) throw new UnsupportedOperationException("Multiple vertex streams");
+-        vertex=b;
++        if(slot!=0){
++            if(b!=null) throw new UnsupportedOperationException("Multiple vertex streams");
++            return;
++        }
++        vertex=b==null?null:b.buffer();
++        vertexAt=b==null?0:b.offset();
+     }
+-    public void setIndexBuffer(GpuBuffer b,VertexFormat.IndexType type){check();index=b;indexType=type;}
++    public void setIndexBuffer(GpuBuffer b,IndexType type){check();index=b;indexType=type;}
+     private static int factor(Enum<?> e){
+         return switch(e.name()){
+             case "ZERO" -> 0;
+@@ -242,7 +249,7 @@
+         configure(id,pipeline);
+     }
+     static void configure(int id,RenderPipeline pipeline){
+-        var target=pipeline.getColorTargetState();
++        var target=pipeline.getColorTargetStates()[0];
+         var tested=pipeline.getDepthStencilState();
+         var blend=target.blendFunction().orElse(null);
+         int depth=tested==null?0:switch(tested.depthTest()){
+@@ -256,8 +263,8 @@
+             case ALWAYS_PASS -> 519;
+         };
+         Gles.pipeline(id,pipeline.isCull(),target.writeRed(),target.writeAlpha(),tested!=null && tested.writeDepth(),
+-            depth,blend==null?-1:factor(blend.sourceColor()),blend==null?0:factor(blend.destColor()),
+-            blend==null?0:factor(blend.sourceAlpha()),blend==null?0:factor(blend.destAlpha()));
++            depth,blend==null?-1:factor(blend.color().sourceFactor()),blend==null?0:factor(blend.color().destFactor()),
++            blend==null?0:factor(blend.alpha().sourceFactor()),blend==null?0:factor(blend.alpha().destFactor()));
+     }
+     // The clouds' faces, three bytes each. See Gles.faces.
+     private static VoxyDevice.Buffer cloudList;
+@@ -278,7 +285,7 @@
+                 target(textures.get("VrUnoccludedSampler").view),target(textures.get("VrHandsSampler").view));
+         }
+         int slot=0;
+-        for(String name:pipeline.getSamplers()){
++        for(String name:com.mojang.blaze3d.pipeline.BindGroupLayout.flattenSamplers(pipeline.getBindGroupLayouts())){
+             int location=program.location(name,false);
+             if(location<0) continue;
+             var binding=textures.get(name);
+@@ -316,46 +323,54 @@
+         return b.indices();
+     }
+     private void vertices(int base){
+-        var format=pipeline.getVertexFormat();
+-        if(format==boundFormat && vertex==boundVertex && base==boundBase) return;
++        var format=format(pipeline);
++        if(format==boundFormat && vertex==boundVertex && base==boundBase && vertexAt==boundAt) return;
++        boundAt=vertexAt;
+         boundFormat=format;
+         boundVertex=vertex;
+         boundBase=base;
+         int stride=format.getVertexSize();
+         int buffer=stride==0?0:whole(vertex);
+-        Gles.vertexStream(buffer,stride,(long)base*stride,
++        Gles.vertexStream(buffer,stride,vertexAt+(long)base*stride,
+             encoder.layouts.computeIfAbsent(format,Pass::layout));
+     }
++    private static final VertexFormat NONE=VertexFormat.builder(0).build();
++    static VertexFormat format(RenderPipeline pipeline){
++        var all=pipeline.getVertexFormatBindings();
++        for(int i=1;i<all.length;i++) if(all[i]!=null) throw new UnsupportedOperationException("Multiple vertex streams in "+pipeline.getLocation());
++        return all.length==0 || all[0]==null?NONE:all[0];
++    }
+     private static int[] layout(VertexFormat format){
+         int[] packed=new int[format.getElements().size()*4];
+         int i=0;
+         for(var element:format.getElements()){
+-            int type=switch(element.type().name()){
+-                case "FLOAT" -> 5126;
+-                case "UBYTE" -> 5121;
+-                case "BYTE" -> 5120;
+-                case "SHORT" -> 5122;
+-                case "USHORT" -> 5123;
+-                case "INT" -> 5124;
+-                case "UINT" -> 5125;
++            var kind=element.format().componentType();
++            int type=switch(kind){
++                case FLOAT_32 -> 5126;
++                case FLOAT_16 -> 5131;
++                case UNORM_8,UINT_8 -> 5121;
++                case SNORM_8,SINT_8 -> 5120;
++                case SNORM_16,SINT_16 -> 5122;
++                case UNORM_16,UINT_16 -> 5123;
++                case SINT_32 -> 5124;
++                case UINT_32 -> 5125;
+                 default -> throw new UnsupportedOperationException(element.toString());
+             };
+-            boolean norm=element.normalized();
+-            packed[i++]=element.count();
++            packed[i++]=element.format().componentCount();
+             packed[i++]=type;
+-            packed[i++]=norm?1:0;
+-            packed[i++]=format.getOffset(element);
++            packed[i++]=kind.name().contains("NORM")?1:0;
++            packed[i++]=element.offset();
+         }
+         return packed;
+     }
+     private static int primitive(RenderPipeline pipeline){
+-        return switch(pipeline.getVertexFormatMode().name()){
++        return switch(pipeline.getPrimitiveTopology().name()){
+             case "TRIANGLES","QUADS","LINES" -> 4;
+             case "TRIANGLE_STRIP","LINE_STRIP" -> 5;
+             case "TRIANGLE_FAN" -> 6;
+             case "DEBUG_LINES" -> 1;
+             case "DEBUG_LINE_STRIP" -> 3;
+-            default -> throw new UnsupportedOperationException(pipeline.getVertexFormatMode().name());
++            default -> throw new UnsupportedOperationException(pipeline.getPrimitiveTopology().name());
+         };
+     }
+     private void submit(int buffer,int bytes,int first,int count,int instances){
+@@ -367,7 +382,7 @@
+         flushCommands();
+         Gles.draw(mode,buffer,bytes,first,count,instances);
+         if(!terrain && terrainPass && count>0 && instances>0){
+-            stage("GLES terrain attributes "+pipeline.getVertexFormat().getElementAttributeNames());
++            stage("GLES terrain attributes "+format(pipeline).getElements());
+             for(var entry:uniforms.entrySet()){
+                 var slice=entry.getValue();
+                 stage("GLES uniform "+entry.getKey()+" length "+slice.length()+" offset "+slice.offset());
+@@ -386,10 +401,19 @@
+             reported=true;
+         }
+     }
+-    public void draw(int first,int count){
++    private static void one(int firstInstance){if(firstInstance!=0) throw new UnsupportedOperationException("First instance");}
++    public void multiDraw(java.nio.IntBuffer draws,int instances,int firstInstance,int count){throw new UnsupportedOperationException("Multi draw");}
++    public void multiDraw(java.nio.IntBuffer first,java.nio.IntBuffer counts,int count){throw new UnsupportedOperationException("Multi draw");}
++    public void multiDrawIndexed(java.nio.IntBuffer draws,int instances,int firstInstance,int count){throw new UnsupportedOperationException("Multi draw");}
++    public void multiDrawIndexed(org.lwjgl.PointerBuffer first,java.nio.IntBuffer counts,java.nio.IntBuffer bases,int count){throw new UnsupportedOperationException("Multi draw");}
++    public void drawIndirect(GpuBufferSlice commands,int count){throw new UnsupportedOperationException("Indirect draw");}
++    public void drawIndexedIndirect(GpuBufferSlice commands,int count){throw new UnsupportedOperationException("Indirect draw");}
++    public void writeTimestamp(com.mojang.blaze3d.systems.GpuQueryPool pool,int index){}
++    public void draw(int count,int instances,int first,int firstInstance){
++        one(firstInstance);
+         if(pointless() || !prepare(0)) return;
+-        note(0,first,count,1,false);
+-        submit(0,0,first,count,1);
++        note(0,first,count,instances,false);
++        submit(0,0,first,count,instances);
+     }
+     /** Remember a draw for the second eye. See Echo. */
+     private void note(int base,int first,int count,int instances,boolean indexed){
+@@ -403,13 +427,13 @@
+         var list=encoder.notes(part);
+         var n=new Transfers.Note();
+         n.pipeline=pipeline;n.uniforms=new HashMap<>(uniforms);n.textures=new HashMap<>(textures);
+-        if(pipeline.getVertexFormat().getVertexSize()!=0){
++        if(format(pipeline).getVertexSize()!=0){
+             n.vertices=(VoxyDevice.Buffer)vertex;n.vertex=whole(vertex);n.ownVertex=n.vertices.keep();
+         }
+         if(indexed){
+             n.indices=(VoxyDevice.Buffer)index;n.index=whole(index);n.ownIndex=n.indices.keep();n.bytes=indexType.bytes;
+         }
+-        n.base=base;n.first=first;n.count=count;n.instances=instances;
++        n.base=base;n.at=vertexAt;n.first=first;n.count=count;n.instances=instances;
+         list.add(n);
+     }
+     private ByteBuffer projection(){
+@@ -421,7 +445,7 @@
+         var list=encoder.notes(part);
+         if(list.isEmpty()) return;
+         begin();
+-        com.mojang.blaze3d.systems.RenderSystem.bindDefaultUniforms(new RenderPass(this,encoder.device));
++        com.mojang.blaze3d.systems.RenderSystem.bindDefaultUniforms(new RenderPass(this,encoder.device,List.of(),()->{},null));
+         var own=projection();
+         if(own==null) return;
+         var projection=encoder.projection(own,(int)uniforms.get("Projection").offset(),move);
+@@ -439,14 +463,18 @@
+             uniformsDirty=rebind=true;
+             if(pipeline!=applied){configure(program.id);applied=pipeline;}
+             bindResources(program);
+-            var format=pipeline.getVertexFormat();
++            var format=format(pipeline);
+             int stride=format.getVertexSize();
+-            Gles.vertexStream(n.vertex,stride,(long)n.base*stride,encoder.layouts.computeIfAbsent(format,Pass::layout));
++            Gles.vertexStream(n.vertex,stride,n.at+(long)n.base*stride,encoder.layouts.computeIfAbsent(format,Pass::layout));
+             Gles.draw(mode,n.index,n.bytes,n.first,n.count,n.instances);
+         }
+         boundFormat=null;boundVertex=null;applied=null;
+     }
+-    public void drawIndexed(int base,int first,int count,int instances){
++    public void drawIndexed(int count,int instances,int first,int base,int firstInstance){
++        one(firstInstance);
++        indexed(base,first,count,instances);
++    }
++    private void indexed(int base,int first,int count,int instances){
+         if(first<0 || count<0 || ((long)first+count)*indexType.bytes>index.size())
+             throw new IllegalArgumentException("Index buffer range");
+         if(waiting && batch==null && isEye(color) && finished()) return;
+@@ -466,9 +494,9 @@
+     private GpuBufferSlice captured;
+     private String capturedName;
+     /** Draw a whole terrain layer at once. False draws nothing and uses the general path. */
+-    private <T> boolean sections(Collection<RenderPass.Draw<T>> list,GpuBuffer shared,VertexFormat.IndexType type,T context){
++    private <T> boolean sections(Collection<RenderPass.Draw<T>> list,GpuBuffer shared,IndexType type,T context){
+         var program=programs.compile(pipeline,null).sections;
+-        if(program==null || program.id==0 || list.isEmpty() || pipeline.getVertexFormat().getVertexSize()!=28) return false;
++        if(program==null || program.id==0 || list.isEmpty() || format(pipeline).getVertexSize()!=28) return false;
+         if(list instanceof SectionDraws<?> s) return layer(s,program,shared,type,context);
+         if(draws.length<list.size()*9) draws=new int[Math.max(list.size()*9,draws.length*2)];
+         int[] out=draws;
+@@ -507,7 +535,7 @@
+         return submit(program,out,n,ordered,0);
+     }
+     // The same from plain arrays, which hold the whole layer already.
+-    private boolean layer(SectionDraws<?> s,Programs.Program program,GpuBuffer shared,VertexFormat.IndexType type,Object context){
++    private boolean layer(SectionDraws<?> s,Programs.Program program,GpuBuffer shared,IndexType type,Object context){
+         int count=s.length;
+         if(!(context instanceof GpuBufferSlice[] common) || common.length==0) return false;
+         String name=program.sectionOffset?"DynamicTransforms":"ChunkSection";
+@@ -526,7 +554,7 @@
+             int from=s.reversed?count-1-i:i;
+             if(!(s.vertices[from] instanceof VoxyDevice.Buffer b) || b.section<0) return false;
+             var own=(GpuBuffer)s.indices[from];
+-            var it=own==null?type:(VertexFormat.IndexType)s.types[from];
++            var it=own==null?type:(IndexType)s.types[from];
+             if((long)s.counts[from]*it.bytes>(own==null?shared:own).size()) throw new IllegalArgumentException("Index buffer range");
+             int id;
+             if(own!=null){ordered=true;id=indices(own);}
+@@ -591,7 +619,7 @@
+         uniformsDirty=rebind=true;
+         configure(program.id);
+         bindResources(program);
+-        Gles.vertexStream(0,28,0,encoder.layouts.computeIfAbsent(pipeline.getVertexFormat(),Pass::layout));
++        Gles.vertexStream(0,28,0,encoder.layouts.computeIfAbsent(format(pipeline),Pass::layout));
+         return Gles.drawSections(out,n,id,mode,28,program.location("VoxySections",true),ordered,eyeX,eyeY,eyeZ,eyeMargin,relative,part,leafDistance(),seen);
+     }
+     private static final boolean PARTS=!Boolean.getBoolean("voxy.oneShader");
+@@ -623,7 +651,7 @@
+         terrain=true;
+         return true;
+     }
+-    public <T> void drawMultipleIndexed(Collection<RenderPass.Draw<T>> list,GpuBuffer shared,VertexFormat.IndexType type,
++    public <T> void drawMultipleIndexed(Collection<RenderPass.Draw<T>> list,GpuBuffer shared,IndexType type,
+                                        Collection<String> dynamic,T context){
+         check();
+         begin();
+@@ -637,7 +665,7 @@
+         try{
+             for(var d:list){
+                 if(d.slot()!=0) throw new UnsupportedOperationException("Multiple vertex streams");
+-                vertex=d.vertexBuffer();
++                vertex=d.vertexBuffer();vertexAt=0;
+                 index=d.indexBuffer()==null?shared:d.indexBuffer();
+                 indexType=d.indexType()==null?type:d.indexType();
+                 if(d.uniformUploaderConsumer()!=null){
+@@ -652,7 +680,7 @@
+                     }
+                     d.uniformUploaderConsumer().accept(context,this::setUniform);
+                 }
+-                drawIndexed(d.baseVertex(),d.firstIndex(),d.indexCount(),1);
++                indexed(d.baseVertex(),d.firstIndex(),d.indexCount(),1);
+                 if(batch==null){
+                     batch=programs.compile(pipeline,null);
+                     batchVertex=vertex;

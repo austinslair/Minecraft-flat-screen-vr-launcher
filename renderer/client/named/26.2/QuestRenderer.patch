@@ -1,0 +1,12 @@
+--- a/QuestRenderer.java
++++ b/QuestRenderer.java
+@@ -16,7 +16,8 @@
+     @Override public boolean providesStencilMask(){return false;}
+     @Override public String getName(){return "Voxy GLES";}
+     @Override public void createRenderTexture(int width,int height){
+-        QuestEyes.create(eyeTextureId,width,height);
++        for(int i=0;i<2;i++) framebufferEye[i]=org.vivecraft.client_vr.VRTextureTarget.builder((i==0?"L":"R")+" Eye")
++            .withSize(width,height).withFormat(com.mojang.blaze3d.GpuFormat.RGBA8_UNORM).build();
+     }
+     @Override public void endFrame(){
+         FRAME.requireFrame();

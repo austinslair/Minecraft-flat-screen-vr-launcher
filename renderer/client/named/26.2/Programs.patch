@@ -1,0 +1,11 @@
+--- a/Programs.java
++++ b/Programs.java
+@@ -288,7 +288,7 @@
+         try{
+             Variant variant=new Variant(shader(source,pipeline.getVertexShader(),ShaderType.VERTEX),
+                 shader(source,pipeline.getFragmentShader(),ShaderType.FRAGMENT),defines,
+-                java.util.List.copyOf(pipeline.getVertexFormat().getElementAttributeNames()));
++                Pass.format(pipeline).getElements().stream().map(com.mojang.blaze3d.vertex.VertexFormatElement::name).toList());
+             // Only specialize the built-in sprite atlas passes. Keep custom
+             // shaders and all world rendering on the normal translation path.
+             if(pipeline.getVertexShader().toString().equals("minecraft:core/animate_sprite")

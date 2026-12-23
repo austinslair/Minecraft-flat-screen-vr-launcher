@@ -1,0 +1,166 @@
+--- a/QuestEcho.java
++++ b/QuestEcho.java
+@@ -1,161 +1,4 @@
+ package dev.voxyquest.vivecraft;
+ 
+-import com.mojang.blaze3d.systems.RenderPass;
+-import com.mojang.blaze3d.systems.RenderSystem;
+-import dev.voxyquest.runtime.Echo;
+-import dev.voxyquest.runtime.QuestLoop;
+-import java.lang.reflect.Field;
+-import java.util.OptionalDouble;
+-import java.util.OptionalInt;
+-import net.minecraft.*;
+-import org.joml.Matrix4f;
+-import org.vivecraft.client_vr.ClientDataHolderVR;
+-import org.vivecraft.client_vr.VRState;
+-import static dev.voxyquest.vivecraft.QuestProvider.FRAME;
+-
+-/** Decides when the second eye can repeat what the first one drew. 1.21.11, render thread only. */
+-public final class QuestEcho {
+-    private static final int OFF=0,LEFT=1,RIGHT=2;
+-    private static boolean usable=!Boolean.getBoolean("voxy.separateEyes")
+-        && QuestEcho.class.getResource("/net/irisshaders/iris/Iris.class")==null;
+-    private static int stage,parts,frame;
+-    private static final Matrix4f move=new Matrix4f(),found=new Matrix4f();
+-    private static final Matrix4f[] view={new Matrix4f(),new Matrix4f(),new Matrix4f()};
+-    private static final double[][] eye={new double[3],new double[3],new double[3]};
+-    private static final double[] here=new double[3];
+-    private static Field state;
+-
+-    // With a crowd or a hall full of chests in view, building their shapes is most of a frame.
+-    // Then the next frame repeats them as well, seen from where the head is by then. Everything
+-    // else, and always the player's own hands, is new in every frame.
+-    private static boolean again,crowded,complete;
+-    private static int recorded;
+-    private static double cost;
+-    private static Object world;
+-    private static boolean repeatable(net.minecraft.client.renderer.culling.Frustum both){
+-        var game=net.minecraft.client.Minecraft.getInstance();
+-        return crowded && complete && !Echo.broken && !QuestTicks.self && recorded==QuestLoop.frame()-1 && world==game.level
+-            && QuestLoop.smooth() && game.player!=null && !game.player.isPassenger()
+-            && far(eye[0],here)<1 && QuestCull.holds(found,both)
+-            && Echo.keeper.ready(0);
+-    }
+-    private static double far(double[] a,double[] b){return Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2]);}
+-
+-    /** The frustum for an eye. The first one has to find what either can see. */
+-    public static net.minecraft.client.renderer.culling.Frustum begin(net.minecraft.client.renderer.culling.Frustum own){
+-        // Particles, dropped items and clouds have pictures of their own with "Fabulous!" graphics.
+-        if(net.minecraft.client.Minecraft.useShaderTransparency()){stage=OFF;again=false;given=null;return own;}
+-        given=own;
+-        return wide=start(own);
+-    }
+-    private static net.minecraft.client.renderer.culling.Frustum given,wide;
+-    /** The game finds what is in view first, and collects it a little later. */
+-    public static net.minecraft.client.renderer.culling.Frustum same(net.minecraft.client.renderer.culling.Frustum own){return own==given?wide:own;}
+-    // The hands and menus are collected with the mobs, and are new in every frame. So the mobs
+-    // are drawn, or repeated, before those come along.
+-    public static void mobs(net.minecraft.client.renderer.feature.FeatureRenderDispatcher features){
+-        sparks=null;
+-        if(stage!=OFF) draw(features,0);
+-    }
+-    private static Runnable sparks;
+-    public static void sparks(net.minecraft.client.renderer.state.level.ParticlesRenderState state,net.minecraft.client.renderer.SubmitNodeStorage nodes,net.minecraft.client.renderer.state.level.CameraRenderState camera){
+-        state.submit(nodes,camera);
+-        if(stage==OFF) return;
+-        sparks=()->state.submit(nodes,camera);
+-        draw(net.minecraft.client.Minecraft.getInstance().gameRenderer.getFeatureRenderDispatcher(),1);
+-    }
+-    /** Behind water and glass, once those are drawn. */
+-    public static void glass(net.minecraft.client.renderer.feature.FeatureRenderDispatcher features){
+-        features.renderTranslucentParticles();
+-        if(sparks==null) return;
+-        features.clearSubmitNodes();
+-        sparks.run();
+-        sparks=null;
+-        draw(features,2);
+-    }
+-    private static void shapes(net.minecraft.client.renderer.feature.FeatureRenderDispatcher features,int part){
+-        if(part==0){features.renderAllFeatures();return;}
+-        var buffers=net.minecraft.client.Minecraft.getInstance().renderBuffers().bufferSource();
+-        if(part==1) features.renderSolidFeatures();
+-        else{features.renderTranslucentFeatures();buffers.endBatch();features.renderTranslucentParticles();}
+-        buffers.endBatch();
+-        features.clearSubmitNodes();
+-    }
+-    private static net.minecraft.client.renderer.culling.Frustum start(net.minecraft.client.renderer.culling.Frustum own){
+-        int last=stage;
+-        stage=OFF;
+-        if(!usable || !VRState.VR_ENABLED || !FRAME.valid()){again=false;return own;}
+-        String pass=String.valueOf(ClientDataHolderVR.getInstance().currentPass);
+-        if(pass.equals("LEFT")){
+-            again=false;
+-            var both=QuestCull.both(own);
+-            if(both==null || !QuestCull.place(own,here)) return own;
+-            again=repeatable(both);
+-            Echo.turn[1]++;Echo.turn[2]++;Echo.broken=false;parts=0;frame=QuestLoop.frame();
+-            eye[1]=eye[2]=here.clone();
+-            stage=LEFT;
+-            if(again) return both;
+-            Echo.turn[0]++;QuestTicks.self=complete=false;
+-            eye[0]=here.clone();
+-            if(crowded) return QuestCull.roomy(both,found);
+-            found.zero();
+-            return both;
+-        }
+-        if(pass.equals("RIGHT") && last==LEFT && parts==Echo.PARTS && !Echo.broken && frame==QuestLoop.frame() && QuestCull.place(own,here)
+-                && far(eye[1],here)<.5) stage=RIGHT;
+-        else again=false;
+-        return own;
+-    }
+-    /** True when this eye needs no list of mobs and chests. */
+-    public static boolean skip(){return stage==RIGHT || again;}
+-    public static void particles(net.minecraft.client.particle.ParticleEngine engine,net.minecraft.client.renderer.state.level.ParticlesRenderState out,net.minecraft.client.renderer.culling.Frustum frustum,net.minecraft.client.Camera camera,float partial){
+-        if(stage!=RIGHT) engine.extract(out,frustum,camera,partial);
+-    }
+-    // The outline of a glowing mob goes to a picture of its own.
+-    private static boolean glowing(){
+-        try{
+-            if(state==null){
+-                state=net.minecraft.client.renderer.LevelRenderer.class.getDeclaredField("levelRenderState");
+-                state.setAccessible(true);
+-            }
+-            return ((net.minecraft.client.renderer.state.level.LevelRenderState)state.get(net.minecraft.client.Minecraft.getInstance().levelRenderer)).haveGlowingEntities;
+-        }catch(ReflectiveOperationException e){usable=false;return true;}
+-    }
+-    /** In place of drawing the collected shapes. Part 0 is the world's, part 1 are the particles. */
+-    public static void draw(net.minecraft.client.renderer.feature.FeatureRenderDispatcher features,int part){
+-        if(stage==RIGHT || again && part==0){
+-            // What a mod added for this eye is among the noted draws as well.
+-            features.getSubmitNodeStorage().clear();
+-            var target=net.minecraft.client.Minecraft.getInstance().getMainRenderTarget();
+-            var from=eye[part];
+-            move.set(RenderSystem.getModelViewMatrix()).translate((float)(from[0]-here[0]),(float)(from[1]-here[1]),(float)(from[2]-here[2])).mul(view[part]);
+-            try(var pass=((com.mojang.blaze3d.systems.CommandEncoderBackend)Echo.keeper).createRenderPass(()->"Second eye",
+-                    target.getColorTextureView(),OptionalInt.empty(),target.getDepthTextureView(),OptionalDouble.empty())){
+-                ((Echo.Player)pass).replay(part,move.get(new float[16]));
+-            }
+-            if(stage==LEFT) parts++;
+-            return;
+-        }
+-        if(stage!=LEFT || Echo.broken){shapes(features,part);return;}
+-        long start=System.nanoTime();
+-        var buffers=net.minecraft.client.Minecraft.getInstance().renderBuffers();
+-        if(part==0){
+-            if(glowing()) Echo.broken=true;
+-            buffers.bufferSource().endBatch(); // Nothing from before.
+-        }
+-        Echo.part=part;
+-        try{
+-            shapes(features,part);
+-            if(part==0){
+-                buffers.bufferSource().endBatch();
+-                buffers.crumblingBufferSource().endBatch(); // Cracks in a chest being broken.
+-            }
+-        }finally{Echo.part=-1;}
+-        RenderSystem.getModelViewMatrix().invert(view[part]);
+-        parts++;
+-        if(part!=0) return;
+-        cost+=(System.nanoTime()-start-cost)/8;
+-        crowded=cost>(crowded?800_000:1_400_000);
+-        complete=!Echo.broken;recorded=QuestLoop.frame();world=net.minecraft.client.Minecraft.getInstance().level;
+-    }
+-}
++/** Later. */
++public final class QuestEcho {}

@@ -1,0 +1,107 @@
+--- a/QuestLoop.java
++++ b/QuestLoop.java
+@@ -13,7 +13,7 @@
+     // Minecraft draws hundreds of frames while it still loads textures. Vivecraft
+     // needs finished atlases, so VR waits until the loading screen is gone.
+     private static boolean loaded(Object mc) throws java.io.IOException {
+-        if(!loaded && ((net.minecraft.client.Minecraft)mc).getOverlay()==null){
++        if(!loaded && ((net.minecraft.client.Minecraft)mc).gui.overlay()==null){
+             loaded=true;
+             ClientEntry.time("Minecraft menu ready");
+             java.nio.file.Files.writeString(java.nio.file.Path.of("client-ready"),"");
+@@ -30,20 +30,20 @@
+     // Keep the first nearby edit responsive. Route bursts of synchronous
+     // mesh builds to Minecraft's existing workers, without adding threads.
+     private static boolean rebuilt;
+-    public static void rebuild(net.minecraft.client.renderer.chunk.SectionRenderDispatcher builder,net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection chunk,
+-                               net.minecraft.client.renderer.chunk.RenderRegionCache region){
++    public static void rebuild(net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection chunk,
++                               net.minecraft.client.renderer.chunk.RenderSectionRegion region){
+         if(client!=null && FRAME.valid()){
+             if(rebuilt){
+-                chunk.rebuildSectionAsync(region);
++                chunk.compileAsync(region);
+                 return;
+             }
+             rebuilt=true;
+         }
+-        builder.rebuildSectionSync(chunk,region);
++        chunk.compileSync(region);
+     }
+     public static void upload(net.minecraft.client.renderer.chunk.SectionRenderDispatcher chunks){
+         budgeting=client!=null && FRAME.valid();
+-        try{chunks.uploadGlobalGeomBuffersToGPU();}
++        try{chunks.uploadTerrainBuffersToGpu();}
+         finally{budgeting=false;}
+     }
+     public static Object nextUpload(java.util.Queue<?> queue){
+@@ -358,16 +358,16 @@
+         return burst!=null && p.getX()>>4==burst.x() && p.getY()>>4==burst.y() && p.getZ()>>4==burst.z();
+     }
+     private static int side(int v){v&=15;return v==0?0:v==15?2:1;}
+-    public static void blockChanged(net.minecraft.client.renderer.LevelRenderer view,net.minecraft.world.level.BlockGetter level,net.minecraft.core.BlockPos p,net.minecraft.world.level.block.state.BlockState was,net.minecraft.world.level.block.state.BlockState is,int flags){
++    public static void blockChanged(net.minecraft.client.renderer.extract.LevelExtractor view,net.minecraft.core.BlockPos p,int flags){
+         if(inBurst(p)){
+             long bit=1L<<side(p.getX())+3*side(p.getY())+9*side(p.getZ())+((flags&8)!=0?27:0);
+             if((seen&bit)!=0) return;
+             seen|=bit;
+         }
+-        view.blockChanged(level,p,was,is,flags);
++        view.blockChanged(p,flags);
+     }
+     /** The same sections as above, which always follows. */
+-    public static void blockLooks(net.minecraft.client.renderer.LevelRenderer view,net.minecraft.core.BlockPos p,net.minecraft.world.level.block.state.BlockState was,net.minecraft.world.level.block.state.BlockState is){
++    public static void blockLooks(net.minecraft.client.renderer.extract.LevelExtractor view,net.minecraft.core.BlockPos p,net.minecraft.world.level.block.state.BlockState was,net.minecraft.world.level.block.state.BlockState is){
+         if(!inBurst(p)) view.setBlockDirty(p,was,is);
+     }
+     // Many blocks changed at once, in a section that the player does not touch.
+@@ -387,7 +387,7 @@
+     // Copying the blocks for a builder thread takes time too. The list starts nearby, and
+     // what does not fit stays marked for the next frame. Player edits always go through.
+     private static int scheduled,scheduleFrame=-1;
+-    public static boolean wanted(net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection section){
++    public static boolean wanted(net.minecraft.client.SectionUpdateTracker.SectionDirtyState section){
+         if(!section.isDirty()) return false;
+         if(!smoothing || section.isDirtyFromPlayer()) return true;
+         if(scheduleFrame!=frames){scheduleFrame=frames;scheduled=0;}
+@@ -426,11 +426,11 @@
+         // Just after joining a world chunks should simply arrive quickly.
+         var game=(net.minecraft.client.Minecraft)mc;
+         if(world.get()!=game.level){world=new java.lang.ref.WeakReference<>(game.level);joined=now;}
+-        smoothing=game.level!=null && game.screen==null && now-joined>8_000_000_000L;
++        smoothing=game.level!=null && game.gui.screen()==null && now-joined>8_000_000_000L;
+         frameStart=now;
+         dev.voxyquest.runtime.Workers.loading(game.level==null || now-joined<8_000_000_000L);
+         // Drawing the map of a world that is being made took a tenth of all CPU time.
+-        if(game.screen instanceof net.minecraft.client.gui.screens.LevelLoadingScreen && !FRAME.valid()) java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L);
++        if(game.gui.screen() instanceof net.minecraft.client.gui.screens.LevelLoadingScreen && !FRAME.valid()) java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L);
+         describe(game,now);
+         tell((net.minecraft.client.Minecraft)mc);
+         loaded(mc);
+@@ -471,7 +471,7 @@
+         if(now-described<1_000_000_000L) return;
+         described=now;
+         memory(game.options.getEffectiveRenderDistance());
+-        var screen=game.screen;
++        var screen=game.gui.screen();
+         long total=java.lang.management.ManagementFactory.getCompilationMXBean().getTotalCompilationTime();
+         Gles.scene((screen!=null?screen.getClass().getName():game.level!=null?"playing":"loading")+", compiling "+(total-compiled)+" ms/s");
+         compiled=total;
+@@ -519,7 +519,7 @@
+         if(mc.player==null){
+             if(enteredWorld) Gles.worldBoost(false);
+             enteredWorld=false;
+-        }else if(!enteredWorld && mc.screen==null){
++        }else if(!enteredWorld && mc.gui.screen()==null){
+             enteredWorld=true;
+             Gles.worldBoost(true);
+         }
+@@ -545,7 +545,7 @@
+         if(!VRState.VR_INITIALIZED){
+             // Vivecraft already shows its own error screen. Return to the desktop
+             // window, where the player can read it, and keep it for Export log.
+-            java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),"\nVivecraft did not start: "+failure(mc.screen)+"\n",
++            java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),"\nVivecraft did not start: "+failure(mc.gui.screen())+"\n",
+                 java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
+             QuestProvider.clearControls();
+             FRAME.invalidate();

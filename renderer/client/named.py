@@ -3,7 +3,7 @@ The sources call Minecraft by the numbers Fabric gives 1.21.11, or by the letter
 Both are translated here, with the public lists for that version. Only generated files in the
 build directory are changed. No game code is shipped.
 """
-import hashlib,json,os,re,subprocess,sys
+import hashlib,json,os,re,shutil,subprocess,sys
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -13,7 +13,15 @@ dst=Path('build')/('gles-'+version)
 gen=dst/'source'
 gen.mkdir(parents=True,exist_ok=True)
 tools=Path(os.environ.get('VOXY_JDK25','/usr/lib/jvm/java-25-openjdk-amd64'))/'bin'
+patched=set()
 def run(*args,**more):
+    # Minecraft 26.2 has another graphics interface. What it needs is in patches of the
+    # generated sources, one for each file.
+    for a in args:
+        fix=src/'named'/version/(Path(str(a)).stem+'.patch')
+        if str(a).endswith('.java') and Path(str(a)).parent==gen and fix.is_file() and fix not in patched:
+            patched.add(fix)
+            subprocess.run(['patch','-s','--no-backup-if-mismatch',str(a),str(fix)],check=True)
     subprocess.run([str(a) for a in args],check=True,**more)
 
 class Names:
@@ -241,10 +249,11 @@ run(tools/'javac','-proc:none','-cp',f'{classes}:{cp}','-d',classes/'device',
     device('Transfers',('implements CommandEncoder,','implements CommandEncoderBackend,'),('private final VoxyDevice device','final VoxyDevice device'),
         ('fyh.a','com.mojang.blaze3d.platform.NativeImage.Format'),('fyh','com.mojang.blaze3d.platform.NativeImage'),*image,('    public GpuFence createFence()','    public boolean isInRenderPass(){return false;}\n    public GpuFence createFence()'),('public RenderPass create','public RenderPassBackend create')))
 print('Compiled Voxy GLES for',version,flush=True)
+def own(name): return shutil.copy(src/'named'/(name+'.java'),gen)
 fast=source('vivecraft/QuestTicks.java')
 run(tools/'javac','-proc:none','-cp',f'{classes}:{classes}/device:{vr}/vivecraft.jar:{cp}','-d',vr/'classes',fast,
     *(source('vivecraft/'+n+'.java') for n in ('QuestStartup','QuestEyes','QuestGraphics','QuestFrame','QuestProvider','QuestItems','QuestCull','TouchInput','QuestRenderer')),
-    src/'named/QuestBuild.java',
+    own('QuestBuild'),
     # Minecraft wraps the device, the encoder and the passes now.
     source('vivecraft/QuestEcho.java',('RenderSystem.getDevice().createCommandEncoder() instanceof Echo.Keeper notes && notes.ready(0)','Echo.keeper.ready(0)'),
         ('try(RenderPass pass=RenderSystem.getDevice().createCommandEncoder().createRenderPass(','try(var pass=((com.mojang.blaze3d.systems.CommandEncoderBackend)Echo.keeper).createRenderPass('),
@@ -327,12 +336,12 @@ run(tools/'javac','-proc:none','-cp',f'{classes}:{classes}/device:{vr}/vivecraft
         catch(Throwable e){throw new IllegalStateException(e);}
     }
     private static boolean pumping=''')),
-    src/'named/QuestHeap.java',src/'named/GLFWPreeditCallbackI.java',src/'named/GLFWIMEStatusCallbackI.java')
+    own('QuestHeap'),own('GLFWPreeditCallbackI'),own('GLFWIMEStatusCallbackI'))
 swap=vr/'swap'
-run(tools/'javac','-proc:none','-cp',f'{vr}/classes:{classes}:{cp}','-d',swap,src/'named/UberGpuBuffer.java')
+run(tools/'javac','-proc:none','-cp',f'{vr}/classes:{classes}:{cp}','-d',swap,own('UberGpuBuffer'))
 print('Compiled Vivecraft bindings',version,flush=True)
 
-import shutil
+
 (vr/'classes/fabric.mod.json').write_text('{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","entrypoints":{"preLaunch":["dev.voxyquest.vivecraft.QuestStartup"]},"depends":{"vivecraft":"*"}}')
 run(tools/'jar','cf',dst/'assets/voxyxr.jar','-C',classes/'device','.','-C',vr/'classes','.','-C',classes,'dev')
 shutil.copyfile(swap/'com/mojang/blaze3d/vertex/UberGpuBuffer.class',dst/'UberGpuBuffer.bin')
