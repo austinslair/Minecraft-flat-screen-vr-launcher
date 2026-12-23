@@ -3,7 +3,10 @@
 # emulator.sh launcher|game|sodium|older|essential: parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
-trap 'echo "Failed at line $LINENO: $BASH_COMMAND"; adb logcat -d -b crash | tail -25 | cut -c1-200' ERR
+# A crashed emulator never answers, so say what it printed last instead of waiting for it.
+trap 'echo "Failed at line $LINENO: $BASH_COMMAND"
+  timeout 20 adb logcat -d -b crash | tail -25 | cut -c1-200 || true
+  pgrep -f "qemu.*-avd runtime" >/dev/null || { echo "The emulator is gone"; free -m; tail -30 emulator.log; sudo dmesg | tail -8 || true; }' ERR
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 part=$1
 for i in {1..150}; do
