@@ -14,8 +14,10 @@ import java.util.concurrent.*;
 
 /** The launcher. The Android UI never owns a game GL context. */
 public final class Home extends Activity {
-    // Every version that has a Vivecraft 1.3.19 release and runs on Java 21.
-    static final String[] VERSIONS={"1.21.11","1.21.10","1.21.8","1.21.5","1.21.4","1.21.3","1.21.1",
+    /** The one that the launcher picks by itself. Its files are at the top of the app's folder. */
+    static final String BASE="1.21.11";
+    // Newest first. Every one of these has a Vivecraft 1.3.19 release.
+    static final String[] VERSIONS={"26.1.2","1.21.11","1.21.10","1.21.8","1.21.5","1.21.4","1.21.3","1.21.1",
         "1.20.6","1.20.4","1.20.1","1.19.4","1.19.2","1.18.2"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService web=Executors.newFixedThreadPool(4);
@@ -41,7 +43,7 @@ public final class Home extends Activity {
         prefs=getSharedPreferences("home",0);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         auth=new Microsoft(this);
-        select(prefs.getString("version",VERSIONS[0]));
+        select(prefs.getString("version",BASE));
         vr=prefs.getBoolean("vr",false);
         if(state==null) clearLeftovers();
         look();
@@ -188,10 +190,10 @@ public final class Home extends Activity {
         all.addAll(Arrays.asList(VERSIONS));
         return all;
     }
-    /** The library: own instances, the newest version and every version in use. */
+    /** The library: own instances, the two newest versions and every version in use. */
     private List<String> shown(){
         List<String> all=all();
-        all.removeIf(v->kind(v)>0 && !v.equals(id) && !prefs.contains("played."+v) && !prefs.contains("label."+v)
+        all.removeIf(v->kind(v)>1 && !v.equals(id) && !prefs.contains("played."+v) && !prefs.contains("label."+v)
             && worlds(v).length==0 && Mods.files(new File(game(v),"mods"),".jar")==0);
         return all;
     }
@@ -201,11 +203,11 @@ public final class Home extends Activity {
         return names;
     }
     private void select(String v){
-        if(kind(v)<0 && !custom().contains(v)) v=VERSIONS[0];
+        if(kind(v)<0 && !custom().contains(v)) v=BASE;
         id=v;version=minecraft(v);
         prefs.edit().putString("version",v).apply();
     }
-    private String minecraft(String v){return kind(v)>=0?v:prefs.getString("mc."+v,VERSIONS[0]);}
+    private String minecraft(String v){return kind(v)>=0?v:prefs.getString("mc."+v,BASE);}
     private String register(String name,String minecraft,File ready) throws IOException {
         String made="i"+Long.toString(System.currentTimeMillis(),36);
         File to=game(made);
@@ -234,7 +236,7 @@ public final class Home extends Activity {
                 return holder;
             }
         }
-        return new Ui.Block(this,prefs.getInt("icon."+v,kind(v)>=0?kind(v):(v.hashCode()&0x7fffffff)%14));
+        return new Ui.Block(this,prefs.getInt("icon."+v,kind(v)>=0?block(v):(v.hashCode()&0x7fffffff)%14));
     }
     private LinearLayout picker(String about,List<String> ids,int color){
         return Ui.dropdown(this,about,titles(ids),ids.indexOf(id),color,i->{select(ids.get(i));update();});
@@ -262,6 +264,8 @@ public final class Home extends Activity {
         return now-at<android.text.format.DateUtils.WEEK_IN_MILLIS?said.toLowerCase(Locale.ROOT):said; // A month keeps its capital.
     }
     static int kind(String v){return Arrays.asList(VERSIONS).indexOf(v);}
+    /** The picture of a version. Players know the old ones, so newer versions get the next free ones. */
+    static int block(String v){int age=kind(v)-kind(BASE);return age<0?13-age:age;}
     private void openInstance(String v){
         select(v);
         page="instance";update();
@@ -380,7 +384,7 @@ public final class Home extends Activity {
         return c;
     }
     private View demoCard(){
-        LinearLayout c=tile(new Ui.Block(this,VERSIONS.length),"Play demo","Trial world  ·  "+version,"No account needed");
+        LinearLayout c=tile(new Ui.Block(this,13),"Play demo","Trial world  ·  "+version,"No account needed");
         Ui.click(c,()->play(true,null));
         return c;
     }
@@ -469,7 +473,7 @@ public final class Home extends Activity {
                 new File(from,"mods").mkdirs();
                 Packs.copy(from,part,progress);
                 final String made=register(name,minecraft,part);
-                if(prefs.contains("icon."+old) || kind(old)>=0) prefs.edit().putInt("icon."+made,prefs.getInt("icon."+old,kind(old))).apply();
+                if(prefs.contains("icon."+old) || kind(old)>=0) prefs.edit().putInt("icon."+made,prefs.getInt("icon."+old,block(old))).apply();
                 runOnUiThread(()->{if(!isDestroyed()){select(made);page="instance";}});
                 return name+" is ready.";
             }finally{Packs.delete(part);}
@@ -486,7 +490,7 @@ public final class Home extends Activity {
     }
     private void saved(Uri to){
         final File from=new File(prefs.getString("saving",""));
-        final String name=prefs.getString("saving.name",""),minecraft=prefs.getString("saving.version",VERSIONS[0]);
+        final String name=prefs.getString("saving.name",""),minecraft=prefs.getString("saving.version",BASE);
         final boolean world=new File(from,"level.dat").isFile();
         start("Saving "+(world?from.getName():name),progress->{
             boolean done=false;
@@ -545,7 +549,7 @@ public final class Home extends Activity {
             prefs.edit().putStringSet(CUSTOM,list).remove("mc."+gone).remove("label."+gone).remove("icon."+gone).remove("played."+gone).remove("time."+gone).commit();
             final File folder=game(gone);
             store.submit(()->Packs.delete(folder));
-            select(VERSIONS[0]);
+            select(BASE);
             go("library");
         });
     }

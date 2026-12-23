@@ -93,7 +93,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         cover=Ui.column(this);
         cover.setGravity(android.view.Gravity.CENTER);
         cover.setBackgroundColor(Ui.BASE);
-        Ui.add(cover,new Ui.Block(this,Home.kind(version)),88,88,0,0,0,0,18);
+        Ui.add(cover,new Ui.Block(this,Home.block(version)),88,88,0,0,0,0,18);
         Ui.add(cover,Ui.text(this,"Minecraft "+version,22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
         loading=Ui.add(cover,Ui.text(this,"Starting…",14.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,16,0,16,18);
         loading.setGravity(android.view.Gravity.CENTER);

@@ -17,7 +17,7 @@ Play in a window or in full VR, with mods, modpacks and your own worlds.
 ## Features
 
 - **Window or VR.** Pick one before you press Play. VR uses [Vivecraft](https://www.vivecraft.org/), which is set up for you.
-- **13 Minecraft versions,** from 1.18.2 to 1.21.11, each with Fabric.
+- **14 Minecraft versions,** from 1.18.2 to 26.1.2, each with Fabric.
 - **Mods, modpacks and resource packs** from Modrinth, inside the launcher. Update all mods with one tap.
 - **Straight into your world.** Continue the last one from the launcher, back it up or copy a whole instance.
 - **Servers, screenshots and resource packs** are managed from the launcher too. After a crash it tells you which mod likely did it.
@@ -65,7 +65,7 @@ To update, install the new APK over the old one. Your worlds and sign-in stay.
 Run the **VoxyQuest Alpha** workflow. The `VoxyQuest-Alpha` artifact is the Quest APK, and an x86 emulator tests the launcher and the game.
 
 - `launcher/` holds the Android launcher.
-- `renderer/` holds the Java 21 runtime, Fabric adapter, graphics backend, OpenXR session and build scripts.
+- `renderer/` holds the Java runtimes, Fabric adapter, graphics backend, OpenXR session and build scripts.
 
 No Minecraft client JAR is included. Game files are downloaded from their own providers on first launch.
 

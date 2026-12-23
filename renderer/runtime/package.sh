@@ -23,8 +23,11 @@ elif [[ -z "${VQ_KEYSTORE_B64:-}" ]]; then
 fi
 "$tools/aapt2" link "${flags[@]}" -I "$platform" --manifest "$manifest" -A assets -o base.apk
 mkdir android
-javac --release 8 -cp "$platform" -d android "${sources[@]}"
-"$tools/d8" --min-api 29 --lib "$platform" --output . android/dev/voxyquest/runtime/*.class
+# Unpacks Java 25, see prepare.py.
+curl -fsSL --retry 3 https://repo1.maven.org/maven2/org/tukaani/xz/1.10/xz-1.10.jar -o xz.jar
+echo '95c63c1a55b22dd6453890a419cc1a640f790bbf7d8ae82db1e30aefefb08888  xz.jar' | sha256sum -c
+javac --release 8 -cp "$platform:xz.jar" -d android "${sources[@]}"
+"$tools/d8" --min-api 29 --lib "$platform" --output . android/dev/voxyquest/runtime/*.class xz.jar
 zip -q base.apk classes.dex
 if [[ "$TARGET" == aarch64 ]]; then zip -q base.apk lib/arm64-v8a/libopenxr_loader.so; fi
 "$tools/zipalign" -f 4 base.apk aligned.apk

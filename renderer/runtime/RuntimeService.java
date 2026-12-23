@@ -60,7 +60,7 @@ public final class RuntimeService extends Service {
     private static final String prefix="voxyclient/";
     private String profile="";
     private InputStream asset(String name) throws IOException {
-        boolean shared=name.startsWith("native/") || name.equals("runtime.zip");
+        boolean shared=name.startsWith("native/") || name.startsWith("runtime");
         return getAssets().open(prefix+(shared?"":profile)+name);
     }
     // Invalidate the extracted JNI bundle whenever this launcher is updated.
@@ -92,7 +92,7 @@ public final class RuntimeService extends Service {
     private void monitor(Path root,Messenger ui,long begin,long setupMs){
         monitoring=true;
         new Thread(() -> {
-            String current="Starting Java 21",last="";
+            String current="Starting Java",last="";
             long worldStart=0,logSize=0,firstFrame=0;
             String startup="";
             Path log=root.resolve("logs/latest.log");
@@ -213,7 +213,7 @@ public final class RuntimeService extends Service {
             started = true;
             screen=ui;
             String version=message.getData().getString("voxyVersion");
-            if(version!=null && !version.equals(Home.VERSIONS[0]) && Home.kind(version)>0) profile=version+"/";
+            if(version!=null && !version.equals(Home.BASE) && Home.kind(version)>=0) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");
             String[] session=message.getData().getStringArray("instanceSession");
             new Thread(() -> check(ui,surface,session),"runtime-check").start();
@@ -252,7 +252,7 @@ public final class RuntimeService extends Service {
             prepare(root,ui);
             long ready=SystemClock.elapsedRealtime()-begin;
             android.util.Log.i("VoxySetup","Verified files and Java ready in "+ready+" ms");
-            report(ui,0,"Starting Java 21");
+            report(ui,0,"Starting Java");
             String natives=installNative(root).toString();
             // Packaged as a normal native library. libvoxygpu.so links to it by name.
             try{System.loadLibrary("openxr_loader");hasOpenXR=true;}
@@ -278,9 +278,12 @@ public final class RuntimeService extends Service {
             Files.copy(input,root.resolve("bootstrap.jar"),StandardCopyOption.REPLACE_EXISTING);
         }
         Path home = root.resolve("jre");
-        Path marker = home.resolve(".ready-21-51ad6fb6");
+        // Minecraft 26 needs Java 25. The older versions do not start with it.
+        boolean newer = profile.startsWith("26.");
+        Path marker = home.resolve(newer?".ready-25-8b4ce446":".ready-21-51ad6fb6");
         if (Files.isRegularFile(marker)) return;
-        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(asset("runtime.zip")))) {
+        try (ZipInputStream zip = new ZipInputStream(newer?new org.tukaani.xz.XZInputStream(asset("runtime25.xz")):
+                new BufferedInputStream(asset("runtime.zip")))) {
             ZipEntry file;
             while ((file=zip.getNextEntry())!=null) {
                 Path output = home.resolve(file.getName()).normalize();

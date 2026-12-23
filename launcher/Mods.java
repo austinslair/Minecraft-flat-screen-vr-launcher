@@ -425,7 +425,7 @@ final class Mods {
         return out;
     }
     // Voxy GLES draws the world itself only in these versions. In older ones Sodium is faster than Minecraft.
-    private static final Set<String> OWN_WORLD=new HashSet<>(Arrays.asList("1.21.11","1.21.10","1.21.8"));
+    private static final Set<String> OWN_WORLD=new HashSet<>(Arrays.asList("26.1.2","1.21.11","1.21.10","1.21.8"));
     // These only add to Sodium, so they rest with it.
     private static final Set<String> SODIUM=new HashSet<>(Arrays.asList("sodium","sodium-extra","reeses-sodium-options"));
     private static File sodiumMark(File game){return new File(game,"voxyquest-sodium");}

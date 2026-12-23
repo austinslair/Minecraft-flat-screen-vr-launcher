@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise the same app on a clean CI emulator, including service isolation.
-# emulator.sh launcher|game|sodium|older|essential: parts that run side by side, each on its own machine.
+# emulator.sh launcher|game|sodium|older|newest|essential: parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
 # A crashed emulator never answers, so say what it printed last instead of waiting for it.
@@ -536,14 +536,17 @@ if [[ $part == essential ]]; then
   echo "Essential verified."
   exit 0
 fi
-# An older version, which keeps the OpenGL renderer of the game itself.
+# An older version, which keeps the OpenGL renderer of the game itself, or the newest one,
+# which runs on a Java of its own.
+version=1.20.1
+if [[ $part == newest ]]; then version=26.1.2; fi
 tap_label Discover
 tap_label "Choose version"
 adb exec-out screencap -p > dropdown.png
-tap_label "Minecraft 1.20.1"
+tap_label "Minecraft $version"
 tap_label Library
 adb exec-out screencap -p > library.png
-folder=app_voxyclient-1.20.1
+folder=app_voxyclient-$version
 tap_label "Play demo"
 for wait in {1..150}; do
   sleep 2
@@ -551,11 +554,11 @@ for wait in {1..150}; do
 done
 sleep 8
 snapshot
-adb exec-out screencap -p > older-welcome.png
+adb exec-out screencap -p > $part-welcome.png
 read -r px py < <(python3 renderer/client/tap.py)
 adb shell input tap "$px" "$py"
 sleep 6
-adb exec-out screencap -p > older-menu.png
+adb exec-out screencap -p > $part-menu.png
 read -r px py < <(python3 renderer/client/tap.py world)
 adb shell input tap "$px" "$py"
 for wait in {1..150}; do
@@ -563,15 +566,15 @@ for wait in {1..150}; do
   if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi
 done
 sleep 25
-adb exec-out screencap -p > older-world.png
-game "cat client-history" > older-history.txt || true
-game "cat logs/latest.log" > older.log || true
-grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" older-history.txt older.log | cut -c1-240 | head -30 || true
-grep -E "[Ee]xception|[[:space:]]at " older.log | cut -c1-210 | head -30 || true
-look 0 0 older-vr.png
-grep -Fxq "Starting Minecraft 1.20.1 demo" older-history.txt
-grep -q "joined the game" older.log
-if grep -E "Pipeline .*failed|Game crashed" older-history.txt older.log; then exit 1; fi
+adb exec-out screencap -p > $part-world.png
+game "cat client-history" > $part-history.txt || true
+game "cat logs/latest.log" > $part.log || true
+grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" $part-history.txt $part.log | cut -c1-240 | head -30 || true
+grep -E "[Ee]xception|[[:space:]]at " $part.log | cut -c1-210 | head -30 || true
+look 0 0 $part-vr.png
+grep -Fxq "Starting Minecraft $version demo" $part-history.txt
+grep -q "joined the game" $part.log
+if grep -E "Pipeline .*failed|Game crashed" $part-history.txt $part.log; then exit 1; fi
 adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
 python3 renderer/client/ground.py left.ppm
-echo "Minecraft 1.20.1 verified."
+echo "Minecraft $version verified."

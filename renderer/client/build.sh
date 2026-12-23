@@ -7,8 +7,11 @@ mkdir -p "$lib" "$dst/assets/licenses"
 # a key made of all their sources. One of the emulator tests needs one of the older ones.
 classic=()
 modern=()
+newest=()
 if [[ "${PART:-}" == older ]]; then classic=(1.20.1); fi
+if [[ "${PART:-}" == newest ]]; then newest=(26.1.2); fi
 if [[ "$TARGET" == aarch64 ]]; then
+    newest=(26.1.2)
     modern=(1.21.8 1.21.10)
     classic=(1.18.2 1.19.2 1.19.4 1.20.1 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5)
 fi
@@ -17,6 +20,7 @@ profile() {
     mkdir -p "$3/assets/$2"
     if [[ -f "$ready/done" ]]; then
         cp "$ready"/*.{jar,txt} "$3/assets/$2/"
+        if [[ -f "$ready/runtime25.xz" ]]; then cp "$ready/runtime25.xz" "$3/assets/"; fi
         echo "Kept profile $2"
         return
     fi
@@ -27,11 +31,16 @@ profile() {
     rm -rf "$ready"
     mkdir -p "$ready"
     cp "$3/assets/$2"/* "$ready/"
+    # All versions from 26 on share it.
+    if [[ -f "build/gles-$2/assets/runtime25.xz" ]]; then cp "build/gles-$2/assets/runtime25.xz" "$ready/"; cp "$ready/runtime25.xz" "$3/assets/"; fi
     touch "$ready/done"
 }
 export -f profile
-export ABI VOXY_READY="$RUNNER_TEMP/ready"
+export ABI VOXY_READY="$RUNNER_TEMP/ready" VOXY_RUNTIME="$RUNNER_TEMP/java25"
+# Minecraft 26 is made of classes for Java 25, and so is everything that links to them.
+if [[ -n "${JAVA_HOME_25_X64:-}" ]]; then export VOXY_JDK25="$JAVA_HOME_25_X64"; fi
 {
+    for version in "${newest[@]}"; do echo named "$version" "$dst"; done
     for version in "${modern[@]}"; do echo profiles "$version" "$dst"; done
     for version in "${classic[@]}"; do echo classic "$version" "$dst"; done
 } | xargs -r -P 4 -L 1 bash -c 'set -e; profile "$@"' _ &

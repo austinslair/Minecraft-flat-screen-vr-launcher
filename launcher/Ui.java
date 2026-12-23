@@ -341,7 +341,7 @@ final class Ui {
         // Top, side and lower side colours, with a step between neighbouring pixels.
         private static final int[][] LOOK={{0xff6fae3f,0xff866043},{0xffd9a441,0xff8a5a2b},{0xff5fc7c9,0xff4a5568},
             {0xffe39ab8,0xff7a4a5a},{0xffb8b8b0,0xff6b6f66},{0xffd2693c,0xff6f6a64},{0xffe8d7a0,0xffb49a62},{0xff4fa89a,0xff74503c},{0xffc44536,0xff5a2d2d},
-            {0xfff0b7cf,0xff866043},{0xff3f7f5c,0xff4a3a2c},{0xffa7c957,0xff5c6b3a},{0xff8fa7b8,0xff555b66},{0xff9b7ae0,0xff3b2f52}};
+            {0xfff0b7cf,0xff866043},{0xff3f7f5c,0xff4a3a2c},{0xffa7c957,0xff5c6b3a},{0xff8fa7b8,0xff555b66},{0xff9b7ae0,0xff3b2f52},{0xffc3e3ee,0xff3d6f86}};
         private static int shade(int color,float f){
             return Color.rgb(Math.min(255,(int)(Color.red(color)*f)),Math.min(255,(int)(Color.green(color)*f)),Math.min(255,(int)(Color.blue(color)*f)));
         }

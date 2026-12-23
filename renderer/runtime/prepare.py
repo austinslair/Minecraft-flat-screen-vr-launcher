@@ -1,4 +1,4 @@
-"""Build an isolated Java 21 runtime payload. Never bundle a Minecraft jar."""
+"""Build an isolated Java runtime payload. Never bundle a Minecraft jar."""
 import hashlib
 import json
 import sys
@@ -42,12 +42,42 @@ if mc_version=='1.21.11':
             if path.is_file():
                 z.write(path, path.relative_to(jre))
 
+# Minecraft 26 needs Java 25, which the others do not start with. A zip without compression
+# inside of XZ is half the size of a plain zip, and packing it takes over a minute, so it is kept.
+def newer():
+    import lzma, os, shutil
+    pin = '8b4ce4466a736f1afb8d5d3b0d28434a0df23f1f'
+    kept = Path(os.environ.get('VOXY_RUNTIME', root/'java25'))/(sys.argv[2]+'-'+pin[:8]+'.xz')
+    if not kept.is_file():
+        for part, expected in [('universal','7058e8e832f6e08175fad022a2580fdaf7f700ae'),
+                {'arm64-v8a': ('bin-arm64','3f0515c4c9170e3f3534f55c8e85d20da2a1eba8'),
+                 'x86_64': ('bin-x86_64','914ceec99a61f13d47e3f4fe076e2fc9b423c856')}[sys.argv[2]]]:
+            data = get(source.replace(revision,pin).replace('jre-21','jre-25')+f'/{part}.tar.xz')
+            if hashlib.sha1(f'blob {len(data)}\0'.encode()+data).hexdigest() != expected:
+                raise ValueError('Unexpected Java 25 runtime archive')
+            archive = root/(part+'25.tar.xz')
+            archive.write_bytes(data)
+            with tarfile.open(archive) as tar:
+                tar.extractall(root/'jre25', filter='data')
+        if not (root/'jre25/lib/server/libjvm.so').is_file() or not (root/'jre25/lib/modules').is_file():
+            raise ValueError('Missing Java 25 runtime')
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_suffix('.part')
+        filters = [{'id': lzma.FILTER_LZMA2, 'preset': 6, 'dict_size': 1<<25}]
+        with lzma.open(part, 'wb', filters=filters) as out, ZipFile(out, 'w') as z:
+            for path in sorted((root/'jre25').rglob('*')):
+                # Only a compiler reads that file.
+                if path.is_file() and path.name!='ct.sym': z.write(path, path.relative_to(root/'jre25'))
+        part.replace(kept)
+    shutil.copyfile(kept, assets/'runtime25.xz')
+
 # These draw with Minecraft's own OpenGL. See renderer/client/classic.py.
 classic = ('1.18.2','1.19.2','1.19.4','1.20.1','1.20.4','1.20.6','1.21.1','1.21.3','1.21.4','1.21.5')
 # These come with readable names, and need Java 25. See renderer/client/named.py.
 named = ('26.1.2',)
 if mc_version not in ('1.21.11','1.21.10','1.21.8',*classic,*named):
     raise ValueError('Unsupported GPU profile '+mc_version)
+if mc_version in named: newer()
 manifest = json.loads(get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'))
 entry = next(v for v in manifest['versions'] if v['id']==mc_version)
 def verified(info):
