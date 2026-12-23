@@ -1,0 +1,34 @@
+name: Publish update
+# Actions > Publish update > Run workflow. Puts the tested app from main on the release page.
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Update number, for example 14
+        required: true
+      notes:
+        description: What is new (optional)
+      remove_old:
+        description: Also delete the old v0.1.0-alpha releases and their APKs
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.number }}
+          NOTES: ${{ inputs.notes }}
+          REMOVE_OLD: ${{ inputs.remove_old }}
+          VQ_KEYSTORE_B64: ${{ secrets.VQ_KEYSTORE_B64 }}
+          VQ_STORE_PASSWORD: ${{ secrets.VQ_STORE_PASSWORD }}
+        run: bash renderer/runtime/publish.sh
