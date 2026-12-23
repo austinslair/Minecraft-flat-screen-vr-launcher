@@ -545,6 +545,13 @@ if [[ $part == first26 ]]; then version=26.1.2; fi
 tap_label Discover
 tap_label "Choose version"
 adb exec-out screencap -p > dropdown.png
+# The menu is longer than the screen, so scroll down to what is not in it yet.
+for more in 1 2 3; do
+  if grep -q "text=\"Minecraft $version\"" screen.xml; then break; fi
+  adb shell input swipe 350 650 350 330 400
+  sleep 1
+  snapshot
+done
 tap_label "Minecraft $version"
 tap_label Library
 adb exec-out screencap -p > library.png
