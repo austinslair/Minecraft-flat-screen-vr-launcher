@@ -113,7 +113,7 @@ final class Programs {
         String high="rgssColorHigh += textureLod(source, sampleUV, mipLevelHigh);";
         String mix="vec4 rgssColor = mix(rgssColorLow, rgssColorHigh, mipBlend);";
         if(s.contains(low) && s.contains(high) && s.contains(mix))
-            s=s.replace(low,"rgssColorLow += textureLod(source, sampleUV, mipLevelExact);").replace(high,"")
+            s=s.replace(low,"rgssColorLow += textureLod(source, sampleUV, min(mipLevelExact, 10.0));").replace(high,"")
                .replace(mix,"vec4 rgssColor = rgssColorLow;");
         // This filter never comes with anisotropy, so one level says as much as two gradients.
         int from=s.indexOf("vec4 sampleRGSS(");
@@ -123,7 +123,7 @@ final class Programs {
         if(from>0 && end>0 && end<from && s.substring(start,end).contains("return textureGrad(sampler, uv, du, dv);")){
             String level=s.substring(start,end+2).replace("vec4 sampleNearest(","vec4 voxyNearest(")
                 .replace("return textureGrad(sampler, uv, du, dv);",
-                    "return textureLod(sampler, uv, 0.5 * log2(max(dot(du, du), dot(dv, dv)) / (pixelSize.x * pixelSize.x) + 1e-8));");
+                    "return textureLod(sampler, uv, 0.5 * log2(clamp(max(dot(du, du), dot(dv, dv)) / (pixelSize.x * pixelSize.x), 1.0, 1048576.0)));");
             s=s.substring(0,from)+level+"\n"+s.substring(from).replace(near,near.replace("sampleNearest","voxyNearest"));
         }
         return s.replaceAll("\\bsampler2D\\b","mediump sampler2D")
