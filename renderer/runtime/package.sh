@@ -29,7 +29,9 @@ zip -q base.apk classes.dex
 if [[ "$TARGET" == aarch64 ]]; then zip -q base.apk lib/arm64-v8a/libopenxr_loader.so; fi
 "$tools/zipalign" -f 4 base.apk aligned.apk
 if [[ -n "${VQ_KEYSTORE_B64:-}" && "$TARGET" == aarch64 ]]; then
-    printf '%s' "$VQ_KEYSTORE_B64" | base64 -d > check.jks
+    # A pasted secret often ends in a line break.
+    export VQ_STORE_PASSWORD="$(printf %s "${VQ_STORE_PASSWORD:-}" | tr -d "[:space:]")"
+    printf %s "$VQ_KEYSTORE_B64" | tr -d "[:space:]" | base64 -d > check.jks
     "$tools/apksigner" sign --ks check.jks --ks-pass env:VQ_STORE_PASSWORD --out "$apk" aligned.apk
 else
     keytool -genkeypair -keystore check.jks -storepass android -keypass android -alias alpha \

@@ -3,7 +3,10 @@
 # emulator.sh launcher|game|sodium|older|essential: parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
-trap 'echo "Failed at line $LINENO: $BASH_COMMAND"; adb logcat -d -b crash | tail -25 | cut -c1-200' ERR
+# A crashed emulator never answers, so say what it printed last instead of waiting for it.
+trap 'echo "Failed at line $LINENO: $BASH_COMMAND"
+  timeout 20 adb logcat -d -b crash | tail -25 | cut -c1-200 || true
+  pgrep -f "qemu.*-avd runtime" >/dev/null || { echo "The emulator is gone"; grep -m1 "model name" /proc/cpuinfo; grep "Revision" "$ANDROID_HOME/emulator/source.properties"; free -m; tail -30 emulator.log; sudo dmesg | grep -E "segfault|Out of memory" -A1 | tail -8 || true; }' ERR
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 part=$1
 for i in {1..150}; do
@@ -16,6 +19,8 @@ adb install build/client/VoxyQuest-Alpha.apk
 adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
 snapshot() {
   for attempt in 1 2 3 4; do
+    # A failed dump still reports success and would leave the screen before this one.
+    adb shell rm -f /sdcard/screen.xml
     if adb shell uiautomator dump /sdcard/screen.xml >/dev/null &&
        adb exec-out cat /sdcard/screen.xml > screen.xml && grep -q '</hierarchy>' screen.xml; then return 0; fi
     sleep 2
@@ -109,6 +114,16 @@ for wait in {1..20}; do
   sleep 2; snapshot
 done
 grep -q 'text="Installed"' screen.xml
+# The page of one mod, with its pictures and description.
+tap_label "About Fabric API"
+for wait in {1..20}; do
+  if grep -q 'downloads.*followers' screen.xml; then break; fi
+  sleep 2; snapshot
+done
+grep -q 'downloads.*followers' screen.xml
+sleep 2
+adb exec-out screencap -p > project.png
+tap_label Back
 # A modpack becomes its own instance, with every file downloaded and checked.
 tap_label Modpacks
 for wait in {1..20}; do
@@ -119,10 +134,10 @@ sleep 3
 adb exec-out screencap -p > modpacks.png
 tap_label "Install Fabulously Optimized"
 for wait in {1..60}; do
-  if grep -q 'content-desc="Delete instance"' screen.xml; then break; fi
+  if grep -q 'content-desc="Instance options"' screen.xml; then break; fi
   sleep 3; snapshot
 done
-grep -q 'content-desc="Delete instance"' screen.xml
+grep -q 'content-desc="Instance options"' screen.xml
 grep -q 'text="Fabulously Optimized"' screen.xml
 adb exec-out screencap -p > modpack.png
 adb shell "run-as dev.voxyquest.voxygles sh -c 'ls files/instances/i*/mods'" | tee pack.txt | wc -l
@@ -144,8 +159,8 @@ tap_label Library
 tap_label "Open Minecraft 1.21.11"
 grep -q 'text="Fabric API"' screen.xml
 adb exec-out screencap -p > instance.png
-tap_label "Turn off"
-grep -q 'text="Turn on"' screen.xml
+tap_label "Turn off Fabric API"
+grep -q 'content-desc="Turn on Fabric API"' screen.xml
 adb shell run-as dev.voxyquest.voxygles ls files/instances/1.21.11/mods | grep '[.]jar[.]disabled'
 tap_label Worlds
 grep -q 'text="No worlds yet"' screen.xml
@@ -456,9 +471,10 @@ JAVA
   adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
   python3 renderer/client/ground.py left.ppm
   # The usual way: Sodium stays unloaded and the launcher's own renderer draws the world.
+  # This time the launcher names the world, and the game opens it without a tap.
   adb shell am force-stop dev.voxyquest.voxygles
   sleep 2
-  game "echo sodium > demo/voxyquest-resting; rm -f client-timing client-history client-stage logs/latest.log"
+  game "echo sodium > demo/voxyquest-resting; printf %s \"world:\$(ls demo/saves | head -1)\" > demo/voxyquest-open; rm -f client-timing client-history client-stage logs/latest.log"
   adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
   sleep 3
   snapshot
@@ -467,9 +483,6 @@ JAVA
     sleep 2
     if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
   done
-  sleep 6
-  read -r px py < <(python3 renderer/client/tap.py world)
-  adb shell input tap "$px" "$py"
   for wait in {1..75}; do
     sleep 2
     if game "cat client-history" 2>/dev/null | grep -q "GLES terrain draw"; then break; fi

@@ -25,6 +25,7 @@ final class Packs {
     static final class Unversioned extends IOException {
         Unversioned(){super("Pick the Minecraft version of this instance");}
     }
+    private static final String LOADER="0.20.1"; // The Fabric Loader this launcher brings.
     private Packs(){}
 
     // ---- Files
@@ -48,6 +49,81 @@ final class Packs {
                 @Override public FileVisitResult postVisitDirectory(Path d,IOException e) throws IOException {Files.delete(d);return FileVisitResult.CONTINUE;}
             });
         }catch(IOException leftover){}
+    }
+    static long size(File folder) throws IOException {
+        long[] total={0};
+        Files.walkFileTree(folder.toPath(),new SimpleFileVisitor<Path>(){
+            @Override public FileVisitResult visitFile(Path f,BasicFileAttributes a){total[0]+=a.size();return FileVisitResult.CONTINUE;}
+        });
+        return total[0];
+    }
+    /** Copy a whole game folder, except what the launcher or the game makes again. */
+    static void copy(File from,File to,Consumer<String> progress) throws IOException {
+        long all=Math.max(1,size(from)),done[]={0,-1};
+        if(all+200_000_000L>from.getUsableSpace()) throw new IOException("Not enough free space");
+        Path root=from.toPath();
+        Files.createDirectories(to.toPath());
+        Files.walkFileTree(root,new SimpleFileVisitor<Path>(){
+            @Override public FileVisitResult preVisitDirectory(Path d,BasicFileAttributes a) throws IOException {
+                if(!d.equals(root) && !wanted(root.relativize(d).toString())) return FileVisitResult.SKIP_SUBTREE;
+                Files.createDirectories(to.toPath().resolve(root.relativize(d)));
+                return FileVisitResult.CONTINUE;
+            }
+            @Override public FileVisitResult visitFile(Path f,BasicFileAttributes a) throws IOException {
+                if(Thread.currentThread().isInterrupted()) throw new IOException("Stopped");
+                if(a.isRegularFile() && !f.endsWith("session.lock")) Files.copy(f,to.toPath().resolve(root.relativize(f)),StandardCopyOption.REPLACE_EXISTING);
+                step(all,done,a.size(),progress);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+    private static void step(long all,long[] done,long more,Consumer<String> progress){
+        done[0]+=more;
+        long part=Math.min(100,done[0]*100/all);
+        if(part!=done[1]){done[1]=part;progress.accept(part+"%");}
+    }
+    /** Put a folder into a zip, under the given name. */
+    private static void zip(ZipOutputStream out,File from,String under,boolean game,Consumer<String> progress) throws IOException {
+        long all=Math.max(1,size(from)),done[]={0,-1};
+        Path root=from.toPath();
+        Files.walkFileTree(root,new SimpleFileVisitor<Path>(){
+            @Override public FileVisitResult preVisitDirectory(Path d,BasicFileAttributes a){
+                return game && !d.equals(root) && !wanted(root.relativize(d).toString())?FileVisitResult.SKIP_SUBTREE:FileVisitResult.CONTINUE;
+            }
+            @Override public FileVisitResult visitFile(Path f,BasicFileAttributes a) throws IOException {
+                if(Thread.currentThread().isInterrupted()) throw new IOException("Stopped");
+                String name=root.relativize(f).toString();
+                if(a.isRegularFile() && !f.endsWith("session.lock") && !(game && name.startsWith("voxyquest-"))){
+                    out.putNextEntry(new ZipEntry(under+name));
+                    Files.copy(f,out);
+                    out.closeEntry();
+                }
+                step(all,done,a.size(),progress);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+    static void saveWorld(File world,OutputStream to,Consumer<String> progress) throws IOException {
+        try(ZipOutputStream out=new ZipOutputStream(new BufferedOutputStream(to,65536))){
+            out.setLevel(1);
+            zip(out,world,world.getName()+"/",false,progress);
+        }
+    }
+    /** The layout Prism and MultiMC use, so it opens there and here. */
+    static void saveInstance(File game,String name,String version,OutputStream to,Consumer<String> progress) throws Exception {
+        JSONArray parts=new JSONArray();
+        parts.put(new JSONObject().put("uid","net.minecraft").put("version",version).put("important",true));
+        parts.put(new JSONObject().put("uid","net.fabricmc.fabric-loader").put("version",LOADER));
+        try(ZipOutputStream out=new ZipOutputStream(new BufferedOutputStream(to,65536))){
+            out.setLevel(1);
+            out.putNextEntry(new ZipEntry("mmc-pack.json"));
+            out.write(new JSONObject().put("components",parts).put("formatVersion",1).toString(2).getBytes("UTF-8"));
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry("instance.cfg"));
+            out.write(("InstanceType=OneSix\nname="+name.replaceAll("[\r\n]"," ")+"\n").getBytes("UTF-8"));
+            out.closeEntry();
+            zip(out,game,".minecraft/",true,progress);
+        }
     }
     /** Where a name from an archive goes. It can never leave the folder. */
     static File inside(File folder,String name) throws IOException {

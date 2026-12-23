@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -174,10 +176,14 @@ struct BufferPool {
 // shader. So quads without any hole are found here and drawn without that test.
 struct Atlas {
     int w=0,h=0;
+    int version=0;
+    std::mutex used; // Builder threads look here too.
     std::vector<bool> opaque;
     struct Sprite {bool solid=false,leaf=false;};
     std::unordered_map<uint64_t,Sprite> sprites;
     void read(DrawState& state,GLuint texture,int width,int height){
+        std::lock_guard<std::mutex> lock(used);
+        version++;
         w=h=0;
         sprites.clear();
         if(width<1 || height<1 || width>8192 || height>8192) return;
@@ -254,6 +260,12 @@ struct Terrain {
     // directions follow the faces between two leaf blocks, and last everything else with holes.
     // From far away leaves need no holes, and then nothing between them can show.
     enum Look {SOLID,LEAF,INNER,HOLES};
+    // Two simpler copies for far away. In the first, equal faces side by side become one, up to two
+    // blocks wide, which keeps every shape. The second also moves every corner to a grid of two
+    // blocks. Most faces then collapse to nothing, and the ones that are left grow to close the gap.
+    // All sections use the same grid, so neighbours still meet. Heights only go down, so where the
+    // detail changes the closer section covers the step.
+    static constexpr int LODS=2;
     static constexpr int GROUPS=4*SIDES;
     static constexpr int group(int side,int look){return look<=LEAF?side*2+look:SIDES*look+side;}
     static constexpr int sideOf(int g){return g<2*SIDES?g/2:g%SIDES;}
@@ -262,8 +274,12 @@ struct Terrain {
         GLuint first[GROUPS+1]{}; // Quads.
         float edge[SIDES]{};      // The outermost plane against the direction the side faces.
         bool split=false,looks=false;
+        // Simpler copies for far away, after everything else.
+        GLuint lod[LODS][SIDES+1]{};
+        bool far=false;
     };
     Atlas atlas;
+    Atlas* pixels=&atlas; // A builder thread looks at the one of the renderer.
     struct Section {int arena=-1,slot=0;GLsizeiptr at=0,bytes=0;Sides sides{};};
     std::vector<std::unique_ptr<Arena>> arenas;
     std::vector<Section> sections;
@@ -276,7 +292,7 @@ struct Terrain {
     long drawn[2]{};
     int method=-1; // 0 loops, 1 is indirect, -1 still measures.
     int trials=0;
-    bool usable=false,indirect=false;
+    bool usable=false,indirect=false,lods=true;
     uint64_t triangles[2]{}; // For the log: all, and the ones that may have holes.
 
     static Side side(const unsigned char* quad,int stride,float& plane){
@@ -294,13 +310,168 @@ struct Terrain {
         }
         return ANY; // Plants and other slanted faces.
     }
-    // Copies the quads into scratch, sorted by side. Within one side the order stays.
-    void sort(const unsigned char* data,GLsizeiptr bytes,int stride,bool holes,Sides& out){
+    // Whether these faces look the same: the texture, and nearly the same color and light at every corner.
+    static bool alike(const unsigned char* const* quads,int n,int stride,int slack){
+        float middle[2]{};
+        int low[5]={255,255,255,255,255},high[5]{};
+        for(int q=0;q<n;q++){
+            float uv[2]{};
+            for(int c=0;c<4;c++){
+                const auto* v=quads[q]+c*stride;
+                float at[2];
+                std::memcpy(at,v+16,sizeof(at));
+                uv[0]+=at[0];uv[1]+=at[1];
+                const int look[5]={v[12],v[13],v[14],v[24],v[26]};
+                for(int i=0;i<5;i++){low[i]=std::min(low[i],look[i]);high[i]=std::max(high[i],look[i]);}
+            }
+            if(!q){middle[0]=uv[0];middle[1]=uv[1];}
+            else if(std::abs(uv[0]-middle[0])>1e-5f || std::abs(uv[1]-middle[1])>1e-5f) return false;
+        }
+        for(int i=0;i<5;i++) if(high[i]-low[i]>slack*(i<3?1:2)) return false;
+        return true;
+    }
+    // Appends the simpler copies to scratch, which holds the n quads that count here first.
+    void simplify(GLsizeiptr quads,GLsizeiptr n,int stride,bool water,Sides& out){
+        const GLsizeiptr quad=stride*4;
+        static thread_local std::vector<unsigned char> moved,next[SIDES];
+        struct Cell {uint32_t stamp=0;int quad=0;};
+        static thread_local std::vector<Cell> cells(SIDES*17*256);
+        static thread_local uint32_t stamp=0;
+        static thread_local std::vector<int> whole;
+        GLuint total=GLuint(quads);
+        for(int level=0;level<LODS;level++){
+            const int grid=1<<level,across=16/grid;
+            if(!++stamp){for(auto& c:cells) c.stamp=0;stamp=1;}
+            for(auto& list:next) list.clear();
+            whole.clear();
+            moved.assign(scratch.begin(),scratch.begin()+n*quad);
+            for(GLsizeiptr i=0;i<n;i++){
+                auto* data=moved.data()+i*quad;
+                float p[4][3],low[3]={99,99,99},high[3]={-99,-99,-99};
+                for(int c=0;c<4;c++){
+                    std::memcpy(p[c],data+c*stride,sizeof(p[c]));
+                    for(int a=0;a<3;a++){
+                        if(level && (!water || a!=1)) p[c][a]=std::floor(p[c][a]/grid)*grid;
+                        low[a]=std::min(low[a],p[c][a]);high[a]=std::max(high[a],p[c][a]);
+                    }
+                    std::memcpy(data+c*stride,p[c],sizeof(p[c]));
+                }
+                const int thin=(high[0]==low[0])+(high[1]==low[1])+(high[2]==low[2]);
+                if(thin>1) continue;
+                float plane=0;
+                const Side s=side(data,stride,plane);
+                const int axis=s==WEST || s==EAST?0:s==UP || s==DOWN?1:2,u=(axis+1)%3,v=(axis+2)%3;
+                if(s!=ANY && low[u]>=0 && low[v]>=0 && high[u]<=16 && high[v]<=16 && plane>=0 && plane<=16 &&
+                   high[u]-low[u]==grid && high[v]-low[v]==grid && std::fmod(low[u],float(grid))==0 && std::fmod(low[v],float(grid))==0){
+                    // Water lies a little below the block's top.
+                    const int at=((s*17+int(plane))*across+int(low[u])/grid)*across+int(low[v])/grid;
+                    if(cells[at].stamp!=stamp){
+                        cells[at]={stamp,int(i)};
+                        whole.push_back(at);
+                        continue;
+                    }
+                }
+                next[water?UP:s].insert(next[water?UP:s].end(),data,data+quad);
+            }
+            const int slack=level?28:12;
+            for(int at:whole){
+                if(cells[at].stamp!=stamp) continue; // Already part of another.
+                const int cv=at%across,cu=at/across%across,s=at/(across*across)/17;
+                // Pairs start on even places, so that all sections join the same way.
+                const int from=at-(cu&1)*across-(cv&1);
+                const unsigned char* found[4]{};
+                for(int k=0;k<4;k++){auto& c=cells[from+(k>>1)*across+(k&1)];if(c.stamp==stamp) found[k]=moved.data()+c.quad*quad;}
+                const int me=(cu&1)*2+(cv&1);
+                float base=0,other=0;
+                std::memcpy(&base,found[me]+(s==UP || s==DOWN?4:s==WEST || s==EAST?0:8),4);
+                auto flat=[&](int k){
+                    if(!found[k]) return false;
+                    std::memcpy(&other,found[k]+(s==UP || s==DOWN?4:s==WEST || s==EAST?0:8),4);
+                    return other==base;
+                };
+                int take=1<<me;
+                if(flat(0) && flat(1) && flat(2) && flat(3) && alike(found,4,stride,slack)) take=15;
+                else for(int k:{me^1,me^2}) if(flat(k)){
+                    const unsigned char* two[2]={found[me],found[k]};
+                    if(alike(two,2,stride,slack)){take|=1<<k;break;}
+                }
+                const int axis=s==WEST || s==EAST?0:s==UP || s==DOWN?1:2,u=(axis+1)%3,v=(axis+2)%3;
+                float lowU=99,highU=-99,lowV=99,highV=-99;
+                float place[4][2]{};
+                for(int k=0;k<4;k++) if(take>>k&1){
+                    place[k][0]=99;place[k][1]=99;
+                    for(int c=0;c<4;c++){
+                        float p[3];
+                        std::memcpy(p,found[k]+c*stride,sizeof(p));
+                        place[k][0]=std::min(place[k][0],p[u]);place[k][1]=std::min(place[k][1],p[v]);
+                    }
+                    lowU=std::min(lowU,place[k][0]);highU=std::max(highU,place[k][0]+grid);
+                    lowV=std::min(lowV,place[k][1]);highV=std::max(highV,place[k][1]+grid);
+                    cells[from+(k>>1)*across+(k&1)].stamp=0;
+                }
+                unsigned char made[256];
+                std::memcpy(made,found[me],quad);
+                if(take!=1<<me) for(int c=0;c<4;c++){
+                    float p[3];
+                    std::memcpy(p,made+c*stride,sizeof(p));
+                    const bool farU=p[u]>place[me][0],farV=p[v]>place[me][1];
+                    p[u]=farU?highU:lowU;p[v]=farV?highV:lowV;
+                    std::memcpy(made+c*stride,p,sizeof(p));
+                    // Color and light come from the face that had this corner.
+                    for(int k=0;k<4;k++) if((take>>k&1) && place[k][0]+(farU?grid:0)==p[u] && place[k][1]+(farV?grid:0)==p[v])
+                        for(int d=0;d<4;d++){
+                            float q[3];
+                            std::memcpy(q,found[k]+d*stride,sizeof(q));
+                            if(q[u]!=p[u] || q[v]!=p[v]) continue;
+                            std::memcpy(made+c*stride+12,found[k]+d*stride+12,4);
+                            std::memcpy(made+c*stride+24,found[k]+d*stride+24,4);
+                        }
+                }
+                auto& list=next[water?UP:s];
+                list.insert(list.end(),made,made+quad);
+            }
+            for(int s=0;s<SIDES;s++){
+                out.lod[level][s]=total;
+                total+=GLuint(next[s].size()/quad);
+                scratch.insert(scratch.end(),next[s].begin(),next[s].end());
+            }
+            out.lod[level][SIDES]=total;
+        }
+        out.far=true;
+    }
+    // Far water is only its surface, seen from above. Sections with anything else that is
+    // transparent, such as glass or a waterfall, always keep all of it.
+    void surface(const unsigned char* data,GLsizeiptr bytes,int stride,Sides& out){
         const GLsizeiptr quad=stride*4,n=bytes/quad;
-        static std::vector<unsigned char> which;
+        scratch.resize(bytes);
+        GLsizeiptr tops=0;
+        for(GLsizeiptr i=0;i<n;i++){
+            float p[4][3],low[3]={99,99,99},high[3]={-99,-99,-99};
+            for(int c=0;c<4;c++){
+                std::memcpy(p[c],data+i*quad+c*stride,sizeof(p[c]));
+                for(int a=0;a<3;a++){low[a]=std::min(low[a],p[c][a]);high[a]=std::max(high[a],p[c][a]);}
+            }
+            for(int a=0;a<3;a+=2) if(low[a]!=std::floor(low[a]) || high[a]-low[a]!=1) return;
+            const float turn=(p[2][2]-p[0][2])*(p[3][0]-p[1][0])-(p[2][0]-p[0][0])*(p[3][2]-p[1][2]);
+            if(turn>0) std::memcpy(scratch.data()+tops++*quad,data+i*quad,quad);
+            else if(!(turn<0)) return;
+        }
+        scratch.resize(tops*quad);
+        simplify(tops,tops,stride,true,out);
+        // The surface was only needed to make the copies. In the buffer all of the quads come first.
+        std::vector<unsigned char> made(scratch.begin()+tops*quad,scratch.end());
+        scratch.assign(data,data+bytes);
+        scratch.insert(scratch.end(),made.begin(),made.end());
+        for(auto& level:out.lod) for(auto& at:level) at+=GLuint(n-tops);
+    }
+    // Copies the quads into scratch, sorted by side. Within one side the order stays.
+    void sort(const unsigned char* data,GLsizeiptr bytes,int stride,bool cutout,Sides& out){
+        bool holes=cutout;
+        const GLsizeiptr quad=stride*4,n=bytes/quad;
+        static thread_local std::vector<unsigned char> which;
         which.resize(n);
         bool seen[SIDES]{};
-        holes=holes && atlas.w;
+        holes=holes && pixels->w;
         for(GLsizeiptr i=0;i<n;i++){
             float plane=0;
             Side s=side(data+i*quad,stride,plane);
@@ -316,22 +487,25 @@ struct Terrain {
         for(GLsizeiptr i=0;i<n;i++) std::memcpy(scratch.data()+next[which[i]]++*quad,data+i*quad,quad);
         out.split=true;
         out.looks=holes;
+        // Leaves between other leaves and everything with holes follow the first 2*SIDES groups.
+        if(lods && (holes || !cutout)) simplify(n,out.first[2*SIDES],stride,false,out);
     }
     // Finds quads with holes, and the ones of leaves. Two leaf blocks side by side each draw the
     // face between them. Of all blocks with holes only leaves also do so above each other.
     void looks(const unsigned char* data,GLsizeiptr n,int stride,unsigned char* which){
         struct Face {uint32_t stamp=0;int quad[2];};
-        static std::vector<Face> faces(3*17*17*17);
-        static uint32_t stamp=0;
+        static thread_local std::vector<Face> faces(3*17*17*17);
+        static thread_local uint32_t stamp=0;
         if(!++stamp){for(auto& f:faces) f.stamp=0;stamp=1;}
         struct Holey {int quad,face,front;Atlas::Sprite* sprite;};
-        static std::vector<Holey> list;
-        static std::vector<Atlas::Sprite*> sprites;
+        static thread_local std::vector<Holey> list;
+        static thread_local std::vector<Atlas::Sprite*> sprites;
         list.clear();
         sprites.assign(n,nullptr);
+        std::lock_guard<std::mutex> lock(pixels->used);
         for(GLsizeiptr i=0;i<n;i++){
             const auto* quad=data+i*stride*4;
-            auto* sprite=atlas.find(quad,stride);
+            auto* sprite=pixels->find(quad,stride);
             bool faint=false;
             for(int k=0;k<4;k++) faint=faint || quad[k*stride+15]!=255;
             if(sprite && sprite->solid && !faint) continue;
@@ -366,6 +540,11 @@ struct Terrain {
             const bool inside=other>=0 && sprites[other] && sprites[other]->leaf;
             which[q.quad]=static_cast<unsigned char>(group(sideOf(which[q.quad]),inside?INNER:LEAF));
         }
+    }
+    /** Which copy to draw, or -1 for the real one. A block covers 11 pixels at the distance far. */
+    static int level(const Sides& s,float away,float far){
+        if(!s.far || !(far>0)) return -1;
+        return away>far*far*16?1:away>far*far*2.25f?0:-1;
     }
     // Where the player's eye is inside a section, and how far off that may be.
     static bool visible(const Sides& s,int side,const float (&eye)[3],float margin){
@@ -436,12 +615,80 @@ struct Terrain {
         }
         return false;
     }
+    // Sorting and simplifying a section takes longer than everything else about it. The threads
+    // that build sections do that as well, and the renderer finds the result by its content.
+    struct Ready {uint64_t hash,age;GLsizeiptr bytes;int kind,atlas;std::vector<unsigned char> data;Sides sides;};
+    std::mutex readyUsed;
+    std::vector<Ready> ready;
+    uint64_t readyAge=0;
+    static uint64_t hash(const unsigned char* data,GLsizeiptr bytes){
+        uint64_t h[4]={1,2,3,4};
+        GLsizeiptr i=0;
+        for(;i+32<=bytes;i+=32) for(int k=0;k<4;k++){
+            uint64_t v;
+            std::memcpy(&v,data+i+k*8,8);
+            h[k]=(h[k]^v)*0x9E3779B97F4A7C15ull;
+            h[k]^=h[k]>>29;
+        }
+        for(;i<bytes;i++) h[0]=(h[0]^data[i])*0x100000001B3ull;
+        for(int k=1;k<4;k++) h[0]=(h[0]^h[k])*0x9E3779B97F4A7C15ull,h[0]^=h[0]>>32;
+        return h[0];
+    }
+    /** On a builder thread. */
+    void prepare(const unsigned char* data,GLsizeiptr bytes,int stride,int kind){
+        if(!usable || bytes>ARENA || bytes%(stride*4)) return;
+        int version;
+        {
+            std::lock_guard<std::mutex> lock(atlas.used);
+            if(kind==3 && !atlas.w) return;
+            version=atlas.version;
+        }
+        static thread_local Terrain mine;
+        mine.pixels=&atlas;mine.lods=lods;
+        Ready r{hash(data,bytes),0,bytes,kind,version,{},{}};
+        mine.shape(data,bytes,stride,kind,r.sides);
+        r.data=mine.scratch;
+        std::lock_guard<std::mutex> lock(readyUsed);
+        r.age=++readyAge;
+        // Some are never asked for, because the section changed again.
+        if(ready.size()>=192){
+            auto old=std::min_element(ready.begin(),ready.end(),[](auto& a,auto& b){return a.age<b.age;});
+            *old=std::move(r);
+        }else ready.push_back(std::move(r));
+    }
+    bool prepared(const unsigned char* data,GLsizeiptr bytes,int kind,Sides& out){
+        int version;
+        {std::lock_guard<std::mutex> lock(atlas.used);version=atlas.version;}
+        std::lock_guard<std::mutex> lock(readyUsed);
+        uint64_t h=0;
+        for(auto& r:ready) if(r.bytes==bytes && r.kind==kind && r.atlas==version){
+            if(!h) h=hash(data,bytes);
+            if(r.hash!=h) continue;
+            scratch=std::move(r.data);out=r.sides;
+            if(&r!=&ready.back()) r=std::move(ready.back());
+            ready.pop_back();
+            return true;
+        }
+        return false;
+    }
+    // Prepare in normal memory. Mapped GPU memory is slow to read and to write in pieces.
+    void shape(const unsigned char* data,GLsizeiptr bytes,int stride,int kind,Sides& out){
+        scratch.resize(bytes);
+        if(kind!=1) sort(data,bytes,stride,kind==3,out);
+        else{
+            if(lods) surface(data,bytes,stride,out);
+            if(!out.far) scratch.assign(data,data+bytes);
+        }
+    }
     int add(const Capabilities& caps,const unsigned char* data,GLsizeiptr bytes,int stride,int light,int kind){
-        const bool holes=kind==3;
-        if(holes) kind=0; // It may share buffers with other opaque sections.
-        GLsizeiptr room=(bytes+UNIT-1)/UNIT*UNIT;
-        if(!usable || room>ARENA) return -1;
+        if(!usable || bytes>ARENA) return -1;
         Section s;
+        if(kind==2 || light<12 || bytes%(stride*4)) scratch.assign(data,data+bytes);
+        else if(!prepared(data,bytes,kind,s.sides)) shape(data,bytes,stride,kind,s.sides);
+        if(kind==3) kind=0; // It may share buffers with other opaque sections.
+        bytes=GLsizeiptr(scratch.size());
+        GLsizeiptr room=(bytes+UNIT-1)/UNIT*UNIT;
+        if(room>ARENA) return -1;
         int found=-1;
         for(size_t i=0;i<arenas.size() && found<0;i++) if(place(*arenas[i],kind,room,s)) found=int(i);
         if(found<0){
@@ -458,10 +705,6 @@ struct Terrain {
             found=int(i);
         }
         s.arena=found;
-        // Prepare in normal memory. Mapped GPU memory is slow to read and to write in pieces.
-        scratch.resize(bytes);
-        if(kind==0 && light>=12 && bytes%(stride*4)==0) sort(data,bytes,stride,holes,s.sides);
-        else std::memcpy(scratch.data(),data,bytes);
         // Index data has no light, and so no place for a slot.
         if(light>=0) for(auto* p=scratch.data()+light;p+4<=scratch.data()+bytes;p+=stride){
             p[1]=static_cast<unsigned char>(s.slot);
@@ -479,6 +722,15 @@ struct Terrain {
         freed.push_back({clock.now,sections[id]});
         sections[id].arena=-1;
         spare.push_back(id);
+    }
+    // Two triangles for each quad in order. The surface of a section has at most 64 quads per layer.
+    Mapped quads;
+    bool index(const Capabilities& caps){
+        if(quads.id) return true;
+        std::vector<GLushort> list;
+        for(int q=0;q<16384;q++) for(int c:{0,1,2,2,3,0}) list.push_back(GLushort(q*4+c));
+        const GLsizeiptr bytes=GLsizeiptr(list.size()*2);
+        return quads.create(caps,bytes) && quads.write(0,list.data(),bytes);
     }
     GLuint table(const Capabilities& caps,const FrameClock& clock,Arena& a){
         if(a.dirty || a.copies.empty()){

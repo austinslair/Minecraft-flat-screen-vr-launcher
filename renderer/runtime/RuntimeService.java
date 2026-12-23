@@ -118,6 +118,8 @@ public final class RuntimeService extends Service {
                             startup="Setup "+setupMs/1000+" s   ·   First frame "+firstFrame/1000+
                                 " s   ·   Menu "+(now-begin)/1000+" s";
                             android.util.Log.i("VoxySetup",startup);
+                            // Now, because a world opened from the launcher starts to load at once.
+                            if(monitoring) report(ui,0,startup);
                         }
                         else if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
                         else if(stage.startsWith("GLES linked")) current="Preparing shaders";

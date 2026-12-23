@@ -127,6 +127,80 @@ final class Ui {
         }
         return box;
     }
+    /** An on and off switch. */
+    static View toggle(Context c,String about,boolean on,Runnable run){
+        View v=new View(c){
+            private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas){
+                float w=dp(c,40),h=dp(c,22),x=(getWidth()-w)/2,y=(getHeight()-h)/2,r=h/2*Math.min(1,round);
+                paint.setColor(on?ACCENT:SIDE);
+                canvas.drawRoundRect(x,y,x+w,y+h,r,r,paint);
+                paint.setColor(on?ACCENT_INK:DIM);
+                float gap=dp(c,3),left=on?x+w-h+gap:x+gap;
+                canvas.drawRoundRect(left,y+gap,left+h-2*gap,y+h-gap,Math.max(0,r-gap),Math.max(0,r-gap),paint);
+            }
+        };
+        v.setBackground(pressable(c,0,10));
+        v.setContentDescription((on?"Turn off ":"Turn on ")+about);
+        click(v,run);
+        return v;
+    }
+    /** The parts of Markdown that project pages use. Pictures and HTML are left out. */
+    static CharSequence markdown(String source){
+        android.text.SpannableStringBuilder out=new android.text.SpannableStringBuilder();
+        String plain=source.replace("\r","").replaceAll("(?s)<!--.*?-->","").replaceAll("(?i)<h[12][^>]*>","\n# ").replaceAll("(?i)<h[3-6][^>]*>","\n### ").replaceAll("(?i)<br */?>|</(p|div|li|h[1-6]|tr)>","\n")
+            .replaceAll("(?i)<li[^>]*>","- ").replaceAll("(?s)</?[a-zA-Z][^>]*>","")
+            .replaceAll("!\\[[^\\]]*\\](\\([^)]*\\)|\\[[^\\]]*\\])","").replaceAll("\\[ *\\](\\([^)]*\\)|\\[[^\\]]*\\])","")
+            .replaceAll("(?m)^ {0,3}\\[[^\\]]+\\]: .*$","")
+            .replace("&nbsp;"," ").replace("&lt;","<").replace("&gt;",">").replace("&quot;","\"").replace("&#39;","'").replace("&amp;","&");
+        boolean code=false,blank=true;
+        for(String line:plain.split("\n")){
+            if(line.trim().matches("```[^`]*")){code=!code;continue;}
+            String t=code?line:line.trim().replace("```","`");
+            if(t.trim().isEmpty() || !code && t.matches("[-*_=| :]{3,}|#+")){
+                if(!blank) out.append('\n');
+                blank=true;
+                continue;
+            }
+            int from=out.length(),level=0;
+            if(code) out.append(t);
+            else{
+                while(level<t.length() && level<6 && t.charAt(level)=='#') level++;
+                if(level>0 && level<t.length() && t.charAt(level)==' ') t=t.substring(level).replaceAll("#+$","").trim();else level=0;
+                if(t.matches("[-*+] .*")) t="\u2022  "+t.substring(2).trim();
+                else if(t.startsWith(">")) t=t.replaceAll("^(> ?)+","");
+                inline(out,t);
+            }
+            if(code) out.setSpan(new android.text.style.TypefaceSpan("monospace"),from,out.length(),33);
+            if(level>0){
+                out.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),from,out.length(),33);
+                out.setSpan(new android.text.style.RelativeSizeSpan(level==1?1.4f:level==2?1.25f:1.1f),from,out.length(),33);
+                out.setSpan(new android.text.style.ForegroundColorSpan(BRIGHT),from,out.length(),33);
+            }
+            out.append('\n');
+            blank=false;
+        }
+        while(out.length()>0 && out.charAt(out.length()-1)=='\n') out.delete(out.length()-1,out.length());
+        return out;
+    }
+    private static final java.util.regex.Pattern INLINE=java.util.regex.Pattern.compile(
+        "\\[([^\\]]+)\\]\\((\\S+?)(?: +\"[^\"]*\")?\\)|\\*\\*(.+?)\\*\\*|__(.+?)__|`([^`]+)`|(?<![*\\w])\\*([^*\\s][^*]*)\\*|(?<![_\\w])_([^_\\s][^_]*)_(?!\\w)|~~(.+?)~~");
+    private static void inline(android.text.SpannableStringBuilder out,String t){
+        java.util.regex.Matcher m=INLINE.matcher(t);
+        int at=0;
+        while(m.find()){
+            out.append(t,at,m.start());
+            at=m.end();
+            int from=out.length(),kind=m.group(1)!=null?1:3;
+            while(m.group(kind)==null) kind++;
+            if(kind==5) out.append(m.group(5));else inline(out,m.group(kind));
+            Object look=kind==1?m.group(2).startsWith("https://")?new android.text.style.URLSpan(m.group(2)):null:
+                kind<=4?new android.text.style.StyleSpan(Typeface.BOLD):kind==5?new android.text.style.TypefaceSpan("monospace"):
+                kind==8?new android.text.style.StrikethroughSpan():new android.text.style.StyleSpan(Typeface.ITALIC);
+            if(look!=null) out.setSpan(look,from,out.length(),33);
+        }
+        out.append(t,at,t.length());
+    }
     /** A button that shows the current choice and opens the whole list under it. */
     static LinearLayout dropdown(Context c,String about,String[] names,int on,int color,java.util.function.IntConsumer pick){
         LinearLayout b=row(c);
@@ -246,6 +320,12 @@ final class Ui {
                     for(int i=0;i<4;i++) c.drawCircle(12+5*(float)Math.cos(Math.PI*(1.1+i*.27)),12+5*(float)Math.sin(Math.PI*(1.1+i*.27)),.7f,paint);
                     c.drawCircle(14.5f,16,1.8f,paint);
                     break;
+                case "copy":c.drawRoundRect(8,8,20,20,2,2,paint);path(c,5,16,4,16,4,4,16,4,16,5);break;
+                case "export":path(c,12,15,12,4);path(c,7,8.5f,12,3.5f,17,8.5f);path(c,3,14,3,20,21,20,21,14);break;
+                case "update":c.drawArc(4,4,20,20,-60,300,false,paint);path(c,16.5f,1.5f,16.2f,5,19.8f,5.8f);break;
+                case "server":for(int i=0;i<2;i++){c.drawRoundRect(3,4+i*9,21,11+i*9,2,2,paint);path(c,7,7.5f+i*9,7.2f,7.5f+i*9);}path(c,11,7.5f,17,7.5f);path(c,11,16.5f,17,16.5f);break;
+                case "warning":path(c,12,4,21,20,3,20,12,4);path(c,12,10,12,14);path(c,12,17,12,17.2f);break;
+                case "close":path(c,6,6,18,18);path(c,18,6,6,18);break;
                 case "plus":path(c,12,5,12,19);path(c,5,12,19,12);break;
                 case "log":path(c,6,3,14,3,19,8,19,21,6,21,6,3);path(c,9,13,16,13);path(c,9,17,14,17);break;
                 default:c.drawCircle(12,12,8,paint);

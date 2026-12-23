@@ -4,6 +4,7 @@ import dev.voxyquest.runtime.GlBridge;
 import com.mojang.blaze3d.buffers.*;
 import com.mojang.blaze3d.systems.*;
 import com.mojang.blaze3d.textures.*;
+import dev.voxyquest.runtime.Echo;
 import dev.voxyquest.runtime.Gles;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -12,7 +13,7 @@ import java.util.function.Supplier;
 import org.lwjgl.system.MemoryUtil;
 
 /** GLES 3 transfers for Minecraft 1.21.11. All native work runs on the owning thread. */
-final class Transfers implements CommandEncoder, GlBridge.Encoder {
+final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
     private final Gles gl;
     final IdentityHashMap<com.mojang.blaze3d.vertex.VertexFormat,int[]> layouts=new IdentityHashMap<>();
     // The x86 emulator exercises the GPU round trip. Never stall the headset
@@ -20,7 +21,8 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder {
     private boolean verified=Boolean.getBoolean("voxy.quest");
 
     private final Programs programs;
-    Transfers(Gles gl,Programs programs){this.gl=gl;this.programs=programs;}
+    private final VoxyDevice device;
+    Transfers(VoxyDevice device,Gles gl,Programs programs){this.device=device;this.gl=gl;this.programs=programs;}
 
     VoxyDevice.Buffer buffer(GpuBufferSlice slice){
         gl.check();
@@ -31,6 +33,48 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder {
     }
     private static ByteBuffer direct(ByteBuffer src){
         return src.isDirect()?src.slice():ByteBuffer.allocateDirect(src.remaining()).put(src.duplicate()).flip();
+    }
+    /** One draw that the second eye repeats. */
+    static final class Note {
+        com.mojang.blaze3d.pipeline.RenderPipeline pipeline;
+        Map<String,GpuBufferSlice> uniforms;
+        Map<String,Pass.Binding> textures;
+        VoxyDevice.Buffer vertices,indices;
+        int vertex,index,bytes,base,first,count,instances;
+        long ownVertex,ownIndex;
+    }
+    @SuppressWarnings("unchecked") final List<Note>[] notes=new List[]{new ArrayList<Note>(),new ArrayList<Note>()};
+    private final int[] notesOf=new int[Echo.PARTS];
+    List<Note> notes(int part){
+        if(notesOf[part]!=Echo.turn[part]){
+            notesOf[part]=Echo.turn[part];
+            for(var n:notes[part]){
+                if(n.ownVertex!=0) n.vertices.giveBack(n.vertex,n.ownVertex);
+                if(n.ownIndex!=0) n.indices.giveBack(n.index,n.ownIndex);
+            }
+            notes[part].clear();
+        }
+        return notes[part];
+    }
+    @Override public boolean ready(int part){
+        for(var n:notes(part)){
+            for(var slice:n.uniforms.values()) if(slice.buffer().isClosed()) return false;
+            for(var b:n.textures.values()) if(b.view().isClosed()) return false;
+        }
+        return true;
+    }
+    private GpuBuffer moved;
+    /** The current projection, after everything was moved by a matrix. */
+    GpuBufferSlice projection(ByteBuffer own,int at,float[] move){
+        var out=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder());
+        for(int c=0;c<4;c++) for(int r=0;r<4;r++){
+            float sum=0;
+            for(int k=0;k<4;k++) sum+=own.getFloat(at+(k*4+r)*4)*move[c*4+k];
+            out.putFloat((c*4+r)*4,sum);
+        }
+        if(moved==null) moved=device.createBuffer(null,GpuBuffer.USAGE_UNIFORM|GpuBuffer.USAGE_COPY_DST,64);
+        writeToBuffer(moved.slice(),out);
+        return moved.slice();
     }
     // Merge neighboring writes including alignment padding. Upload before a
     // draw, copy or fence, without waiting for a GPU mapping on every slice.
@@ -76,7 +120,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder {
             b.remember(src);
             return;
         }
-        b.forget();
+        b.forget();b.whole();
         if(!Gles.write(b.id(),dst.offset(),direct(src)))
             throw new IllegalStateException("Buffer write failed");
     }
@@ -85,7 +129,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder {
         var b=buffer(dst);
         if(src.length()>dst.length()) throw new IllegalArgumentException("Buffer copy exceeds slice");
         flushUploads();
-        b.gpuWritten();
+        b.gpuWritten();a.whole();b.whole();
         if(!Gles.copy(a.id(),src.offset(),b.id(),dst.offset(),src.length()))
             throw new IllegalStateException("Buffer copy failed");
     }
@@ -98,6 +142,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder {
            (read && (b.usage()&GpuBuffer.USAGE_MAP_READ)==0) ||
            (write && (b.usage()&GpuBuffer.USAGE_MAP_WRITE)==0))
             throw new IllegalArgumentException("Unsupported buffer map");
+        b.whole();
         var stream=read?null:b.stream(slice.offset(),slice.length());
         var bytes=stream!=null?stream:Gles.map(b.id(),slice.offset(),slice.length(),read,write);
         if(bytes==null) throw new IllegalStateException("Buffer map failed");
@@ -234,7 +279,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder {
             throw new IllegalArgumentException("Invalid RGBA readback");
         var target=buffer(dst.slice(offset,4L*w*h));
         flushUploads();
-        target.gpuWritten();
+        target.gpuWritten();target.whole();
         if(!Gles.readback(attachment(t),texture(t).mip(level),target.id(),offset,x,y,w,h))
             throw new IllegalStateException("Readback failed: "+t.getLabel());
         pending.addLast(new Readback(createFence(),done));

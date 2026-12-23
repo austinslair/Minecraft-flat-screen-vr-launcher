@@ -5,6 +5,7 @@
 #include <GLES3/gl31.h>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -172,6 +173,8 @@ struct DrawState {
 };
 }
 #include "terrain.h"
+static std::shared_mutex building;
+static Terrain* builders=nullptr; // Where other threads leave sections they prepared.
 namespace {
 struct Context {
     DrawState state;
@@ -296,6 +299,7 @@ struct Context {
         state={};
     }
     ~Context(){
+        {std::unique_lock<std::shared_mutex> lock(building);builders=nullptr;}
         current=nullptr;
         if(!display) return;
         if(context && eglGetCurrentContext()==context)
@@ -614,6 +618,7 @@ JNIEXPORT jlong JNICALL GPU(open)(JNIEnv*,jclass){
     if(minor>=1) glGenVertexArrays(1,&ctx->stream.vao);
     ctx->caps.load();
     ctx->terrain.usable=ctx->stream.vao && ctx->caps.drawBase && ctx->caps.uniformBytes>=GLint(Terrain::SLOTS*sizeof(Terrain::Entry));
+    {std::unique_lock<std::shared_mutex> lock(building);builders=ctx->terrain.usable?&ctx->terrain:nullptr;}
     ctx->terrain.indirect=ctx->terrain.usable && ctx->caps.multiIndirect && testIndirect(*ctx);
     ctx->state={};
     return reinterpret_cast<jlong>(ctx.release());
@@ -766,12 +771,24 @@ JNIEXPORT jint JNICALL GPU(refill)(JNIEnv* env,jclass,jint old,jlong oldBytes,jl
     else glDeleteBuffers(1,&name);
     return id;
 }
+JNIEXPORT void JNICALL GPU(recycle)(JNIEnv*,jclass,jint id,jlong bytes){
+    GLuint name=id;
+    for(auto& r:current->state.ranges) if(r.buffer==name) r={};
+    current->pool.give(name,BufferPool::rounded(bytes),current->clock);
+}
 // Returns a section number, or -1 when this data needs a buffer of its own.
 JNIEXPORT jint JNICALL GPU(addSection)(JNIEnv* env,jclass,jobject data,jint stride,jint light,jint kind){
     auto ptr=data?static_cast<unsigned char*>(env->GetDirectBufferAddress(data)):nullptr;
     auto size=data?env->GetDirectBufferCapacity(data):0;
     if(!current || !ptr || size<=0 || stride<=0 || size%stride) return -1;
     return current->terrain.add(current->caps,ptr,size,stride,light,kind);
+}
+// The slow part of the above, on a thread that builds sections.
+JNIEXPORT void JNICALL GPU(prepareSection)(JNIEnv* env,jclass,jobject data,jint stride,jint kind){
+    auto ptr=static_cast<unsigned char*>(env->GetDirectBufferAddress(data));
+    auto size=env->GetDirectBufferCapacity(data);
+    std::shared_lock<std::shared_mutex> lock(building);
+    if(builders && ptr && size>0) builders->prepare(ptr,size,stride,kind);
 }
 // Look at the block atlas before the first section that uses it.
 JNIEXPORT void JNICALL GPU(atlas)(JNIEnv*,jclass,jint texture,jint w,jint h){
@@ -813,6 +830,8 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
     if(seen) env->GetFloatArrayRegion(seen,0,16,matrix);
     const Terrain::View view(seen?matrix:nullptr);
     const bool facing=margin>=0 && current->state.cull==1;
+    const bool detail=far<=0 || margin<0; // Below zero keeps every section as it is, to compare.
+    far=std::abs(far);
     auto select=[&](Terrain::Arena& a){
         GLuint table=t.table(caps,current->clock,a);
         if(!table) return false;
@@ -900,19 +919,36 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
             for(auto& v:eye) v=-v;
         }else{eye[0]=float(x-next.v[0]);eye[1]=float(y-next.v[1]);eye[2]=float(z-next.v[2]);}
         bool distant=false;
+        float away=0;
         if(far>0 && margin>=0){
-            float away=0;
             for(float v:eye){float out=std::max({-v,v-16,0.f});away+=out*out;}
             distant=away>far*far;
         }
         const bool divided=part>=0 && s.sides.looks;
+        const int level=detail?-1:Terrain::level(s.sides,away,far);
+        if(level>=0){
+            const auto* first=s.sides.lod[level];
+            if(part<=0) for(int side=0,from=-1;side<=Terrain::SIDES;side++){
+                if(side<Terrain::SIDES && first[side]==first[side+1]) continue;
+                const bool draw=side<Terrain::SIDES && (!facing || Terrain::visible(s.sides,side,eye,margin+4));
+                if(draw && from<0) from=side;
+                if(draw || from<0) continue;
+                const GLuint n=first[side]-first[from];
+                // Counting from its own start keeps the indices inside what the game prepared.
+                a.commands.push_back({n*6,1,0,GLint(s.at/stride+first[from]*4),0});
+                from=-1;
+            }
+            // Plants stay until they are about as small as the simplest copy's blocks.
+            if(level>0 || !s.sides.looks || part==0) continue;
+        }
         for(int g=0,from=-1;g<=Terrain::GROUPS;g++){
             const bool end=g==Terrain::GROUPS;
             if(!end && s.sides.first[g]==s.sides.first[g+1]) continue;
             bool draw=!end && (!facing || Terrain::visible(s.sides,Terrain::sideOf(g),eye,margin));
             if(draw && divided){
                 const int look=Terrain::lookOf(g);
-                draw=look==Terrain::SOLID?part==0:look==Terrain::LEAF?part==(distant?0:1):
+                if(level>=0) draw=look==Terrain::HOLES;
+                else draw=look==Terrain::SOLID?part==0:look==Terrain::LEAF?part==(distant?0:1):
                      look==Terrain::INNER?part==1 && !distant:part==1;
             }
             if(draw && from<0) from=g;
@@ -932,6 +968,25 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
             if(!run.empty()) drawMany(*current,mode,bytes==2?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,bytes,run.data(),int(run.size()));
             run.clear();
         };
+        // Far water is flat, so its sections do not cover each other. Those in a row are drawn
+        // one shared buffer after the other instead of changing buffers for each.
+        static std::vector<std::vector<Terrain::Command>> flat;
+        flat.resize(t.arenas.size());
+        static std::vector<int> used;
+        auto spread=[&]{
+            if(used.empty()) return true;
+            flush();
+            if(t.quads.id!=index) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index=t.quads.id);
+            bytes=2;
+            bool fine=true;
+            for(int a:used){
+                if(fine && a!=arena && (fine=select(*t.arenas[a]))) arena=a;
+                if(fine){run.swap(flat[a]);flush();}
+                flat[a].clear();
+            }
+            used.clear();
+            return fine;
+        };
         for(int i=0;i<size;i+=N){
             const jint* d=all+i;
             float at[3];
@@ -939,6 +994,19 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
             else{at[0]=float(d[5]-x);at[1]=float(d[6]-y);at[2]=float(d[7]-z);}
             if(!view.sees(at[0],at[1],at[2])) continue;
             auto& s=t.sections[d[0]];
+            float away=0;
+            for(float v:at){float out=std::max({v,-16-v,0.f});away+=out*out;}
+            const int level=detail || at[1]>-16?-1:Terrain::level(s.sides,away,far);
+            if(level>=0 && t.index(caps)){
+                const auto* first=s.sides.lod[level];
+                const GLuint n=first[Terrain::SIDES]-first[0];
+                if(!n) continue;
+                t.triangles[0]+=n*2;
+                if(flat[s.arena].empty()) used.push_back(s.arena);
+                flat[s.arena].push_back({n*6,1,0,GLint(s.at/stride+first[0]*4),0});
+                continue;
+            }
+            if(!spread()) return false;
             t.triangles[0]+=d[4]/3;
             GLuint buffer=GLuint(d[1]),first=GLuint(d[3]);
             if(d[1]<0){ // Sorted indices in a shared buffer.
@@ -956,6 +1024,7 @@ JNIEXPORT jboolean JNICALL GPU(drawSections)(JNIEnv* env,jclass,jintArray data,j
             bytes=d[2];
             run.push_back({GLuint(d[4]),1,first,GLint(s.at/stride),0});
         }
+        if(!spread()) return false;
         flush();
         return true;
     }

@@ -19,7 +19,7 @@ public final class VoxyDevice implements GpuDevice {
     public VoxyDevice(Object shaders) throws Exception {
         gl=new Gles();
         programs=new Programs(gl,(fyy)shaders);
-        transfers=new Transfers(gl,programs);
+        transfers=new Transfers(this,gl,programs);
     }
     public String getImplementationInformation(){return gl.version+" / "+gl.renderer;}
     public String getVendor(){return gl.vendor;}
@@ -37,7 +37,7 @@ public final class VoxyDevice implements GpuDevice {
     private int streamBytes;
     final class Buffer extends GpuBuffer implements Gles.Resource {
         // A mod is about to use this buffer directly and may change it.
-        @Override public int voxyTexture(){transfers.flushUploads();gpuWritten();return id();}
+        @Override public int voxyTexture(){transfers.flushUploads();gpuWritten();whole();return id();}
         // Only CPU-produced streaming data. Fall back permanently after
         // a GPU copy into this buffer, so stale bytes can never be uploaded.
         private ByteBuffer shadow;
@@ -77,6 +77,29 @@ public final class VoxyDevice implements GpuDevice {
         ByteBuffer known(){return eligible?shadow:small;}
         private int name;
         private boolean pooled,closed;
+        private long room; // What it really has. A shape often needs a fraction of its buffer.
+        /** Room for everything, before something other than a complete rewrite uses it. */
+        void whole(){
+            if(!kept && (!pooled || room>=size())) return;
+            int fresh=Gles.buffer(size(),null);
+            if(fresh==0 || !Gles.copy(name,0,fresh,0,pooled?room:size())) throw new IllegalStateException("Buffer allocation failed: "+size());
+            if(!kept) Gles.releaseBuffer(name);
+            name=fresh;pooled=kept=false;
+        }
+        // The notes for the other eye own this storage. The next rewrite leaves it alone.
+        private boolean kept;
+        /** For a note that will draw from it again. Zero when an earlier one owns the storage,
+         * its size when it came from the pool, and below zero when it did not. */
+        long keep(){
+            if(kept || section>=0) return 0;
+            kept=true;
+            return pooled?room:-1;
+        }
+        void giveBack(int id,long bytes){
+            if(kept && name==id) kept=false;
+            else if(bytes>0) Gles.recycle(id,bytes);
+            else Gles.releaseBuffer(id);
+        }
         // A chunk section lives in one of the large shared buffers. It only gets a
         // buffer of its own when something other than the terrain batch asks for it.
         int section=-1;
@@ -89,8 +112,8 @@ public final class VoxyDevice implements GpuDevice {
             return name;
         }
         private void forgetName(){
-            if(name!=0) Gles.releaseBuffer(name);
-            name=0;
+            if(name!=0 && !kept) Gles.releaseBuffer(name);
+            name=0;kept=false;
         }
         /** What a terrain batch calls these indices: a buffer, or below zero a part of a shared one. */
         int indices(){return kind==INDICES && section>=0 && name==0?-1-section:id();}
@@ -103,9 +126,11 @@ public final class VoxyDevice implements GpuDevice {
             return true;
         }
         void rewrite(ByteBuffer data){
-            int fresh=Gles.refill(id(),pooled?size():0,size(),data);
+            // Uniform blocks are bound at their full size.
+            long bytes=(usage()&USAGE_UNIFORM)!=0?size():data.remaining();
+            int fresh=Gles.refill(kept?0:id(),pooled && !kept?room:0,bytes,data);
             if(fresh==0) throw new IllegalStateException("Buffer rewrite failed");
-            name=fresh;
+            name=fresh;room=bytes;kept=false;
             pooled=true;
             if(section>=0){SectionDraws.changes++;Gles.removeSection(section);section=-1;}
         }
