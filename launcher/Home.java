@@ -1884,6 +1884,15 @@ public final class Home extends Activity {
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VoxyQuest-session.txt"),7);}
         catch(ActivityNotFoundException e){notifyUser("No document picker available.");}
     }
+    /** Why the last game crashed. Only the error itself, not the part about the world and the player. */
+    private void crash(OutputStream out) throws IOException {
+        String last=prefs.getString("last","");
+        Trouble t=last.isEmpty()?null:Trouble.find(game(last),new File(getFilesDir(),"none"),prefs.getLong("played."+last,0));
+        if(t==null) return;
+        int end=t.report.indexOf("A detailed walkthrough");
+        String text=end<0?t.report:t.report.substring(0,end);
+        out.write(("\nLast crash\n"+text.substring(0,Math.min(16384,text.length())).trim()+"\n").getBytes("UTF-8"));
+    }
     private void append(OutputStream out,String name,String title) throws IOException {
         File file=null;
         for(String v:VERSIONS){
@@ -1915,6 +1924,7 @@ public final class Home extends Activity {
                 byte[] buf=new byte[4096];int n;
                 while((n=in.read(buf))!=-1)out.write(buf,0,n);
                 // Frame timing and headset hints only. The VR session writes no game text.
+                crash(out);
                 append(out,"client-timing","Startup, seconds since Java started");
                 append(out,"window.log","Last window session");
                 append(out,"valley.log","Last VR session");

@@ -63,9 +63,17 @@ public final class Preload {
         name=name.replace('/','.');
         // Mixin also makes classes up, under the same names every time. They come from no
         // file, so only Mixin can load them.
-        boolean made=domain==null || domain.getCodeSource()==null || name.contains("$Anonymous$");
+        // Java gives them a source without a location.
+        boolean made=made(name) || domain==null || domain.getCodeSource()==null || domain.getCodeSource().getLocation()==null;
         if(seen.add(name) && !made) order.add(name);
         if(name.equals("net.minecraft.client.main.Main")) begin(loader);
+    }
+    /** Mixin ends their names with $ and 32 hex digits. Lists of earlier versions have some. */
+    private static boolean made(String name){
+        int at=name.length()-33;
+        if(at<1 || name.charAt(at)!='$') return false;
+        for(int i=at+1;i<name.length();i++) if(Character.digit(name.charAt(i),16)<0) return false;
+        return true;
     }
     private static synchronized void begin(ClassLoader loader){
         String folder=System.getProperty("voxy.game");
@@ -91,6 +99,7 @@ public final class Preload {
                 for(String line:Files.readAllLines(used)){
                     if(line.equals("-")){into=world;continue;}
                     String[] f=line.split(" ");
+                    if(made(f[0])) continue;
                     Entry e=new Entry(f[0],Arrays.copyOfRange(f,1,f.length));
                     into.add(e);known.put(e.name,e);
                 }
