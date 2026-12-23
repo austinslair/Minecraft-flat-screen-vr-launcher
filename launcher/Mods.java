@@ -411,23 +411,23 @@ final class Mods {
     }
     /** Sodium replaces the launcher's world renderer. These mods stay unloaded so that it can draw instead. */
     static Set<String> resting(File game,String version,List<Installed> mods){
-        Set<String> rest=new TreeSet<>();
+        Set<String> rest=new HashSet<>(); // Asked about files without an id too.
         if(!OWN_WORLD.contains(version) || sodiumDraws(game)) return rest;
         boolean api=false;
         for(Installed m:mods) if(m.enabled){
             if(SODIUM.contains(m.id)) rest.add(m.id);
             api|="fabric-api".equals(m.id);
         }
-        if(!rest.contains("sodium")) return new TreeSet<>();
+        if(!rest.contains("sodium")) return new HashSet<>();
         for(Installed m:mods) if(m.enabled && !rest.contains(m.id)) for(String need:m.needs)
             // Sodium also carries Indium and parts of Fabric API, which another mod may rely on.
             if(rest.contains(need) || need.equals("indium") || !api && need.startsWith("fabric-") && !need.equals("fabric-loader") && !need.startsWith("fabric-language"))
-                return new TreeSet<>();
+                return new HashSet<>();
         return rest;
     }
     /** ClientEntry reads this list when the game starts. */
     static void rest(File game,String version) throws IOException {
-        Files.write(new File(game,"voxyquest-resting").toPath(),resting(game,version,list(new File(game,"mods"))));
+        Files.write(new File(game,"voxyquest-resting").toPath(),new TreeSet<>(resting(game,version,list(new File(game,"mods")))));
     }
     static int files(File folder,String end){
         String[] names=folder.list((d,n)->n.endsWith(end) && !n.startsWith(".") && !n.equalsIgnoreCase("Vivecraft.jar"));
