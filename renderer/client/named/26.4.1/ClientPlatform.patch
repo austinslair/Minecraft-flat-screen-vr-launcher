@@ -1,0 +1,84 @@
+--- a/ClientPlatform.java
++++ b/ClientPlatform.java
+@@ -69,7 +69,9 @@
+         if("com/mojang/renderpearl/backend/vulkan/VulkanFeatureSets".equals(name)) return without(without(bytes,"<clinit>","()V"),"bootstrap","()V");
+         // Turns shaders into Vulkan's, and those back into OpenGL's. Programs reads them as they are.
+         if("com/mojang/blaze3d/pipeline/PipelineBuilder".equals(name))
+-            return without(without(bytes,"<init>","(Lcom/mojang/renderpearl/backend/api/GpuDeviceBackend;)V"),"close","()V");
++            return ours(without(without(bytes,"<init>","(Lcom/mojang/renderpearl/api/device/GpuDevice;)V"),"close","()V"),name);
++        if("com/mojang/blaze3d/vertex/SectionBufferBuilder".equals(name) || "com/mojang/blaze3d/vertex/MeshData".equals(name)) return ours(bytes,name);
++        if("net/minecraft/client/renderer/chunk/ChunkSectionLayer".equals(name)) return ours(bytes,name);
+         // "Improved Transparency" draws into several pictures at once here, which is far too slow for VR.
+         if("net/minecraft/client/renderer/GameRenderer".equals(name)) return without(bytes,"useImprovedTransparency","()Z");
+         if("net/minecraft/client/FramerateLimiter".equals(name)) return rested(bytes);
+@@ -206,7 +208,7 @@
+                         target.visitCode();
+                         target.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","device",DEVICE,false);
+                         target.visitInsn(Opcodes.ARETURN);
+-                        target.visitMaxs(1,2);
++                        target.visitMaxs(1,Type.getArgumentsAndReturnSizes(desc)>>2);
+                         target.visitEnd();
+                         return null;
+                     }
+@@ -310,6 +312,61 @@
+         },0);
+         return writer.toByteArray();
+     }
++    private static final String QUADS="dev/voxyquest/vivecraft/QuestQuads",QUAD="Lnet/minecraft/client/resources/model/geometry/BakedQuad;";
++    /** Shaders are read as they are written, and blocks have plain corners. See VoxyDevice.compile and QuestQuads. */
++    private static byte[] ours(byte[] bytes,String name){
++        var reader=new ClassReader(bytes);
++        var writer=new ClassWriter(reader,0);
++        int[] found={0};
++        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
++            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
++                var out=super.visitMethod(flags,method,desc,sig,errors);
++                boolean compile=method.equals("compilePipeline") && desc.endsWith("ShaderSource;)Lcom/mojang/renderpearl/api/pipeline/CompiledRenderPipeline$Pending;");
++                boolean add=method.equals("addQuad") && desc.equals("("+QUAD+"FFFIIJ)V");
++                boolean side=method.equals("vertexBufferFaceSize"),none=method.equals("vertexBufferBakedFaceSize"); // How many bytes.
++                boolean middles=method.equals("decodeQuadCentroidsFromPerFaceData");
++                if(!compile && !add && !middles && !side && !none) return out;
++                found[0]++;
++                out.visitCode();
++                if(side || none){
++                    out.visitIntInsn(Opcodes.BIPUSH,side?112:0);
++                    out.visitInsn(Opcodes.IRETURN);
++                }else if(compile){
++                    for(int i=1;i<4;i++) out.visitVarInsn(Opcodes.ALOAD,i);
++                    out.visitMethodInsn(Opcodes.INVOKESTATIC,"VoxyDevice","compile",desc,false);
++                    out.visitInsn(Opcodes.ARETURN);
++                }else if(add){
++                    out.visitVarInsn(Opcodes.ALOAD,0);
++                    out.visitInsn(Opcodes.DUP);
++                    out.visitFieldInsn(Opcodes.GETFIELD,name,"vertices","I");
++                    out.visitInsn(Opcodes.ICONST_4);
++                    out.visitInsn(Opcodes.IADD);
++                    out.visitFieldInsn(Opcodes.PUTFIELD,name,"vertices","I");
++                    out.visitVarInsn(Opcodes.ALOAD,0);
++                    out.visitFieldInsn(Opcodes.GETFIELD,name,"buffer","Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;");
++                    out.visitVarInsn(Opcodes.ALOAD,1);
++                    for(int i=2;i<5;i++) out.visitVarInsn(Opcodes.FLOAD,i);
++                    out.visitVarInsn(Opcodes.ILOAD,5);
++                    out.visitVarInsn(Opcodes.ILOAD,6);
++                    out.visitVarInsn(Opcodes.LLOAD,7);
++                    out.visitMethodInsn(Opcodes.INVOKESTATIC,QUADS,"add","(Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;"+desc.substring(1),false);
++                    out.visitInsn(Opcodes.RETURN);
++                }else{ // The bytes, how many corners, the layer, where to, from which place on.
++                    out.visitVarInsn(Opcodes.ALOAD,0);
++                    out.visitVarInsn(Opcodes.ILOAD,1);
++                    out.visitVarInsn(Opcodes.ALOAD,3);
++                    out.visitVarInsn(Opcodes.ILOAD,4);
++                    out.visitMethodInsn(Opcodes.INVOKESTATIC,QUADS,"middles","(Ljava/nio/ByteBuffer;ILcom/mojang/blaze3d/vertex/CompactVectorArray;I)V",false);
++                    out.visitInsn(Opcodes.RETURN);
++                }
++                out.visitMaxs(10,Type.getArgumentsAndReturnSizes(desc)>>2);
++                out.visitEnd();
++                return null;
++            }
++        },0);
++        if(found[0]!=(name.endsWith("Layer")?2:1)) throw new IllegalStateException("Unsupported "+name);
++        return writer.toByteArray();
++    }
+     private static byte[] rested(byte[] bytes){
+         var reader=new ClassReader(bytes);
+         var writer=new ClassWriter(reader,0);

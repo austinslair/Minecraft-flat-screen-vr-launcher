@@ -1,0 +1,72 @@
+--- a/Transfers.java
++++ b/Transfers.java
+@@ -351,12 +351,16 @@
+     Pass pass;
+     public RenderPassBackend createRenderPass(RenderPassDescriptor want){
+         gl.check();
+-        if(want.colorAttachments().size()!=1 || want.colorAttachments().getFirst()==null) throw new UnsupportedOperationException("Pass with "+want.colorAttachments().size()+" pictures");
+-        var color=want.colorAttachments().getFirst();
+-        var depth=want.depthAttachment();
++        RenderPassDescriptor.Attachment color=null,depth=null;
++        for(var a:want.attachments()){
++            if(!a.textureView().texture().getFormat().hasColorAspect()) depth=a;
++            else if(color==null) color=a;
++            else throw new UnsupportedOperationException("Pass with several pictures");
++        }
++        if(color==null || want.layout().subpasses().size()!=1) throw new UnsupportedOperationException("Pass "+want.layout().name());
+         var clear=color.clearValue();
+-        return pass=new Pass(this,gl,programs,want.label(),color.textureView(),clear.isPresent()?OptionalInt.of(argb(clear.get())):OptionalInt.empty(),
+-            depth==null?null:depth.textureView(),depth==null?OptionalDouble.empty():depth.clearValue(),want.renderArea());
++        return pass=new Pass(this,gl,programs,want.label(),color.textureView(),clear!=null?OptionalInt.of(argb(clear.color())):OptionalInt.empty(),
++            depth==null?null:depth.textureView(),depth==null || depth.clearValue()==null?OptionalDouble.empty():OptionalDouble.of(depth.clearValue().depth()),want.renderArea());
+     }
+     public void submitRenderPass(){
+         var done=pass;
+@@ -364,12 +368,8 @@
+         if(done!=null) done.close();
+     }
+     public void writeTimestamp(GpuQueryPool pool,int index){}
+-    public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level){
+-        copyTextureToBuffer(t,dst,offset,done,level,0,0,t.getWidth(level),t.getHeight(level));
+-    }
+-    public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,Runnable done,int level,int x,int y,int w,int h){
++    public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,int level,int x,int y,int w,int h){
+         gl.check();
+-        Objects.requireNonNull(done);
+         if(t.getFormat()!=GpuFormat.RGBA8_UNORM || level<0 || level>=t.getMipLevels() ||
+             w<1 || h<1 || x<0 || y<0 || x>t.getWidth(level)-w || y>t.getHeight(level)-h ||
+             offset<0 || offset>dst.size()-4L*w*h)
+@@ -379,22 +379,9 @@
+         target.gpuWritten();target.whole();
+         if(!Gles.readback(attachment(t),texture(t).mip(level),target.id(),offset,x,y,w,h))
+             throw new IllegalStateException("Readback failed: "+t.getLabel());
+-        pending.addLast(new Readback(createFence(),done));
+-    }
+-    private record Readback(GpuFence fence,Runnable done){}
+-    private final ArrayDeque<Readback> pending=new ArrayDeque<>();
+-    private void completeReads(){
+-        // Commands finish in order. Never stall a frame to wait for a screenshot.
+-        while(!pending.isEmpty() && pending.getFirst().fence.awaitCompletion(0)){
+-            var read=pending.removeFirst();
+-            read.fence.close();
+-            read.done.run();
+-        }
+-    }
+-    void close(){
+-        for(var read:pending) read.fence.close();
+-        pending.clear();
+     }
++    public void clearStencilTexture(GpuTexture t,byte value){throw new UnsupportedOperationException("Stencil");}
++    void close(){}
+     public void copyTextureToTexture(GpuTexture src,GpuTexture dst,int level,int dx,int dy,int sx,int sy,int w,int h){
+         gl.check();
+         if(src==dst || src.getFormat()!=dst.getFormat() || level<0 ||
+@@ -413,7 +400,7 @@
+             throw new IllegalArgumentException("Unsupported display view");
+         if(!Gles.present(attachment(view.texture()),view.getWidth(0),view.getHeight(0)))
+             throw new IllegalStateException("Could not present startup frame");
+-        completeReads();
++        
+         ClientPlatform.dispatchPointer();
+         if(++presented==1 || presented==60 || presented==300){
+             try{

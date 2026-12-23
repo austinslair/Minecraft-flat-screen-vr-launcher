@@ -16,8 +16,8 @@ import java.util.concurrent.*;
 public final class Home extends Activity {
     /** The one that the launcher picks by itself. Its files are at the top of the app's folder. */
     static final String BASE="1.21.11";
-    // Newest first. Every one of these has a Vivecraft 1.3.19 release.
-    static final String[] VERSIONS={"26.3","26.2","26.1.2","1.21.11","1.21.10","1.21.8","1.21.5","1.21.4","1.21.3","1.21.1",
+    // Newest first. All but those in Mods.WINDOW_ONLY have a Vivecraft 1.3.19 release.
+    static final String[] VERSIONS={"26.4.1","26.3","26.2","26.1.2","1.21.11","1.21.10","1.21.8","1.21.5","1.21.4","1.21.3","1.21.1",
         "1.20.6","1.20.4","1.20.1","1.19.4","1.19.2","1.18.2"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService web=Executors.newFixedThreadPool(4);
@@ -277,6 +277,7 @@ public final class Home extends Activity {
         return b;
     }
     private LinearLayout modeChoice(){
+        if(!Mods.flies(version)) return Ui.choice(this,new String[]{"Window"},0,i->notifyUser("VR comes to Minecraft "+version+" when Vivecraft does. Until then use 26.3."));
         return Ui.choice(this,new String[]{"Window","VR"},vr?1:0,i->{
             vr=i==1;prefs.edit().putBoolean("vr",vr).apply();update();
         });
@@ -290,7 +291,7 @@ public final class Home extends Activity {
         LinearLayout name=Ui.column(this);
         Ui.add(name,Ui.text(this,prefs.contains("played."+id)?"Jump back in":"Ready to play",13,0xffd5dde4,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
         Ui.add(name,Ui.line(this,title(id),wide?30:24,0xffffffff,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  Vivecraft  ·  "+played(id)+total(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,12);
+        Ui.add(name,Ui.line(this,"Fabric "+version+(Mods.flies(version)?"  ·  Vivecraft  ·  ":"  ·  No VR yet  ·  ")+played(id)+total(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,12);
         Ui.add(name,picker("Choose version",all(),Ui.CARD),Ui.WRAP,40,0,0,0,0,0);
         if(roomy) Ui.add(front,name,0,Ui.WRAP,1,0,0,16,0);
         else Ui.add(front,name,Ui.FILL,Ui.WRAP,0,0,0,0,12);
@@ -738,7 +739,7 @@ public final class Home extends Activity {
                 if(what==MOD){
                     String mod=Mods.describe(part).id;
                     if(mod==null) throw new IOException("This is not a Fabric mod");
-                    if(mod.equals("vivecraft")) throw new IOException("Vivecraft is already included");
+                    if(mod.equals("vivecraft")) throw new IOException(Mods.flies(version)?"Vivecraft is already included":"Vivecraft will come with an update of VoxyQuest");
                 }
                 Mods.place(part,target,what==MOD);
             }finally{part.delete();}
@@ -837,9 +838,11 @@ public final class Home extends Activity {
             });
             Ui.add(body,find,Ui.FILL,44,0,0,0,0,8);
         }
-        LinearLayout vive=item(body,letter("Vivecraft"),"Vivecraft","1.3.19  ·  VR support, always on");
-        Ui.add(vive,new Ui.Icon(this,"check",Ui.ACCENT),22,22,0,0,0,16,0);
-        rows.put(vive,"vivecraft");
+        if(Mods.flies(version)){
+            LinearLayout vive=item(body,letter("Vivecraft"),"Vivecraft","1.3.19  ·  VR support, always on");
+            Ui.add(vive,new Ui.Icon(this,"check",Ui.ACCENT),22,22,0,0,0,16,0);
+            rows.put(vive,"vivecraft");
+        }
         final File game=game(id);
         Set<String> resting=Mods.resting(game,version,mods);
         for(Mods.Installed m:mods){
@@ -1740,7 +1743,7 @@ public final class Home extends Activity {
     private void settings(LinearLayout body){
         Ui.add(body,Ui.text(this,"Settings",wide?26:22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
         heading(body,"Game");
-        setting(body,"Start in","VR opens once Minecraft has loaded. You can switch in the game too.",modeChoice());
+        setting(body,"Start in",Mods.flies(version)?"VR opens once Minecraft has loaded. You can switch in the game too.":"Minecraft "+version+" has no Vivecraft yet, so it opens in a window.",modeChoice());
         int[] lines={480,720,0};
         int saved=prefs.getInt("lines",480),on=saved==0?2:saved==720?1:0;
         setting(body,"Window sharpness","Fast gives the most FPS. Sharp draws every pixel of the window. VR is not affected.",

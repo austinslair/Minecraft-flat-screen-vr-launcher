@@ -78,7 +78,7 @@ def newer():
 # These draw with Minecraft's own OpenGL. See renderer/client/classic.py.
 classic = ('1.18.2','1.19.2','1.19.4','1.20.1','1.20.4','1.20.6','1.21.1','1.21.3','1.21.4','1.21.5')
 # These come with readable names, and need Java 25. See renderer/client/named.py.
-named = ('26.1.2','26.2','26.3')
+named = ('26.1.2','26.2','26.3','26.4.1')
 if mc_version not in ('1.21.11','1.21.10','1.21.8',*classic,*named):
     raise ValueError('Unsupported GPU profile '+mc_version)
 if mc_version in named: newer()

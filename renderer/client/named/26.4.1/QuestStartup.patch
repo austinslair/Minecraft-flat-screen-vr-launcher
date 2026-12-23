@@ -1,0 +1,11 @@
+--- a/QuestStartup.java
++++ b/QuestStartup.java
+@@ -6,7 +6,7 @@
+     public void onPreLaunch(){
+         if(Boolean.getBoolean("voxy.checkOnly")) return;
+         try{
+-            ClientEntry.stage("Vivecraft 1.3.19 loaded by Fabric");
++            ClientEntry.stage(net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vivecraft")?"Vivecraft loaded by Fabric":"Loaded by Fabric without Vivecraft");
+             ClientEntry.initializePlatform();
+         }catch(Exception e){throw new IllegalStateException("Voxy GLES platform startup",e);}
+     }

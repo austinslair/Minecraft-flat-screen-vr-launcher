@@ -1,0 +1,21 @@
+--- a/QuestCull.java
++++ b/QuestCull.java
+@@ -16,7 +16,8 @@
+ public final class QuestCull {
+     // Shader mods run the same search for shadows, from the sun.
+     private static boolean usable=!Boolean.getBoolean("voxy.separateEyes") && !Boolean.getBoolean("voxy.separateSections")
+-        && QuestCull.class.getResource("/net/irisshaders/iris/Iris.class")==null;
++        && QuestCull.class.getResource("/net/irisshaders/iris/Iris.class")==null
++        && QuestCull.class.getResource("/org/vivecraft/client_vr/VRState.class")!=null;
+     private static boolean found;
+     private static Field matrix;
+     private static final Field[] position=new Field[3];
+@@ -101,7 +102,7 @@
+     /** What to look through, or null when the other eye has found the chunks already. */
+     public static net.minecraft.client.renderer.culling.Frustum share(net.minecraft.client.renderer.culling.Frustum own){
+         if(!usable || own==null || own.getClass()!=net.minecraft.client.renderer.culling.Frustum.class) return own;
+-        if(!VRState.VR_ENABLED || !FRAME.valid()){found=false;return own;}
++        if(!usable || !VRState.VR_ENABLED || !FRAME.valid()){found=false;return own;}
+         String pass=String.valueOf(ClientDataHolderVR.getInstance().currentPass);
+         if(pass.equals("RIGHT") && found){found=false;return null;}
+         found=false;

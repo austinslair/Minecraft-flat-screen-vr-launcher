@@ -1,0 +1,111 @@
+--- a/Pass.java
++++ b/Pass.java
+@@ -338,10 +338,16 @@
+             encoder.layouts.computeIfAbsent(format,Pass::layout));
+     }
+     private static final VertexFormat NONE=VertexFormat.builder(0).build();
++    /** QuestQuads writes blocks this way, whatever the pipeline says. */
++    private static boolean blocks(RenderPipeline pipeline){
++        var shader=pipeline.getShaders().get(com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX);
++        return shader!=null && shader.getPath().equals("core/terrain") && shader.getNamespace().equals("minecraft");
++    }
+     static VertexFormat format(RenderPipeline pipeline){
+         var all=pipeline.getVertexFormatBindings();
+         for(int i=1;i<all.size();i++) if(all.get(i)!=null) throw new UnsupportedOperationException("Multiple vertex streams in "+pipeline.getLocation());
+-        return all.isEmpty() || all.getFirst()==null?NONE:all.getFirst();
++        if(!all.isEmpty() && all.getFirst()!=null) return all.getFirst();
++        return blocks(pipeline)?com.mojang.blaze3d.vertex.DefaultVertexFormat.BLOCK:NONE;
+     }
+     private static int[] layout(VertexFormat format){
+         int[] packed=new int[format.getElements().size()*4];
+@@ -405,6 +411,8 @@
+         }
+     }
+     private static void one(int firstInstance){if(firstInstance!=0) throw new UnsupportedOperationException("First instance");}
++    public void nextSubpass(){throw new UnsupportedOperationException("Second part of a pass");}
++    public void setViewport(int x,int y,int w,int h){throw new UnsupportedOperationException("Viewport");}
+     public void multiDraw(java.nio.IntBuffer draws,int instances,int firstInstance,int count){throw new UnsupportedOperationException("Multi draw");}
+     public void multiDraw(java.nio.IntBuffer first,java.nio.IntBuffer counts,int count){throw new UnsupportedOperationException("Multi draw");}
+     public void multiDrawIndexed(java.nio.IntBuffer draws,int instances,int firstInstance,int count){throw new UnsupportedOperationException("Multi draw");}
+@@ -509,46 +517,12 @@
+     };
+     /** Draw a whole terrain layer at once. False draws nothing and uses the general path. */
+     private <T> boolean sections(Collection<RenderPass.Draw<T>> list,GpuBuffer shared,IndexType type,T context){
++        if(!(list instanceof SectionDraws<?> s)) return false;
+         var program=programs.compile(pipeline,null).sections;
+         if(program==null || program.id==0 || list.isEmpty() || format(pipeline).getVertexSize()!=28) return false;
+-        if(list instanceof SectionDraws<?> s) return layer(s,program,shared,type,context);
+-        if(draws.length<list.size()*9) draws=new int[Math.max(list.size()*9,draws.length*2)];
+-        int[] out=draws;
+-        int n=0;
+-        boolean ordered=false;
+-        GpuBufferSlice first=null;
+-        String name=null;
+-        GpuBuffer lastIndex=null;
+-        int lastId=0;
+-        // The transforms sit together in one streamed buffer. Read them from its CPU copy.
+-        for(var d:list){
+-            if(d.slot()!=0 || d.uniformUploaderConsumer()==null || !(d.vertexBuffer() instanceof VoxyDevice.Buffer b) || b.section<0) return false;
+-            captured=null;
+-            d.uniformUploaderConsumer().accept(context,capture);
+-            if(captured==null) return false;
+-            var values=((VoxyDevice.Buffer)captured.buffer()).streamed();
+-            if(values==null) return false;
+-            if(first==null){first=captured;name=capturedName;}
+-            var ib=d.indexBuffer()==null?shared:d.indexBuffer();
+-            var it=d.indexType()==null?type:d.indexType();
+-            if(((long)d.firstIndex()+d.indexCount())*it.bytes>ib.size() || d.firstIndex()<0 || d.indexCount()<0) throw new IllegalArgumentException("Index buffer range");
+-            if(ib!=lastIndex){
+-                if(lastIndex!=null) ordered=true;
+-                lastIndex=ib;
+-                lastId=indices(ib);
+-            }
+-            if(d.indexBuffer()!=null) ordered=true;
+-            int at=(int)captured.offset();
+-            out[n]=b.section;out[n+1]=lastId;out[n+2]=it.bytes;out[n+3]=d.firstIndex();out[n+4]=d.indexCount();
+-            out[n+5]=values.getInt(at);out[n+6]=values.getInt(at+4);out[n+7]=values.getInt(at+8);
+-            out[n+8]=program.sectionOffset?0:values.getInt(at+12);
+-            n+=9;
+-        }
+-        inWorld=!program.sectionOffset;
+-        uniforms.put(name,first); // What all sections share: the camera and the atlas size.
+-        return submit(program,out,n,ordered,0);
++        return layer(s,program,shared,type,context);
+     }
+-    // The same from plain arrays, which hold the whole layer already.
++    // From plain arrays, which hold the whole layer already.
+     private boolean layer(SectionDraws<?> s,Programs.Program program,GpuBuffer shared,IndexType type,Object context){
+         int count=s.length;
+         if(!(context instanceof GpuBufferSlice[] common) || common.length==0) return false;
+@@ -665,8 +639,9 @@
+         terrain=true;
+         return true;
+     }
+-    public <T> void drawMultipleIndexed(Collection<RenderPass.Draw<T>> list,GpuBuffer shared,IndexType type,
+-                                       Collection<String> dynamic,T context){
++    public <T> void drawMultipleIndexed(Collection<RenderPass.Draw<T>> list,Collection<String> dynamic,T context){
++        var shared=index;
++        var type=indexType;
+         check();
+         begin();
+         if(Echo.part>=0) Echo.broken=true;
+@@ -677,11 +652,15 @@
+         if(sections(list,shared,type,context)) return;
+         boolean raw=MODS && !pipeline.getLocation().toString().endsWith("_terrain");
+         try{
++            int at=0;
+             for(var d:list){
+-                if(d.slot()!=0) throw new UnsupportedOperationException("Multiple vertex streams");
+-                vertex=d.vertexBuffer();vertexAt=0;
+-                index=d.indexBuffer()==null?shared:d.indexBuffer();
+-                indexType=d.indexType()==null?type:d.indexType();
++                if(list instanceof SectionDraws<?> s){ // Each section has buffers of its own.
++                    int i=s.reversed?s.length-1-at:at;
++                    at++;
++                    vertex=(GpuBuffer)s.vertices[i];vertexAt=0;
++                    index=s.indices[i]==null?shared:(GpuBuffer)s.indices[i];
++                    indexType=s.indices[i]==null?type:(IndexType)s.types[i];
++                }
+                 if(d.uniformUploaderConsumer()!=null){
+                     if(raw){
+                         // The callback may bind a texture itself. Draw what came before

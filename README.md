@@ -17,7 +17,7 @@ Play in a window or in full VR, with mods, modpacks and your own worlds.
 ## Features
 
 - **Window or VR.** Pick one before you press Play. VR uses [Vivecraft](https://www.vivecraft.org/), which is set up for you.
-- **16 Minecraft versions,** from 1.18.2 to 26.3, each with Fabric.
+- **17 Minecraft versions,** from 1.18.2 to 26.4.1, each with Fabric. 26.4.1 plays in a window until Vivecraft supports it.
 - **Mods, modpacks and resource packs** from Modrinth, inside the launcher. Update all mods with one tap.
 - **Straight into your world.** Continue the last one from the launcher, back it up or copy a whole instance.
 - **Servers, screenshots and resource packs** are managed from the launcher too. After a crash it tells you which mod likely did it.

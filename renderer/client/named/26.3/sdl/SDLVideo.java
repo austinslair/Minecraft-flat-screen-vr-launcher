@@ -57,6 +57,7 @@ public final class SDLVideo {
     public static boolean SDL_SetWindowFullscreenMode(long handle,SDL_DisplayMode mode){return true;}
     // The window always fills its panel. The player changes the size of that.
     public static boolean SDL_SetWindowFullscreen(long handle,boolean full){return !full || SDLError.fail("The window already fills its panel");}
+    public static boolean SDL_ShowWindow(long handle){return true;}
     public static long SDL_GetWindowFlags(long handle){return 0;}
     public static float SDL_GetWindowPixelDensity(long handle){return 1;}
     public static boolean SDL_GetWindowPosition(long handle,IntBuffer x,IntBuffer y){

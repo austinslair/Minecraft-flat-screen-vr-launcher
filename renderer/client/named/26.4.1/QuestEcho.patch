@@ -1,0 +1,12 @@
+--- a/QuestEcho.java
++++ b/QuestEcho.java
+@@ -26,7 +26,8 @@
+ public final class QuestEcho {
+     private static final int OFF=0,LEFT=1,RIGHT=2,MOBS=0,SPARKS=1,STEPS=3;
+     private static boolean usable=!Boolean.getBoolean("voxy.separateEyes")
+-        && QuestEcho.class.getResource("/net/irisshaders/iris/Iris.class")==null;
++        && QuestEcho.class.getResource("/net/irisshaders/iris/Iris.class")==null
++        && QuestEcho.class.getResource("/org/vivecraft/client_vr/VRState.class")!=null;
+     private static int stage,steps,frame;
+     private static final Matrix4f move=new Matrix4f(),found=new Matrix4f();
+     private static final Matrix4f[] view=new Matrix4f[Echo.PARTS];

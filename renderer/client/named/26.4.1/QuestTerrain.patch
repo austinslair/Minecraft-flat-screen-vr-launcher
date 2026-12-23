@@ -1,0 +1,12 @@
+--- a/QuestTerrain.java
++++ b/QuestTerrain.java
+@@ -30,8 +30,7 @@
+         @Override protected RenderPass.Draw<GpuBufferSlice[]> draw(int i){
+             if(slices==null) slices=SectionValues.each(values,length,frame.view,frame.x,frame.y,frame.z,frame.atlas);
+             var slice=slices[i];
+-            return new RenderPass.Draw<>(0,(com.mojang.renderpearl.api.buffers.GpuBuffer)vertices[i],(com.mojang.renderpearl.api.buffers.GpuBuffer)indices[i],
+-                (com.mojang.renderpearl.api.pipeline.IndexType)types[i],0,counts[i],0,(ignored,out)->out.setUniform(SectionValues.NAME,slice));
++            return new RenderPass.Draw<>(0,counts[i],0,(ignored,out)->out.setUniform(SectionValues.NAME,slice));
+         }
+     }
+     // An eye is drawn before the next one is listed, but keep a spare set in case one is not.

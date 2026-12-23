@@ -98,7 +98,9 @@ public final class ClientEntry {
             System.setProperty("java.class.path",cp.toString());
             String version=names.getProperty("minecraftVersion","1.21.11");
             var mods=new java.util.StringJoiner(java.io.File.pathSeparator);
-            mods.add(root.resolve("vivecraft.jar").toString()).add(root.resolve("voxyxr.jar").toString());
+            Path vivecraft=root.resolve("vivecraft.jar"); // The newest Minecraft may have none yet.
+            if(Files.isRegularFile(vivecraft)) mods.add(vivecraft.toString());
+            mods.add(root.resolve("voxyxr.jar").toString());
             // Mods may draw with desktop OpenGL. GlBridge then has to create its context.
             System.setProperty("org.lwjgl.opengl.explicitInit","true");
             try(var jars=Files.list(Files.createDirectories(game.resolve("mods")))){
@@ -132,7 +134,7 @@ public final class ClientEntry {
                     +(resting.isEmpty()?"":". Resting: "+String.join(", ",resting)));
             }
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
-            stage("Starting Fabric Loader with Vivecraft 1.3.19");
+            stage(Files.isRegularFile(vivecraft)?"Starting Fabric Loader with Vivecraft 1.3.19":"Starting Fabric Loader");
             var main=Class.forName("net.fabricmc.loader.impl.launch.knot.KnotClient").getMethod("main",String[].class);
             boolean demo=session==null || Boolean.parseBoolean(session[5]);
             var args=new java.util.ArrayList<String>();

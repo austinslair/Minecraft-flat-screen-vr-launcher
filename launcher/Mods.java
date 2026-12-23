@@ -28,7 +28,12 @@ final class Mods {
     // These need desktop OpenGL 4 or an older Minecraft, or come with the launcher.
     private static final Set<String> BLOCKED=new HashSet<>(Arrays.asList("iris","vulkanmod","canvas-renderer",
         "embeddium","optifabric","nvidium","indium","voxy","distanthorizons"));
+    // Vivecraft follows a new Minecraft some weeks later.
+    private static final Set<String> WINDOW_ONLY=new HashSet<>(Arrays.asList("26.4.1"));
+    /** Whether this Minecraft can be played in VR. */
+    static boolean flies(String version){return !WINDOW_ONLY.contains(version);}
     static String blocked(String slug,String version){
+        if(slug.equals("vivecraft") && !flies(version)) return "Not out yet";
         if(slug.equals("vivecraft") || slug.equals("fabric-loader")) return "Included";
         // Sodium has Indium's features built in from 1.21 on. Older ones need it for some mods.
         if(slug.equals("indium") && !version.startsWith("1.21")) return null;
@@ -425,7 +430,7 @@ final class Mods {
         return out;
     }
     // Voxy GLES draws the world itself only in these versions. In older ones Sodium is faster than Minecraft.
-    private static final Set<String> OWN_WORLD=new HashSet<>(Arrays.asList("26.3","26.2","26.1.2","1.21.11","1.21.10","1.21.8"));
+    private static final Set<String> OWN_WORLD=new HashSet<>(Arrays.asList("26.4.1","26.3","26.2","26.1.2","1.21.11","1.21.10","1.21.8"));
     // These only add to Sodium, so they rest with it.
     private static final Set<String> SODIUM=new HashSet<>(Arrays.asList("sodium","sodium-extra","reeses-sodium-options"));
     /** Sodium's own drawing does not work here with the GLES driver in these versions yet. */

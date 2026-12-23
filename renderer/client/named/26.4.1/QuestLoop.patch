@@ -1,0 +1,55 @@
+--- a/QuestLoop.java
++++ b/QuestLoop.java
+@@ -2,10 +2,12 @@
+ import java.lang.reflect.*;
+ import org.vivecraft.client_vr.VRState;
+ import dev.voxyquest.vivecraft.*;
+-import static dev.voxyquest.vivecraft.QuestProvider.FRAME;
+ 
+ /** Wrap the outer game tick only. Vivecraft owns camera, tracking, GUI and both render passes. */
+ public final class QuestLoop {
++    /** Vivecraft comes later than Minecraft. Until then there is only the window. */
++    private static final boolean VR=QuestLoop.class.getResource("/org/vivecraft/client_vr/VRState.class")!=null;
++    private static final dev.voxyquest.vivecraft.QuestFrame FRAME=VR?QuestProvider.FRAME:new dev.voxyquest.vivecraft.QuestFrame();
+     private static boolean inLoadingTick,enteredWorld;
+     private static Object client;
+     private static Method tick;
+@@ -407,7 +409,7 @@
+         // The integrated server pumps nested ticks while the outer Play World
+         // tick is still on the stack. Present each completed loading pair once.
+         if(client!=null){
+-            if(!inLoadingTick && FRAME.valid() && VRState.VR_INITIALIZED){
++            if(VR && !inLoadingTick && FRAME.valid() && VRState.VR_INITIALIZED){
+                 boolean old=advance;
+                 inLoadingTick=true;
+                 advance=delta;
+@@ -443,11 +445,11 @@
+                     QuestProvider.clearControls();
+                     FRAME.invalidate();
+                 }
+-                VRState.VR_ENABLED=false;
++                if(VR) VRState.VR_ENABLED=false;
+                 boolean playing=loaded; // Loading also restores the saved setting.
+                 invoke();
+                 // The title screen button and the hotkey write this field directly.
+-                if(VRState.VR_ENABLED){
++                if(VR && VRState.VR_ENABLED){
+                     VRState.VR_ENABLED=false;
+                     if(playing) Gles.requestVr(true);
+                 }
+@@ -494,6 +496,7 @@
+         try{return loadingPairs();}finally{keepState(true);}
+     }
+     private static long[] loadingPairs() throws Throwable {
++        if(!VR){invoke();return null;}
+         QuestRenderer.ready=null;
+         invoke();
+         return takePair();
+@@ -503,6 +506,7 @@
+         try{return renderPair(width,height,poses,controls);}finally{keepState(true);}
+     }
+     private static long[] renderPair(int width,int height,float[] poses,float[] controls) throws Throwable {
++        if(!VR){Gles.exitVr();invoke();return null;}
+         if(!VRState.VR_INITIALIZED && !loaded(client)){
+             VRState.VR_ENABLED=false;
+             invoke();

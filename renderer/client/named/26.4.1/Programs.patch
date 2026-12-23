@@ -1,0 +1,36 @@
+--- a/Programs.java
++++ b/Programs.java
+@@ -211,6 +211,8 @@
+     // Prefer the client provider, then resolve built-in shaders in the verified JAR.
+     private static String shader(com.mojang.blaze3d.pipeline.ShaderSource source,net.minecraft.resources.Identifier key,ShaderType type) throws java.io.IOException {
+         String text=source==null?null:source.getShader(key,type);
++        if(text==null) text=builtin(key.toString(),type==ShaderType.VERTEX?".vsh":".fsh");
++        if(type==ShaderType.VERTEX && key.getPath().equals("core/terrain")) text=corners(text);
+         text=text!=null?include(source,separate(text),0):include(source,separate(builtin(key.toString(),type==ShaderType.VERTEX?".vsh":".fsh")),0);
+         // Both stages are matched by name here. The numbers are for the desktop.
+         text=text.replaceAll("(?m)^\\h*#extension\\h+GL_ARB_separate_shader_objects\\b.*$","")
+@@ -220,6 +222,15 @@
+             text=text.replaceAll("layout\\s*\\(\\s*location\\s*=\\s*\\d+\\s*\\)\\s*((?:flat|smooth|noperspective)\\s+)?out\\b","$1out");
+         return text;
+     }
++    /** QuestQuads writes every corner of a block's side by itself, so the shader need not put them together. */
++    static String corners(String s){
++        int from=s.indexOf("vec3 unpackPosition("),main=s.indexOf("void main()");
++        if(from<0 || main<from || !s.contains("decodeVertex(TerrainVertexBuffer, BufferStartOffsets, gl_VertexIndex)")) return s;
++        String body=s.substring(main).replaceFirst("(?m)^\\h*VertexData vertexData = decodeVertex\\([^;]*;","")
++            .replace("vertexData.position","Position").replace("vertexData.color","Color").replace("vertexData.UV0","UV0").replace("vertexData.UV2","UV2");
++        if(body.contains("vertexData")) return s;
++        return s.substring(0,from).replaceFirst("(?m)^\\h*uniform usamplerBuffer TerrainVertexBuffer;","in vec3 Position;\nin vec4 Color;\nin vec2 UV0;\nin ivec2 UV2;")+body;
++    }
+     /** Without the second way to draw terrain, which needs more vertex streams than there are here. */
+     private static String separate(String s){
+         return s.replaceAll("(?s)#ifdef MULTIDRAW_TERRAIN\\s.*?#endif","").replaceAll("#ifndef MULTIDRAW_TERRAIN\\s+(#include[^\\n]*)\\s+#endif","$1");
+@@ -242,7 +253,7 @@
+         if(source!=current){current=source;cache.clear();}
+         int streams=0;
+         for(var f:p.getVertexFormatBindings()) if(f!=null) streams++;
+-        if(streams>1 || p.getColorTargetStates().size()!=1 || p.getColorTargetStates().getFirst()==null || p.getLocation().getPath().startsWith("pipeline/oit_")) return; // Never drawn here.
++        if(streams>1 || p.getColorTargetStates().size()!=1 || p.getColorTargetStates().getFirst()==null || p.getLocation().getPath().endsWith("depth_bounds") || p.getShaderDefines().values().containsKey("MULTIDRAW_TERRAIN") || p.getShaderDefines().flags().contains("MULTIDRAW_TERRAIN") || p.getLocation().getPath().startsWith("pipeline/oit_")) return; // Never drawn here.
+         compile(p,source);
+     }
+     private static final java.util.regex.Pattern IMPORT=java.util.regex.Pattern.compile(

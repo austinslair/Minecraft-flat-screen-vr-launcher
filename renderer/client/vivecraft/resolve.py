@@ -16,7 +16,9 @@ def fetch(url):
             time.sleep(2**i)
 
 mc=sys.argv[2] if len(sys.argv)>2 else '1.21.11'
-tag=mc+'-1.3.19'
+# Vivecraft follows Minecraft some weeks later. Until then take the one before, only to compile.
+borrowed={'26.4.1':'26.3'}.get(mc)
+tag=(borrowed or mc)+'-1.3.19'
 filename='vivecraft-'+tag+'-fabric.jar'
 mod_url=f'https://github.com/Vivecraft/VivecraftMod/releases/download/{tag}/{filename}'
 mod_hash,mapping_hash={
@@ -36,7 +38,7 @@ mod_hash,mapping_hash={
     '1.21.8':('90e71dc53282a82ee7eeea53485e133497300941d18150b0c3aab147e29955e4','28c5e58cc82093327498edc7c62561b22421c8e80f51f3f90edb156b9b60262d'),
     '1.21.10':('14fc267aa525569f206a9dddec5101fe79a486160deaafc259ccfc1b24bddf17','3e62afb37aded204166ffdc23ec2eea86f5e9119f11c89d670fa7dd44e00369e'),
     '1.21.11':('b2e941b0f3c43a882e7f21d723242fec2ad0835886b70f3aef47c54a6ab6d1c6','f45b9530d0becae596fd48743e3ee1733cc2cdc69128cdb7d8d3571de163ab87')
-}[mc]
+}[borrowed or mc]
 data=fetch(mod_url)
 if hashlib.sha256(data).hexdigest()!=mod_hash:
     raise ValueError('Unexpected Vivecraft release')
@@ -118,7 +120,7 @@ with (root.parent/'client.mf').open('a') as mf:
         mf.write('  fabric/'+line.split()[0]+'\n')
 assets=root.parent/'assets'
 (assets/'fabric.txt').write_text(''.join('fabric/'+line+'\n' for line in manifest)+
-    f'vivecraft.jar {mod_url} {mod_hash}\n')
+    ('' if borrowed else f'vivecraft.jar {mod_url} {mod_hash}\n'))
 if named: sys.exit()
 props=root.parent/'client.properties'
 window=next(line.split('=')[1] for line in props.read_text().splitlines() if line.startswith('window='))

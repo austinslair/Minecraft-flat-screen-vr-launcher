@@ -15,16 +15,17 @@ gen.mkdir(parents=True,exist_ok=True)
 tools=Path(os.environ.get('VOXY_JDK25','/usr/lib/jvm/java-25-openjdk-amd64'))/'bin'
 patched=set()
 # Minecraft 26.2 has another graphics interface. What it needs is in patches of the generated
-# sources, one for each file. 26.3 is made from the result: many classes moved, and it has
-# patches of its own.
-steps=['26.2'] if version=='26.2' else ['26.2','26.3'] if version=='26.3' else []
+# sources, one for each file. Each newer one is made from the result: many classes moved, and it
+# has patches of its own.
+steps=['26.2','26.3','26.4.1']
+steps=steps[:steps.index(version)+1] if version in steps else []
 def patch(file):
     if file in patched: return
     patched.add(file)
     for step in steps:
-        if step=='26.3':
+        if (src/'named'/step/'moved.txt').is_file():
             text=file.read_text()
-            for line in (src/'named/26.3/moved.txt').read_text().split():
+            for line in (src/'named'/step/'moved.txt').read_text().split():
                 old,new=line.split('=')
                 for a,b in ((old,new),(old.replace('/','.'),new.replace('/','.'))): text=re.sub(re.escape(a)+r'(?![A-Za-z0-9_])',b,text)
             file.write_text(text)
@@ -98,6 +99,8 @@ RENAMED={'method_22761':'uploadGlobalGeomBuffersToGPU'}
 run(sys.executable,'renderer/runtime/prepare.py',dst,abi,'client',version)
 run(sys.executable,src/'vivecraft/resolve.py',dst,version)
 vr=dst/'vivecraft'
+# Without a release of its own yet, a version only compiles with the one before and has no VR.
+flying='\nvivecraft.jar ' in (dst/'assets/fabric.txt').read_text()
 names=Names((vr/'names.map').read_text(),(vr/'map.tiny').read_text(),MOVED,RENAMED)
 def source(name,*changes,where=gen):
     text=(src/name).read_text()
@@ -118,7 +121,7 @@ run(tools/'javac','-proc:none','-cp',cp,'-d',classes,
         ('.newInstance(shaders);\n','.newInstance(shaders));\n')),
     source('ModHooks.java',*((f'"class_{n}".getBytes',f'"net/minecraft/class_{n}".getBytes') for n in (10868,10865,12134,10859))),
     src/'named/NewerLwjgl.java',
-    *(sorted((src/'named/26.3').rglob('*.java')) if version=='26.3' else ()),
+    *(sorted((src/'named/26.3').rglob('*.java')) if '26.3' in steps else ()),
     # The device is made by the backend that belongs to the window.
     source('ClientPlatform.java',('        if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);','''        if("org/lwjgl/glfw/GLFW".equals(name)) return polled(NewerLwjgl.add(name,bytes));
         if(NewerLwjgl.changes(name)) return NewerLwjgl.add(name,bytes);
@@ -348,14 +351,15 @@ run(tools/'javac','-proc:none','-cp',f'{classes}:{classes}/device:{vr}/vivecraft
         catch(Throwable e){throw new IllegalStateException(e);}
     }
     private static boolean pumping=''')),
-    own('QuestHeap'),own('GLFWPreeditCallbackI'),own('GLFWIMEStatusCallbackI'))
+    own('QuestHeap'),own('GLFWPreeditCallbackI'),own('GLFWIMEStatusCallbackI'),
+    *sorted((src/'named'/version).glob('Quest*.java')))
 swap=vr/'swap'
 run(tools/'javac','-proc:none','-cp',f'{vr}/classes:{classes}:{cp}','-d',swap,own('UberGpuBuffer'))
 print('Compiled Vivecraft bindings',version,flush=True)
 
 
-(vr/'classes/fabric.mod.json').write_text('{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","entrypoints":{"preLaunch":["dev.voxyquest.vivecraft.QuestStartup"]},"depends":{"vivecraft":"*"}}')
-run(tools/'jar','cf',dst/'assets/voxyxr.jar','-C',classes/'device','.','-C',vr/'classes','.','-C',classes,'dev',*(('-C',classes,'org') if version=='26.3' else ()))
+(vr/'classes/fabric.mod.json').write_text('{"schemaVersion":1,"id":"voxyxr","version":"1.0.0","environment":"client","entrypoints":{"preLaunch":["dev.voxyquest.vivecraft.QuestStartup"]},"depends":{'+('"vivecraft":"*"' if flying else '')+'}}')
+run(tools/'jar','cf',dst/'assets/voxyxr.jar','-C',classes/'device','.','-C',vr/'classes','.','-C',classes,'dev',*(('-C',classes,'org') if '26.3' in steps else ()))
 shutil.copyfile(swap/'com/mojang/blaze3d/vertex/UberGpuBuffer.class',dst/'UberGpuBuffer.bin')
 manifest=dst/'client.mf'
 manifest.write_text("Premain-Class: dev.voxyquest.runtime.ClientPlatform\n"+manifest.read_text())
@@ -365,6 +369,6 @@ shutil.copyfile(dst/'UberGpuBuffer.bin',vr/'check/UberGpuBuffer.bin')
 (vr/'check.mf').write_text('Premain-Class: dev.voxyquest.runtime.VivecraftHooks\n')
 run(tools/'jar','cfm',vr/'check.jar',vr/'check.mf','-C',vr/'check','.')
 subprocess.run([str(tools/'java'),'-Dvoxy.checkOnly=true','-javaagent:check.jar',
-    '-cp','check.jar:loader/*:../client.jar:../libraries/*','dev.voxyquest.runtime.FabricCheck',str((vr/'vivecraft.jar').resolve()),
+    '-cp','check.jar:loader/*:../client.jar:../libraries/*','dev.voxyquest.runtime.FabricCheck',str((vr/'vivecraft.jar').resolve()) if flying else '',
     str((dst/'assets/voxyxr.jar').resolve()),version],cwd=vr,check=True)
 print('Fabric link check',version,flush=True)

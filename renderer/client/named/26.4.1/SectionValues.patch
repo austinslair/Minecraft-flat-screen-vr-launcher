@@ -1,0 +1,22 @@
+--- a/SectionValues.java
++++ b/SectionValues.java
+@@ -16,14 +16,16 @@
+     /** One for each section, for a pass that cannot take the arrays. */
+     static GpuBufferSlice[] each(int[] values,int count,Matrix4f view,double x,double y,double z,net.minecraft.client.renderer.texture.TextureHandle texture){
+         var data=new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo[count];
+-        for(int n=0;n<count;n++) data[n]=new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo(values[n*4],values[n*4+1],values[n*4+2],Float.intBitsToFloat(values[n*4+3]));
++        for(int n=0;n<count;n++) data[n]=new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo(values[n*4],values[n*4+1],values[n*4+2],Float.intBitsToFloat(values[n*4+3]),0,0);
+         return RenderSystem.getDynamicUniforms().writeChunkSections(data);
+     }
+     /** The matrix and atlas size, which all sections share. */
+     static net.minecraft.client.renderer.chunk.ChunkSectionsToRender layers(EnumMap<net.minecraft.client.renderer.chunk.ChunkSectionLayer,List<RenderPass.Draw<GpuBufferSlice[]>>> layers,int most,Matrix4f view,double x,double y,double z,net.minecraft.client.renderer.texture.TextureHandle texture){
+-        var atlas=texture.getTextureView();
++        var atlas=texture.textureView();
+         if(most!=0) RenderSystem.getSequentialBuffer(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS).requestIndexCount(most);
++        var groups=new EnumMap<net.minecraft.client.renderer.chunk.ChunkSectionLayer,List<net.minecraft.client.renderer.chunk.ChunkSectionsToRender.DrawSeparateDrawGroup>>(net.minecraft.client.renderer.chunk.ChunkSectionLayer.class);
++        for(var l:layers.entrySet()) groups.put(l.getKey(),List.of(new net.minecraft.client.renderer.chunk.ChunkSectionsToRender.DrawSeparateDrawGroup(null,null,null,l.getValue())));
+         return new net.minecraft.client.renderer.chunk.ChunkSectionsToRender.DrawSeparate(RenderSystem.getDynamicUniforms().writeTerrainTransform(view,atlas.getWidth(0),atlas.getHeight(0)),
+-            layers,most,RenderSystem.getDynamicUniforms().writeChunkSections(new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo(0,0,0,1)));
++            groups,most,RenderSystem.getDynamicUniforms().writeChunkSections(new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo(0,0,0,1,0,0)));
+     }
+ }

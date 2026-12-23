@@ -49,6 +49,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             autoPlay=true;
             autoVr=getIntent().getBooleanExtra("immersive",false);
         }
+        autoVr&=Mods.flies(version);
         super.onCreate(state);
         if(id!=null && session==null) finish();
     }
@@ -115,8 +116,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         output.releasePointerCapture();
         Ui.sheet(this,"Minecraft "+version,(box,d)->{
             Ui.add(box,Ui.button(this,"play","Resume",Ui.ACCENT,Ui.ACCENT_INK,d::dismiss),Ui.FILL,46,0,0,0,0,10);
-            Ui.add(box,Ui.button(this,"vr","Switch to VR",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();launchVr();}),Ui.FILL,46,0,0,0,0,10);
-            Ui.add(box,Ui.button(this,"settings","VR controls",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();showControls();}),Ui.FILL,46,0,0,0,0,10);
+            if(Mods.flies(version)) Ui.add(box,Ui.button(this,"vr","Switch to VR",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();launchVr();}),Ui.FILL,46,0,0,0,0,10);
+            if(Mods.flies(version)) Ui.add(box,Ui.button(this,"settings","VR controls",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();showControls();}),Ui.FILL,46,0,0,0,0,10);
             Ui.add(box,Ui.button(this,null,"Close Minecraft",0,Ui.RED,()->{d.dismiss();finish();}),Ui.FILL,46,0,0,0,0,0);
         });
     }
@@ -133,7 +134,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         showFailure();
     }
     private void launchVr(){
-        if(!running || immersive) return;
+        if(!running || immersive || !Mods.flies(version)) return;
         immersive=true;
         status.setText("Preparing Vivecraft 1.3.19…");
         requestImmersive();

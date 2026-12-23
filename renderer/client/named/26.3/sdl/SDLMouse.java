@@ -16,6 +16,9 @@ public final class SDLMouse {
         glfwSetInputMode(window,GLFW_CURSOR,relative?GLFW_CURSOR_DISABLED:GLFW_CURSOR_NORMAL);
         return true;
     }
+    // Since 26.4, for playing with the keys alone. Android shows its own pointer.
+    public static boolean SDL_HideCursor(){return true;}
+    public static boolean SDL_ShowCursor(){return true;}
     public static long SDL_GetDefaultCursor(){return 1;}
     public static long SDL_CreateSystemCursor(int shape){return shape+2;}
     public static boolean SDL_SetCursor(long cursor){return true;}

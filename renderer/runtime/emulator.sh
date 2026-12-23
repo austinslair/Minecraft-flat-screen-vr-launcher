@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise the same app on a clean CI emulator, including service isolation.
-# emulator.sh launcher|game|sodium|older|newest|previous|first26|essential: parts that run side by side, each on its own machine.
+# emulator.sh launcher|game|sodium|older|newest|previous|second26|first26|essential: parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
 # A crashed emulator never answers, so say what it printed last instead of waiting for it.
@@ -539,8 +539,9 @@ fi
 # An older version, which keeps the OpenGL renderer of the game itself, or one of the
 # newest, which run on a Java of their own.
 version=1.20.1
-if [[ $part == newest ]]; then version=26.3; fi
-if [[ $part == previous ]]; then version=26.2; fi
+if [[ $part == newest ]]; then version=26.4.1; fi
+if [[ $part == previous ]]; then version=26.3; fi
+if [[ $part == second26 ]]; then version=26.2; fi
 if [[ $part == first26 ]]; then version=26.1.2; fi
 tap_label Discover
 tap_label "Choose version"
@@ -580,7 +581,17 @@ game "cat client-history" > $part-history.txt || true
 game "cat logs/latest.log" > $part.log || true
 grep -E "OpenGL for mods|VoxyGL|failed|ERROR:" $part-history.txt $part.log | cut -c1-240 | head -30 || true
 grep -E "[Ee]xception|[[:space:]]at " $part.log | cut -c1-210 | head -30 || true
-look 0 0 $part-vr.png
+# 26.4.1 has no Vivecraft yet, so there is only the window to look at.
+if [[ $version == 26.4.1 ]]; then
+  read -r px py < <(python3 renderer/client/tap.py continue)
+  adb shell input tap "$px" "$py"
+  sleep 6
+  adb exec-out screencap -p > $part-world.png
+  adb exec-out screencap > left.raw
+  python3 renderer/client/window.py left.raw left.ppm
+else
+  look 0 0 $part-vr.png
+fi
 grep -Fxq "Starting Minecraft $version demo" $part-history.txt
 grep -q "joined the game" $part.log
 if grep -E "Pipeline .*failed|Game crashed" $part-history.txt $part.log; then exit 1; fi
