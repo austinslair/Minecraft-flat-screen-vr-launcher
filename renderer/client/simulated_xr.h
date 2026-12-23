@@ -1,6 +1,7 @@
 #pragma once
 // Included once by gpu.cpp, only in the x86 emulator build. A file named
-// simulated-headset stands in for OpenXR. It holds head pitch and yaw in degrees.
+// simulated-headset stands in for OpenXR. It holds head pitch and yaw in degrees, then, if
+// wanted, how far the lenses shift to the side and how far the head turns with every frame.
 // Both eyes appear side by side in the window, so CI can look at the VR picture.
 #include <cmath>
 #include <cstdio>
@@ -8,7 +9,7 @@
 namespace {
 EyeCopy simulatedCopy;
 bool simulatedReady=false;
-float shownPitch=1e9f,shownYaw=0;
+float shownPitch=1e9f,shownYaw=0,shownLens=0,shownSpin=0;
 int steady=0;
 // The eye now in the read framebuffer, top row first, as a PPM image.
 void saveEye(int eye,int size){
@@ -35,12 +36,15 @@ JNIEXPORT void JNICALL GPU(worldBoost)(JNIEnv*,jclass,jboolean){}
 JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv*,jclass){return false;}
 JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){}
 JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass loop){
-    float pitch=0,yaw=0;
+    float pitch=0,yaw=0,lens=0,spin=0;
     FILE* file=std::fopen("simulated-headset","r");
     simulating=file!=nullptr;
     if(!file || !current) return false;
-    if(std::fscanf(file,"%f %f",&pitch,&yaw)<1) pitch=yaw=0;
+    if(std::fscanf(file,"%f %f %f %f",&pitch,&yaw,&lens,&spin)<1) pitch=yaw=0;
     std::fclose(file);
+    steady=pitch==shownPitch && yaw==shownYaw && lens==shownLens && spin==shownSpin?steady+1:0;
+    shownPitch=pitch;shownYaw=yaw;shownLens=lens;shownSpin=spin;
+    if(steady<25) yaw-=spin*float(25-steady); // Still turning when the picture is taken.
     if(!simulatedReady && !(simulatedReady=simulatedCopy.init(env,false,true))) return false;
     constexpr float rad=3.14159265f/360; // Half angles in degrees.
     float cp=std::cos(pitch*rad),sp=std::sin(pitch*rad),cy=std::cos(yaw*rad),sy=std::sin(yaw*rad);
@@ -55,6 +59,7 @@ JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass loop){
         float* eye=data+7+i*11;
         pose(eye,i?.032f:-.032f,1.62f,0,q);
         eye[7]=i?-.7f:-.8f;eye[8]=i?.8f:.7f;eye[9]=-.85f;eye[10]=.75f; // Uneven, like a Quest.
+        eye[7]+=i?-lens:lens;eye[8]+=i?-lens:lens;
     }
     // The hands stay in front of the body, with the handles 45 degrees above the aim.
     const float level[]={0,sy,0,cy},handle[]={cy*.3827f,sy*.9239f,-sy*.3827f,cy*.9239f};
@@ -83,8 +88,6 @@ JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass loop){
     EGLint w=0,h=0;
     eglQuerySurface(display,surface,EGL_WIDTH,&w);
     eglQuerySurface(display,surface,EGL_HEIGHT,&h);
-    steady=pitch==shownPitch && yaw==shownYaw?steady+1:0;
-    shownPitch=pitch;shownYaw=yaw;
     for(int i=0;i<2;i++){
         // Same copy as the headset, into an image, then one half of the window.
         GLuint image=0,target=0;

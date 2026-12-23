@@ -1,6 +1,14 @@
 --- a/QuestRenderer.java
 +++ b/QuestRenderer.java
-@@ -16,7 +16,8 @@
+@@ -13,10 +13,16 @@
+     @Override public Matrix4f getCachedProjectionMatrix(int eye,float near,float far){
+         return getProjectionMatrix(eye,near,far);
+     }
++    // Vivecraft draws with this one since 26.2. It would keep the first lenses it ever saw,
++    // but the headset may still change them after that.
++    @Override public Matrix4f getCachedReverseProjectionMatrix(int eye,float near,float far){
++        return getProjectionMatrix(eye,far,near);
++    }
      @Override public boolean providesStencilMask(){return false;}
      @Override public String getName(){return "Voxy GLES";}
      @Override public void createRenderTexture(int width,int height){

@@ -155,6 +155,7 @@ jobs:
             older-*.png
             newest-*.png
             previous-*.png
+            second26-*.png
             first26-*.png
             essential-*.png
             library.png

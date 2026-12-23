@@ -597,4 +597,10 @@ grep -q "joined the game" $part.log
 if grep -E "Pipeline .*failed|Game crashed" $part-history.txt $part.log; then exit 1; fi
 adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
 python3 renderer/client/ground.py left.ppm
+if [[ $version != 26.4.1 ]]; then
+  # The headset may change its lenses during play. The picture has to follow.
+  mv left.ppm before.ppm
+  look 0 "0 .15" $part-lens.png
+  python3 renderer/client/lens.py before.ppm left.ppm
+fi
 echo "Minecraft $version verified."
