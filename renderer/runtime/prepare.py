@@ -64,10 +64,14 @@ def newer():
         kept.parent.mkdir(parents=True, exist_ok=True)
         part = kept.with_suffix('.part')
         filters = [{'id': lzma.FILTER_LZMA2, 'preset': 6, 'dict_size': 1<<25}]
-        with lzma.open(part, 'wb', filters=filters) as out, ZipFile(out, 'w') as z:
+        # In two steps: Java cannot read a stored zip that was written without going back.
+        plain = root/'java25.zip'
+        with ZipFile(plain, 'w') as z:
             for path in sorted((root/'jre25').rglob('*')):
                 # Only a compiler reads that file.
                 if path.is_file() and path.name!='ct.sym': z.write(path, path.relative_to(root/'jre25'))
+        with plain.open('rb') as data, lzma.open(part, 'wb', filters=filters) as out: shutil.copyfileobj(data, out, 1<<20)
+        plain.unlink()
         part.replace(kept)
     shutil.copyfile(kept, assets/'runtime25.xz')
 
