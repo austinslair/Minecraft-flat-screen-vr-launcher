@@ -498,18 +498,19 @@ final class Pass implements RenderPass {
         configure(program.id);
         bindResources(program);
         Gles.vertexStream(0,32,0,encoder.layouts.computeIfAbsent(pipeline.getVertexFormat(),Pass::layout));
-        return Gles.drawSections(out,n,id,mode,32,program.location("VoxySections",true),ordered,eyeX,eyeY,eyeZ,eyeMargin,relative,part,part<0?0:leafDistance(),seen);
+        return Gles.drawSections(out,n,id,mode,32,program.location("VoxySections",true),ordered,eyeX,eyeY,eyeZ,eyeMargin,relative,part,leafDistance(),seen);
     }
     private static final boolean PARTS=!Boolean.getBoolean("voxy.oneShader");
     // Leaves lose their holes where one dot of their texture is smaller than a pixel. A
     // sharper screen or a spyglass moves that further away by itself.
     private static final float LEAF_PIXELS=Float.parseFloat(System.getProperty("voxy.leafPixels","11"));
+    private static final int DETAIL=Boolean.getBoolean("voxy.allDetail")?-1:1; // Below zero draws far chunks in full.
     private float leafDistance(){
         var slice=uniforms.get("Projection");
         var matrix=slice==null?null:((VoxyDevice.Buffer)slice.buffer()).known();
         if(matrix==null || LEAF_PIXELS<=0) return 0;
         float zoom=Math.abs(matrix.getFloat((int)slice.offset()+20));
-        return zoom>.1f && zoom<100?zoom*color.getHeight(colorMip)/2/LEAF_PIXELS:0;
+        return zoom>.1f && zoom<100?zoom*color.getHeight(colorMip)/2/LEAF_PIXELS*DETAIL:0;
     }
     private boolean submit(Programs.Program program,int[] out,int n,boolean ordered,int id){
         if(program.location("VoxySections",true)<0) return false;

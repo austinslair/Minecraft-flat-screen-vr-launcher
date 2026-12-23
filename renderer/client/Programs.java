@@ -106,6 +106,29 @@ final class Programs {
             return null;
         }
     }
+    /** The same block textures with half the reads, and colors in the precision a mobile GPU is fastest with. */
+    private static String lightFilter(String s){
+        // Reading between two sizes of the texture is what the sampler does by itself.
+        String low="rgssColorLow += textureLod(source, sampleUV, mipLevelLow);";
+        String high="rgssColorHigh += textureLod(source, sampleUV, mipLevelHigh);";
+        String mix="vec4 rgssColor = mix(rgssColorLow, rgssColorHigh, mipBlend);";
+        if(s.contains(low) && s.contains(high) && s.contains(mix))
+            s=s.replace(low,"rgssColorLow += textureLod(source, sampleUV, mipLevelExact);").replace(high,"")
+               .replace(mix,"vec4 rgssColor = rgssColorLow;");
+        // This filter never comes with anisotropy, so one level says as much as two gradients.
+        int from=s.indexOf("vec4 sampleRGSS(");
+        String near="sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize)";
+        String signature="vec4 sampleNearest(sampler2D sampler, vec2 uv, vec2 pixelSize, vec2 du, vec2 dv, vec2 texelScreenSize) {";
+        int start=s.indexOf(signature),end=start<0?-1:s.indexOf("\n}",start);
+        if(from>0 && end>0 && end<from && s.substring(start,end).contains("return textureGrad(sampler, uv, du, dv);")){
+            String level=s.substring(start,end+2).replace("vec4 sampleNearest(","vec4 voxyNearest(")
+                .replace("return textureGrad(sampler, uv, du, dv);",
+                    "return textureLod(sampler, uv, 0.5 * log2(max(dot(du, du), dot(dv, dv)) / (pixelSize.x * pixelSize.x) + 1e-8));");
+            s=s.substring(0,from)+level+"\n"+s.substring(from).replace(near,near.replace("sampleNearest","voxyNearest"));
+        }
+        return s.replaceAll("\\bsampler2D\\b","mediump sampler2D")
+                .replaceAll("\\bvec4 (?=(?:sampleNearest|voxyNearest|sampleRGSS|rgssColor|rgssColorLow|rgssColorHigh|nearestColor|color|apply_fog|inColor|fogColor|vertexColor|fragColor)\\b)","mediump vec4 ");
+    }
     private static String es(String source,String defines){
         Objects.requireNonNull(source,"Shader source missing");
         // The texture filter reads up to nine samples and then may use only one, or only eight.
@@ -113,6 +136,7 @@ final class Programs {
                 "if (blendFactor <= 0.0) return sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize);\n    float duLength = length(du);")
             .replace("vec4 nearestColor = sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize);",
                 "if (blendFactor >= 1.0) return rgssColor;\n    vec4 nearestColor = sampleNearest(source, uv, pixelSize, du, dv, texelScreenSize);");
+        if(source.contains("vec4 sampleRGSS(") && !Boolean.getBoolean("voxy.desktopFilter")) source=lightFilter(source);
         source=source.replaceAll("(?<=\\d)f\\b","")
                      .replaceAll("(textureLod\\([^;\\n]+?,\\s*)MipMapLevel\\s*\\)","$1float(MipMapLevel))");
         // Keep Vivecraft's integer eye selector in its uniform block. Only the

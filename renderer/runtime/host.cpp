@@ -85,9 +85,10 @@ string launch(const string& root,const string& home,const string& natives,std::v
         std::fclose(file);
     }
     // Pacing holds back a thread that allocates quickly, which was the render thread
-    // whenever chunks arrived. The heap has room to spare without it.
+    // whenever chunks arrived. The heap has room to spare without it, as long as two threads
+    // clean up: at 32 chunks one could not keep up and the game stood still for 600 ms.
     string collector[]={"-XX:+UnlockExperimentalVMOptions",smooth?"-XX:+UseShenandoahGC":"-XX:+UseG1GC","-XX:+ExplicitGCInvokesConcurrent",
-        smooth?"-XX:ConcGCThreads=1":"-XX:MaxGCPauseMillis=10",smooth?"-XX:-ShenandoahPacing":"-XX:G1NewSizePercent=3",
+        smooth?"-XX:ConcGCThreads=2":"-XX:MaxGCPauseMillis=10",smooth?"-XX:-ShenandoahPacing":"-XX:G1NewSizePercent=3",
         // Shenandoah turns this on, and Android kills a process that asks for its memory policy.
         "-XX:-UseNUMA",
         // Five collections ran before the menu: one for class data, four to learn how
