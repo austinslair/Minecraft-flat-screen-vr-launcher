@@ -112,6 +112,15 @@ final class Mods {
             return decode(bytes(zip,entry),220);
         }catch(IOException unreadable){return null;}
     }
+    static Bitmap picture(File file,int most) throws IOException {
+        return file.length()>60_000_000?null:decode(Files.readAllBytes(file.toPath()),most);
+    }
+    static Bitmap icon(File pack){
+        try(ZipFile zip=new ZipFile(pack)){
+            ZipEntry entry=zip.getEntry("pack.png");
+            return entry==null || entry.getSize()>5_000_000?null:decode(bytes(zip,entry),220);
+        }catch(IOException unreadable){return null;}
+    }
     private static byte[] bytes(ZipFile zip,ZipEntry entry) throws IOException {
         try(InputStream in=zip.getInputStream(entry)){
             ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -134,13 +143,14 @@ final class Mods {
 
     // ---- One project
     static final class Details {
-        String body,updated,license,slug;
-        int followers;
+        String title,summary,icon,body,updated,license,slug;
+        int followers,downloads;
         final List<String> topics=new ArrayList<>(),shots=new ArrayList<>();
     }
     static Details details(String project) throws Exception {
         JSONObject o=new JSONObject(new String(read(API+"project/"+project,4_000_000),"UTF-8"));
         Details d=new Details();
+        d.title=o.optString("title");d.summary=o.optString("description");d.icon=o.isNull("icon_url")?"":o.optString("icon_url");d.downloads=o.optInt("downloads");
         d.body=o.optString("body");d.slug=o.optString("slug",project);d.followers=o.optInt("followers");
         d.updated=o.optString("updated");
         JSONObject license=o.optJSONObject("license");
@@ -165,6 +175,7 @@ final class Mods {
     /** The same for a mod that is on and off. */
     private static String key(File f){return f.getPath().replaceAll("[.]disabled$","")+"|"+f.length()+"|"+f.lastModified();}
     static boolean unknown(File f,String version){return !KNOWN.containsKey(key(f)) || version!=null && !NEXT.containsKey(key(f)+version);}
+    static Build known(File f){Build b=KNOWN.get(key(f));return b==NONE?null:b;}
     /** The Modrinth project of a file, or null. */
     static String project(File f){Build b=KNOWN.get(key(f));return b==null || b==NONE?null:b.project;}
     /** A newer build of this file, or null. */
@@ -248,12 +259,26 @@ final class Mods {
         if(!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Could not create the folder");
         return install(type,project,null,version,folder,new HashSet<>(),0,type==0?have(folder):new HashMap<>());
     }
-    private static JSONObject build(int type,String project,String version) throws Exception {
+    /** Every build for this Minecraft, newest first. */
+    static List<Build> builds(int type,String project,String version) throws Exception {
+        List<Build> all=new ArrayList<>();
+        JSONArray found=found(type,project,version);
+        for(int i=0;i<found.length() && i<30;i++) all.add(new Build(found.getJSONObject(i)));
+        return all;
+    }
+    static int install(int type,Build build,String version,File folder) throws Exception {
+        if(!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Could not create the folder");
+        return install(type,build.project,build.id,version,folder,new HashSet<>(),0,type==0?have(folder):new HashMap<>());
+    }
+    private static JSONArray found(int type,String project,String version) throws Exception {
         JSONArray versions=new JSONArray();
         for(String v:version==null?Home.VERSIONS:new String[]{version}) versions.put(v);
         String filter="?include_changelog=false&loaders="+URLEncoder.encode(type==2?"[\"minecraft\"]":"[\"fabric\"]","UTF-8")+
             "&game_versions="+URLEncoder.encode(versions.toString(),"UTF-8");
-        JSONArray builds=new JSONArray(new String(read(API+"project/"+project+"/version"+filter,12_000_000),"UTF-8"));
+        return new JSONArray(new String(read(API+"project/"+project+"/version"+filter,12_000_000),"UTF-8"));
+    }
+    private static JSONObject build(int type,String project,String version) throws Exception {
+        JSONArray builds=found(type,project,version);
         JSONObject build=null;
         for(int i=0;i<builds.length() && (build==null || !"release".equals(build.optString("version_type")));i++){
             JSONObject b=builds.getJSONObject(i);
@@ -428,6 +453,37 @@ final class Mods {
     /** ClientEntry reads this list when the game starts. */
     static void rest(File game,String version) throws IOException {
         Files.write(new File(game,"voxyquest-resting").toPath(),new TreeSet<>(resting(game,version,list(new File(game,"mods")))));
+    }
+    // ---- Resource packs that are on, as Minecraft writes them in its options
+    private static List<String> packs(List<String> options,String key){
+        List<String> out=new ArrayList<>();
+        for(String line:options) if(line.startsWith(key+":")) try{
+            JSONArray a=new JSONArray(line.substring(key.length()+1));
+            for(int i=0;i<a.length();i++) out.add(a.getString(i));
+        }catch(JSONException damaged){}
+        return out;
+    }
+    private static File options(File game){return new File(game,"options.txt");}
+    private static List<String> lines(File game) throws IOException {return Files.readAllLines(options(game).toPath());}
+    static Set<String> packsOn(File game){
+        try{return new HashSet<>(packs(lines(game),"resourcePacks"));}catch(IOException none){return new HashSet<>();}
+    }
+    static boolean started(File game){return options(game).isFile();}
+    static void pack(File game,String name,boolean on) throws IOException {
+        List<String> all=lines(game);
+        // The game asks before it uses a pack for another version, unless the second list has it.
+        for(String key:new String[]{"resourcePacks","incompatibleResourcePacks"}){
+            List<String> now=packs(all,key);
+            now.remove("file/"+name);
+            if(on) now.add("file/"+name); // The last one is on top.
+            String line=key+":"+new JSONArray(now).toString().replace("\\/","/");
+            boolean put=false;
+            for(int i=0;i<all.size();i++) if(all.get(i).startsWith(key+":")){all.set(i,line);put=true;}
+            if(!put) all.add(line);
+        }
+        File part=new File(game,"options.txt.part");
+        Files.write(part.toPath(),all);
+        Files.move(part.toPath(),options(game).toPath(),StandardCopyOption.REPLACE_EXISTING);
     }
     static int files(File folder,String end){
         String[] names=folder.list((d,n)->n.endsWith(end) && !n.startsWith(".") && !n.equalsIgnoreCase("Vivecraft.jar"));

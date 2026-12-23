@@ -139,13 +139,22 @@ public final class ClientEntry {
             if(demo) args.add("--demo");
             java.util.Collections.addAll(args,"--version",version,"--gameDir",game.toString(),
                 "--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex"));
-            // A world picked in the launcher. Only for this start. Older versions have no such option.
-            Path pick=game.resolve("voxyquest-world");
+            // A world or server picked in the launcher. Only for this start.
+            Path pick=game.resolve("voxyquest-open");
             if(Files.isRegularFile(pick)){
-                String world=Files.readString(pick);
+                String goal=Files.readString(pick);
                 Files.delete(pick);
-                if(!version.startsWith("1.18") && !version.startsWith("1.19") && Files.isRegularFile(game.resolve("saves").resolve(world).resolve("level.dat")))
-                    java.util.Collections.addAll(args,"--quickPlaySingleplayer",world);
+                String name=goal.substring(goal.indexOf(':')+1);
+                boolean old=version.startsWith("1.18") || version.startsWith("1.19");
+                if(goal.startsWith("world:") && !old && Files.isRegularFile(game.resolve("saves").resolve(name).resolve("level.dat")))
+                    java.util.Collections.addAll(args,"--quickPlaySingleplayer",name);
+                if(goal.startsWith("server:") && name.matches("[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]{1,5})?")){
+                    if(!old) java.util.Collections.addAll(args,"--quickPlayMultiplayer",name);
+                    else{
+                        java.util.Collections.addAll(args,"--server",name.replaceAll(":.*",""));
+                        if(name.contains(":")) java.util.Collections.addAll(args,"--port",name.replaceAll(".*:",""));
+                    }
+                }
             }
             if(session==null) java.util.Collections.addAll(args,"--username","VoxyTest","--accessToken","0");
             else{

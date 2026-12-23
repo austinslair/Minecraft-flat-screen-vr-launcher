@@ -52,6 +52,25 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         super.onCreate(state);
         if(id!=null && session==null) finish();
     }
+    // How long this instance was played. Time asleep does not count.
+    private long since;
+    private final android.os.Handler clock=new android.os.Handler(android.os.Looper.getMainLooper());
+    private void count(){
+        long now=android.os.SystemClock.uptimeMillis();
+        if(since>0 && running && instanceDirectory!=null){
+            String key="time."+instanceDirectory.getFileName();
+            android.content.SharedPreferences prefs=getSharedPreferences("home",0);
+            prefs.edit().putLong(key,prefs.getLong(key,0)+now-since).apply();
+        }
+        since=now;
+        clock.removeCallbacksAndMessages(null);
+        clock.postDelayed(this::count,60000);
+    }
+    @Override public void onDestroy(){
+        count();
+        clock.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
     private SurfaceView output;
     private String version="1.21.11";
     @Override protected String storage(){
@@ -108,6 +127,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     }
 
     @Override protected void runtimeStopped(){
+        count();
         running=false;
         immersive=false;
         showFailure();
@@ -506,6 +526,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     @Override protected void configure(Message request){
         beginReport(version,autoVr);
         running=true;
+        since=0;
+        count();
         overlay.setVisibility(android.view.View.GONE);
         cover.setVisibility(android.view.View.VISIBLE);
         request.getData().putString("voxyVersion",version);

@@ -323,6 +323,9 @@ final class Ui {
                 case "copy":c.drawRoundRect(8,8,20,20,2,2,paint);path(c,5,16,4,16,4,4,16,4,16,5);break;
                 case "export":path(c,12,15,12,4);path(c,7,8.5f,12,3.5f,17,8.5f);path(c,3,14,3,20,21,20,21,14);break;
                 case "update":c.drawArc(4,4,20,20,-60,300,false,paint);path(c,16.5f,1.5f,16.2f,5,19.8f,5.8f);break;
+                case "server":for(int i=0;i<2;i++){c.drawRoundRect(3,4+i*9,21,11+i*9,2,2,paint);path(c,7,7.5f+i*9,7.2f,7.5f+i*9);}path(c,11,7.5f,17,7.5f);path(c,11,16.5f,17,16.5f);break;
+                case "warning":path(c,12,4,21,20,3,20,12,4);path(c,12,10,12,14);path(c,12,17,12,17.2f);break;
+                case "close":path(c,6,6,18,18);path(c,18,6,6,18);break;
                 case "plus":path(c,12,5,12,19);path(c,5,12,19,12);break;
                 case "log":path(c,6,3,14,3,19,8,19,21,6,21,6,3);path(c,9,13,16,13);path(c,9,17,14,17);break;
                 default:c.drawCircle(12,12,8,paint);

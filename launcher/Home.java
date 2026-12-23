@@ -251,6 +251,11 @@ public final class Home extends Activity {
         long at=prefs.getLong("played."+v,0);
         return at==0?"Never played":"Played "+ago(at);
     }
+    /** Behind the last visit, once there is something to tell. */
+    private String total(String v){
+        long minutes=prefs.getLong("time."+v,0)/60000;
+        return minutes<1?"":"  ·  "+(minutes<60?minutes+" min":minutes<600?minutes/60+" h "+minutes%60+" min":minutes/60+" h")+" in total";
+    }
     private static String ago(long at){
         long now=System.currentTimeMillis();
         String said=android.text.format.DateUtils.getRelativeTimeSpanString(at,now,android.text.format.DateUtils.MINUTE_IN_MILLIS).toString();
@@ -281,7 +286,7 @@ public final class Home extends Activity {
         LinearLayout name=Ui.column(this);
         Ui.add(name,Ui.text(this,prefs.contains("played."+id)?"Jump back in":"Ready to play",13,0xffd5dde4,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
         Ui.add(name,Ui.line(this,title(id),wide?30:24,0xffffffff,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  Vivecraft  ·  "+played(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,12);
+        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  Vivecraft  ·  "+played(id)+total(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,12);
         Ui.add(name,picker("Choose version",all(),Ui.CARD),Ui.WRAP,40,0,0,0,0,0);
         if(roomy) Ui.add(front,name,0,Ui.WRAP,1,0,0,16,0);
         else Ui.add(front,name,Ui.FILL,Ui.WRAP,0,0,0,0,12);
@@ -292,6 +297,7 @@ public final class Home extends Activity {
         hero.addView(front,new FrameLayout.LayoutParams(-1,-1));
         Ui.add(body,hero,Ui.FILL,wide?(roomy?250:290):280,0,0,0,0,24);
 
+        trouble(body);
         int room=width-aside-(wide?52:28);
         recent(body,room);
         LinearLayout head=Ui.row(this);
@@ -329,10 +335,10 @@ public final class Home extends Activity {
         List<View> cards=new ArrayList<>();
         for(File w:worlds.subList(0,Math.min(columns==1?2:columns,worlds.size()))){
             final String v=from.get(w);
-            LinearLayout c=tile(scene(w),w.getName(),title(v),"Played "+ago(new File(w,"level.dat").lastModified()));
+            LinearLayout c=tile(scene(w),worldName(w),title(v),"Played "+ago(new File(w,"level.dat").lastModified()));
             Ui.add(c,new Ui.Icon(this,"play",Ui.ACCENT),24,24,0,8,0,0,0);
             c.setContentDescription("Play world "+w.getName());
-            Ui.click(c,()->{select(v);play(false,w.getName());});
+            Ui.click(c,()->{select(v);play(false,"world:"+w.getName());});
             cards.add(c);
         }
         grid(body,cards,columns);
@@ -395,7 +401,7 @@ public final class Home extends Activity {
         Ui.add(top,icon,size,size,0,0,0,14,0);
         LinearLayout name=Ui.column(this);
         Ui.add(name,Ui.line(this,title(id),wide?24:19,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,3);
-        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  "+played(id),13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  "+played(id)+total(id),13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
         Ui.add(top,name,0,Ui.WRAP,1,0,0,8,0);
         LinearLayout more=Ui.button(this,"more",null,Ui.CARD,Ui.TEXT,this::optionSheet);
         more.setContentDescription("Instance options");
@@ -407,20 +413,34 @@ public final class Home extends Activity {
         if(roomy) Ui.add(top,act,Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         Ui.add(body,top,Ui.FILL,Ui.WRAP,0,0,0,0,16);
         if(!roomy) Ui.add(body,act,wide?Ui.WRAP:Ui.FILL,Ui.WRAP,0,0,0,0,16);
-        LinearLayout bar=wide?Ui.row(this):Ui.column(this);
-        String[] tabs={"mods","packs","worlds"};
-        Ui.add(bar,Ui.choice(this,new String[]{"Mods","Resource packs","Worlds"},Arrays.asList(tabs).indexOf(tab),i->{
+        trouble(body);
+        boolean flat=width-aside>=780;
+        LinearLayout bar=flat?Ui.row(this):Ui.column(this);
+        String[] tabs={"mods","packs","worlds","servers","shots"};
+        HorizontalScrollView strip=new HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout choice=Ui.choice(this,new String[]{"Mods","Resource packs","Worlds","Servers","Screenshots"},Arrays.asList(tabs).indexOf(tab),i->{
             tab=tabs[i];update();
-        }),Ui.WRAP,Ui.WRAP,0,0,0,0,wide?0:10);
-        if(wide) Ui.add(bar,new View(this),0,1,1,0,0,0,0);
+        });
+        strip.addView(choice);
+        final View chosen=choice.getChildAt(Arrays.asList(tabs).indexOf(tab));
+        strip.post(()->strip.scrollTo(Math.max(0,chosen.getRight()-strip.getWidth()+dp(60)),0));
+        Ui.add(bar,strip,flat?0:Ui.FILL,Ui.WRAP,flat?1:0,0,0,flat?10:0,flat?0:10);
         LinearLayout add=Ui.row(this);
-        boolean world=tab.equals("worlds");
-        Ui.add(add,Ui.button(this,"import",world?"Import world":"From file",Ui.RAISED,Ui.BRIGHT,
-            world?()->worldSheet():()->pick(tab.equals("mods")?MOD:PACK)),Ui.WRAP,40,0,0,0,world?0:8,0);
-        if(!world) Ui.add(add,Ui.button(this,"plus","Add",Ui.RAISED,Ui.BRIGHT,()->discover(tab.equals("mods")?0:2)),Ui.WRAP,40,0,0,0,0,0);
-        Ui.add(bar,add,Ui.WRAP,Ui.WRAP,0,0,0,0,0);
+        boolean files=tab.equals("mods") || tab.equals("packs");
+        if(files){
+            Ui.add(add,Ui.button(this,"import","From file",Ui.RAISED,Ui.BRIGHT,()->pick(tab.equals("mods")?MOD:PACK)),Ui.WRAP,40,0,0,0,8,0);
+            Ui.add(add,Ui.button(this,"plus","Add",Ui.RAISED,Ui.BRIGHT,()->discover(tab.equals("mods")?0:2)),Ui.WRAP,40,0,0,0,0,0);
+        }
+        else if(tab.equals("worlds")) Ui.add(add,Ui.button(this,"import","Import world",Ui.RAISED,Ui.BRIGHT,this::worldSheet),Ui.WRAP,40,0,0,0,0,0);
+        else if(tab.equals("servers")) Ui.add(add,Ui.button(this,"plus","Add server",Ui.RAISED,Ui.BRIGHT,()->serverSheet(null)),Ui.WRAP,40,0,0,0,0,0);
+        if(add.getChildCount()>0) Ui.add(bar,add,Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         Ui.add(body,bar,Ui.FILL,Ui.WRAP,0,0,0,0,14);
-        if(world) worldList(body);else if(tab.equals("packs")) packList(body);else modList(body);
+        if(tab.equals("worlds")) worldList(body);
+        else if(tab.equals("servers")) serverList(body);
+        else if(tab.equals("shots")) shotList(body);
+        else if(tab.equals("packs")) packList(body);
+        else modList(body);
     }
     private void optionSheet(){
         Ui.sheet(this,title(id),(box,d)->{
@@ -490,9 +510,17 @@ public final class Home extends Activity {
             return;
         }
         Arrays.sort(found);
+        Set<String> active=Mods.packsOn(game(id));
         for(File f:found){
             String name=f.getName().replaceAll("\\.zip$","");
-            LinearLayout r=item(body,letter(name),name,"Turn on in Minecraft: Options, Resource Packs");
+            boolean on=active.contains("file/"+f.getName());
+            LinearLayout r=item(body,f.isFile()?cover(f,()->Mods.icon(f),letter(name)):letter(name),name,on?"On":"Off");
+            Ui.add(r,Ui.toggle(this,name,on,()->{
+                if(playing()) return;
+                if(!Mods.started(game(id))){notifyUser("Start this instance once first. Minecraft makes its options then.");return;}
+                try{Mods.pack(game(id),f.getName(),!on);}catch(IOException e){notifyUser("Could not change Minecraft's options.");}
+                update();
+            }),52,38,0,0,0,2,0);
             LinearLayout trash=Ui.button(this,"trash",null,0,Ui.RED,()->confirm("Remove "+name+"?","The resource pack is deleted from "+title(id)+".","Remove",()->{Packs.delete(f);update();}));
             trash.setContentDescription("Remove "+name);
             Ui.pad(trash,10,0);
@@ -514,7 +542,7 @@ public final class Home extends Activity {
         confirm("Delete "+title(gone)+"?","Its mods, settings and "+(count==0?"files":count==1?"1 world":count+" worlds")+" are deleted from this headset. This cannot be undone.","Delete",()->{
             Set<String> list=new HashSet<>(prefs.getStringSet(CUSTOM,Collections.emptySet()));
             list.remove(gone);
-            prefs.edit().putStringSet(CUSTOM,list).remove("mc."+gone).remove("label."+gone).remove("icon."+gone).remove("played."+gone).commit();
+            prefs.edit().putStringSet(CUSTOM,list).remove("mc."+gone).remove("label."+gone).remove("icon."+gone).remove("played."+gone).remove("time."+gone).commit();
             final File folder=game(gone);
             store.submit(()->Packs.delete(folder));
             select(VERSIONS[0]);
@@ -758,17 +786,22 @@ public final class Home extends Activity {
         return files;
     }
     private View face(Mods.Installed m){
+        View letter=letter(m.name);
+        return m.icon==null?letter:cover(m.file,()->Mods.icon(m),letter);
+    }
+    /** A picture that comes out of a file, read away from the screen. */
+    private View cover(File file,Callable<Bitmap> read,View until){
         FrameLayout holder=new FrameLayout(this);
-        holder.addView(letter(m.name));
-        if(m.icon==null) return holder;
-        final String key=m.file.getPath()+m.file.lastModified();
+        holder.addView(until);
+        final String key=file.getPath()+file.lastModified();
         Bitmap ready=icons.get(key);
         if(ready!=null){show(holder,ready);return holder;}
         web.submit(()->{
-            Bitmap image=Mods.icon(m);
-            if(image==null) return;
+            Bitmap image=read.call();
+            if(image==null) return null;
             keep(key,image);
             runOnUiThread(()->show(holder,image));
+            return null;
         });
         return holder;
     }
@@ -810,6 +843,16 @@ public final class Home extends Activity {
             Mods.Build next=Mods.newer(m.file,version);
             LinearLayout r=item(body,face(m),m.name,(m.version.isEmpty()?"":m.version+"  ·  ")
                 +(rests?"Resting, Voxy GLES draws the world faster":(m.id==null?"Not a Fabric mod  ·  ":"")+(m.enabled?"On":"Off"))+(next==null?"":"  ·  "+brief(next.number)+" is out"));
+            final String project=Mods.project(m.file);
+            if(project!=null){
+                r.setBackground(Ui.pressable(this,Ui.CARD,12));
+                r.setContentDescription("About "+m.name);
+                Ui.click(r,()->{
+                    Mods.Project p=new Mods.Project();
+                    p.id=p.slug=project;p.title=m.name;p.summary=p.icon="";
+                    type=0;open(p);
+                });
+            }
             rows.put(r,m.name.toLowerCase(Locale.ROOT)+" "+m.file.getName().toLowerCase(Locale.ROOT));
             if("sodium".equals(m.id) && (rests || m.enabled && Mods.sodiumDraws(game)))
                 Ui.add(r,Ui.button(this,null,rests?"Use Sodium":"Use Voxy GLES",Ui.RAISED,Ui.BRIGHT,()->{
@@ -882,9 +925,10 @@ public final class Home extends Activity {
         File[] found=worlds(id);
         for(final File w:found){
             final String name=w.getName();
-            LinearLayout r=item(body,scene(w),name,"Played "+ago(new File(w,"level.dat").lastModified()));
+            String real=worldName(w);
+            LinearLayout r=item(body,scene(w),real,mode(w)+"Played "+ago(new File(w,"level.dat").lastModified())+(real.equals(name)?"":"  ·  Folder "+name));
             if(opens(version)){
-                LinearLayout b=Ui.button(this,"play",wide?"Play":null,Ui.RAISED,Ui.BRIGHT,()->play(false,name));
+                LinearLayout b=Ui.button(this,"play",wide?"Play":null,Ui.RAISED,Ui.BRIGHT,()->play(false,"world:"+name));
                 b.setContentDescription("Play world "+name);
                 Ui.add(r,b,Ui.WRAP,38,0,0,0,6,0);
             }
@@ -892,7 +936,7 @@ public final class Home extends Activity {
             back.setContentDescription("Back up "+name);
             Ui.add(r,back,Ui.WRAP,38,0,0,0,2,0);
             LinearLayout trash=Ui.button(this,"trash",null,0,Ui.RED,()->{
-                if(!playing()) confirm("Delete "+name+"?","The world is deleted from this headset. This cannot be undone. Back it up first if you want to keep it.","Delete",()->{
+                if(!playing()) confirm("Delete "+real+"?",(real.equals(name)?"The world":"The world in the folder "+name)+" is deleted from this headset. This cannot be undone. Back it up first if you want to keep it.","Delete",()->{
                     store.submit(()->{Packs.delete(w);runOnUiThread(()->{if(!isDestroyed()) update();});});
                 });
             });
@@ -901,6 +945,232 @@ public final class Home extends Activity {
             Ui.add(r,trash,Ui.WRAP,38,0,0,0,0,0);
         }
         if(found.length==0) empty(body,"world","No worlds yet","Worlds you create in "+title(id)+" show up here. You can also bring one from your computer.","Import a world",this::worldSheet);
+    }
+    private final Map<String,Nbt.Group> levels=new HashMap<>();
+    private Nbt.Group level(File world){
+        File file=new File(world,"level.dat");
+        String key=file.getPath()+file.lastModified();
+        Nbt.Group data=levels.get(key);
+        if(data==null){
+            Nbt.Group all=null;
+            try{all=Nbt.read(file).group("Data");}catch(IOException | RuntimeException unreadable){}
+            data=new Nbt.Group();
+            // The rest can be large.
+            if(all!=null) for(String k:new String[]{"LevelName","GameType","hardcore"}) if(all.containsKey(k)) data.put(k,all.get(k));
+            levels.put(key,data);
+        }
+        return data;
+    }
+    /** The name the player gave the world. The folder may have another one. */
+    private String worldName(File world){
+        String name=level(world).text("LevelName").replaceAll("\u00a7.","").trim();
+        return name.isEmpty()?world.getName():name;
+    }
+    private String mode(File world){
+        Nbt.Group l=level(world);
+        int kind=l.number("GameType",-1);
+        return l.number("hardcore",0)!=0?"Hardcore  ·  ":kind<0 || kind>3?"":new String[]{"Survival","Creative","Adventure","Spectator"}[kind]+"  ·  ";
+    }
+
+    // ---- Servers
+    private final Map<String,Servers.Status> told=new HashMap<>();
+    private final Set<String> calling=new HashSet<>();
+    private void serverList(LinearLayout body){
+        List<String[]> servers=Servers.list(game(id));
+        for(String[] one:servers){
+            final String address=one[1],name=one[0].trim().isEmpty()?address:one[0].replaceAll("\u00a7.","");
+            Servers.Status s=told.get(address);
+            if((s==null || System.currentTimeMillis()-s.at>60000) && Servers.valid(address) && calling.add(address)) web.submit(()->{
+                Servers.Status now=Servers.ask(address);
+                runOnUiThread(()->{
+                    calling.remove(address);told.put(address,now);
+                    if(page.equals("instance") && tab.equals("servers")) update();
+                });
+            });
+            String icon=s!=null && s.icon!=null?s.icon:one[2];
+            LinearLayout r=item(body,flag(icon,name),name,s==null?address+(Servers.valid(address)?"  ·  Asking…":""):s.online==null?address+"  ·  No answer":
+                s.online+"  ·  "+s.delay+" ms"+(s.about.isEmpty()?"":"  ·  "+s.about));
+            LinearLayout b=Ui.button(this,"play",wide?"Join":null,Ui.RAISED,Ui.BRIGHT,()->{
+                if(Servers.valid(address)) play(false,"server:"+address);
+                else notifyUser("Join this server from inside Minecraft.");
+            });
+            b.setContentDescription("Join "+name);
+            Ui.add(r,b,Ui.WRAP,38,0,0,0,2,0);
+            LinearLayout edit=Ui.button(this,"edit",null,0,Ui.TEXT,()->serverSheet(one));
+            edit.setContentDescription("Edit "+name);
+            Ui.pad(edit,10,0);
+            Ui.add(r,edit,Ui.WRAP,38,0,0,0,0,0);
+            LinearLayout trash=Ui.button(this,"trash",null,0,Ui.RED,()->{
+                if(!playing()) confirm("Remove "+name+"?","It disappears from Minecraft's server list too.","Remove",()->server(address,null,null));
+            });
+            trash.setContentDescription("Remove "+name);
+            Ui.pad(trash,10,0);
+            Ui.add(r,trash,Ui.WRAP,38,0,0,0,0,0);
+        }
+        if(servers.isEmpty()) empty(body,"server","No servers yet","Servers you add here or in Minecraft show up here, one tap away.","Add server",()->serverSheet(null));
+    }
+    private View flag(String icon,String name){
+        final String start="data:image/png;base64,";
+        String data=icon==null?"":icon.startsWith(start)?icon.substring(start.length()):icon;
+        if(data.isEmpty() || data.length()>200000) return letter(name);
+        Bitmap image=icons.get(data);
+        if(image==null) try{
+            byte[] raw=android.util.Base64.decode(data,android.util.Base64.DEFAULT);
+            if((image=BitmapFactory.decodeByteArray(raw,0,raw.length))!=null) keep(data,image);
+        }catch(IllegalArgumentException damaged){}
+        if(image==null) return letter(name);
+        FrameLayout holder=new FrameLayout(this);
+        show(holder,image);
+        return holder;
+    }
+    private void server(String old,String name,String address){
+        try{Servers.put(game(id),old,name,address);}
+        catch(IOException | RuntimeException e){notifyUser("Could not change the server list.");}
+        update();
+    }
+    private void serverSheet(String[] old){
+        if(playing()) return;
+        Ui.sheet(this,old==null?"Add server":"Edit server",(box,d)->{
+            EditText name=field("Name"),address=field("Address, like play.example.com");
+            address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+            if(old!=null){name.setText(old[0]);address.setText(old[1]);}
+            Ui.add(box,name,Ui.FILL,48,0,0,0,0,10);
+            Ui.add(box,address,Ui.FILL,48,0,0,0,0,0);
+            LinearLayout b=Ui.buttons(box);
+            Ui.add(b,Ui.button(this,null,"Cancel",Ui.RAISED,Ui.BRIGHT,d::dismiss),Ui.WRAP,42,0,0,0,10,0);
+            Ui.add(b,Ui.button(this,null,"Save",Ui.ACCENT,Ui.ACCENT_INK,()->{
+                String where=address.getText().toString().trim(),what=name.getText().toString().trim();
+                if(!Servers.valid(where)){notifyUser("Type the address, like play.example.com or 192.168.1.5:25565.");return;}
+                d.dismiss();
+                server(old==null?null:old[1],what.isEmpty()?where:what,where);
+            }),Ui.WRAP,42,0,0,0,0,0);
+        });
+    }
+
+    // ---- Screenshots
+    private void shotList(LinearLayout body){
+        File[] found=new File(game(id),"screenshots").listFiles(f->f.isFile() && f.getName().toLowerCase(Locale.ROOT).endsWith(".png"));
+        if(found==null || found.length==0){
+            empty(body,"image","No screenshots yet","Pictures you take in Minecraft with F2 or Vivecraft's camera show up here.",null,null);
+            return;
+        }
+        Arrays.sort(found,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
+        int columns=Math.max(2,Math.min(5,(width-aside-28)/210));
+        for(int i=0;i<Math.min(found.length,60);i+=columns){
+            LinearLayout r=Ui.row(this);
+            for(int j=0;j<columns;j++){
+                View one=new Space(this);
+                if(i+j<found.length){
+                    final File f=found[i+j];
+                    View blank=new View(this);
+                    blank.setBackground(Ui.shape(this,Ui.CARD,10));
+                    one=cover(f,()->Mods.picture(f,560),blank);
+                    one.setContentDescription("Screenshot "+f.getName());
+                    Ui.click(one,()->shotSheet(f));
+                }
+                Ui.add(r,one,0,130,1,j==0?0:5,0,j==columns-1?0:5,0);
+            }
+            Ui.add(body,r,Ui.FILL,Ui.WRAP,0,0,0,0,10);
+        }
+        if(found.length>60) Ui.add(body,Ui.text(this,"The 60 newest of "+found.length,13,Ui.DIM,false),Ui.WRAP,Ui.WRAP,0,2,0,0,0);
+    }
+    private void shotSheet(File f){
+        Ui.sheet(this,android.text.format.DateFormat.getMediumDateFormat(this).format(new Date(f.lastModified())),(box,d)->{
+            Bitmap small=icons.get(f.getPath()+f.lastModified());
+            ImageView v=new ImageView(this);
+            v.setAdjustViewBounds(true);
+            if(small!=null) v.setImageBitmap(small);
+            Ui.add(box,v,Ui.FILL,small==null?230:Ui.WRAP,0,0,0,0,0);
+            web.submit(()->{
+                Bitmap large=Mods.picture(f,1600);
+                if(large!=null) runOnUiThread(()->v.setImageBitmap(large));
+                return null;
+            });
+            LinearLayout b=Ui.buttons(box);
+            LinearLayout trash=Ui.button(this,"trash",null,0,Ui.RED,()->{d.dismiss();confirm("Delete this screenshot?","It is deleted from this headset.","Delete",()->{f.delete();update();});});
+            trash.setContentDescription("Delete screenshot");
+            Ui.add(b,trash,Ui.WRAP,42,0,0,0,4,0);
+            Ui.add(b,Ui.button(this,null,"Use as cover",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();imported(COVER,Uri.fromFile(f));}),Ui.WRAP,42,0,0,0,8,0);
+            Ui.add(b,Ui.button(this,"download","Save",Ui.ACCENT,Ui.ACCENT_INK,()->{d.dismiss();export(f);}),Ui.WRAP,42,0,0,0,0,0);
+        });
+    }
+    /** Into the headset's own pictures, where every app finds it. */
+    private void export(File f){
+        store.submit(()->{
+            ContentValues about=new ContentValues();
+            about.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,f.getName());
+            about.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"image/png");
+            about.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"Pictures/VoxyQuest");
+            String said="Saved in Pictures, VoxyQuest.";
+            Uri to=null;
+            try{
+                to=getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,about);
+                if(to==null) throw new IOException();
+                try(OutputStream out=getContentResolver().openOutputStream(to)){java.nio.file.Files.copy(f.toPath(),out);}
+            }catch(IOException | RuntimeException e){
+                if(to!=null) getContentResolver().delete(to,null,null);
+                said="Could not save the picture.";
+            }
+            final String text=said;
+            runOnUiThread(()->notifyUser(text));
+        });
+    }
+
+    // ---- What went wrong last time
+    private Trouble trouble;
+    private void diagnose(){
+        final String last=prefs.getString("last","");
+        long since=prefs.getLong("played."+last,0);
+        trouble=null;
+        if(since==0) return;
+        String v=minecraft(last);
+        final File log=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),"logs/latest.log"),folder=game(last);
+        final long after=Math.max(since,prefs.getLong("fine."+last,0)+1);
+        web.submit(()->{
+            Trouble found=Trouble.find(folder,log,after);
+            if(found!=null) runOnUiThread(()->{if(!isDestroyed()){trouble=found;update();}});
+        });
+    }
+    private void settled(){
+        String last=prefs.getString("last","");
+        if(trouble!=null) prefs.edit().putLong("fine."+last,trouble.at).apply();
+        trouble=null;update();
+    }
+    private void trouble(LinearLayout body){
+        final Trouble t=trouble;
+        if(t==null || !id.equals(prefs.getString("last",""))) return;
+        LinearLayout c=Ui.card(this);
+        Ui.pad(c,16,14);
+        LinearLayout top=Ui.row(this);
+        Ui.add(top,new Ui.Icon(this,"warning",Ui.RED),22,22,0,0,0,12,0);
+        Ui.add(top,Ui.line(this,t.title,16,Ui.BRIGHT,true),0,Ui.WRAP,1,0,0,8,0);
+        LinearLayout close=Ui.button(this,"close",null,0,Ui.TEXT,this::settled);
+        close.setContentDescription("Dismiss");
+        Ui.pad(close,10,0);
+        Ui.add(top,close,Ui.WRAP,36,0,0,0,0,0);
+        Ui.add(c,top,Ui.FILL,Ui.WRAP,0,0,0,0,6);
+        Ui.add(c,Ui.text(this,t.text,13.5f,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,12);
+        LinearLayout act=Ui.row(this);
+        if(t.missing!=null && Mods.blocked(t.missing,version)==null) Ui.add(act,Ui.button(this,"download","Install "+t.missing,Ui.ACCENT,Ui.ACCENT_INK,()->{
+            Mods.Project p=new Mods.Project();
+            p.id=p.slug=p.title=t.missing;p.summary=p.icon="";
+            type=0;settled();
+            install(p,t.missing+"/"+id);
+        }),Ui.WRAP,40,0,0,0,8,0);
+        else if(t.mod!=null && t.mod.file.isFile()) Ui.add(act,Ui.button(this,null,"Turn off "+t.mod.name,Ui.ACCENT,Ui.ACCENT_INK,()->{
+            if(!Mods.toggle(t.mod)) notifyUser("Could not change this mod.");
+            settled();
+        }),Ui.WRAP,40,0,0,0,8,0);
+        Ui.add(act,Ui.button(this,"log","Details",Ui.RAISED,Ui.BRIGHT,()->Ui.sheet(this,t.title,(box,d)->{
+            TextView words=Ui.text(this,t.report.length()>12000?t.report.substring(0,12000):t.report,11.5f,Ui.TEXT,false);
+            words.setTypeface(Typeface.MONOSPACE);words.setTextIsSelectable(true);
+            Ui.add(box,words,Ui.FILL,Ui.WRAP,0,0,0,0,0);
+            LinearLayout b=Ui.buttons(box);
+            Ui.add(b,Ui.button(this,"copy","Copy",Ui.RAISED,Ui.BRIGHT,()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Report",t.report))),Ui.WRAP,42,0,0,0,10,0);
+            Ui.add(b,Ui.button(this,null,"Close",Ui.ACCENT,Ui.ACCENT_INK,d::dismiss),Ui.WRAP,42,0,0,0,0,0);
+        })),Ui.WRAP,40,0,0,0,0,0);
+        Ui.add(c,act,Ui.FILL,Ui.WRAP,0,0,0,0,0);
+        Ui.add(body,c,Ui.FILL,Ui.WRAP,0,0,0,0,16);
     }
     private void empty(LinearLayout body,String icon,String title,String detail,String action,Runnable run){
         LinearLayout box=Ui.card(this);
@@ -1030,7 +1300,9 @@ public final class Home extends Activity {
     private Mods.Details about;
     private CharSequence story;
     private String missing;
+    private String origin="browse";
     private void open(Mods.Project p){
+        if(!page.equals("project")) origin=page;
         shown=p;about=null;story=null;missing=null;
         go("project");
         web.submit(()->{
@@ -1040,12 +1312,50 @@ public final class Home extends Activity {
             runOnUiThread(()->{
                 if(shown!=p) return;
                 about=found;story=words;
+                // Opened from an installed file, which knows less.
+                if(found!=null && p.summary.isEmpty()){p.title=found.title;p.slug=found.slug;p.summary=found.summary;p.icon=found.icon;p.downloads=found.downloads;}
                 if(found==null) missing="Could not reach Modrinth. Check your connection.";
                 if(page.equals("project")) update();
             });
         });
     }
-    private void leave(){returning=true;go("browse");}
+    /** Any build for this Minecraft, for when the newest one makes trouble. */
+    private void versionSheet(Mods.Project p){
+        final int what=type;
+        final String on=version,into=id;
+        final File mine=owned(p.id);
+        final Mods.Build have=mine==null?null:Mods.known(mine);
+        Ui.sheet(this,p.title+" for "+on,(box,d)->{
+            TextView wait=Ui.add(box,Ui.text(this,"Asking Modrinth…",14,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+            web.submit(()->{
+                List<Mods.Build> all=null;
+                try{all=Mods.builds(what,p.id,on);}catch(Exception e){}
+                final List<Mods.Build> list=all;
+                runOnUiThread(()->{
+                    if(!d.isShowing()) return;
+                    if(list==null || list.isEmpty()){wait.setText(list==null?"Could not reach Modrinth. Check your connection.":"No version for Minecraft "+on+".");return;}
+                    box.removeView(wait);
+                    for(Mods.Build b:list){
+                        LinearLayout r=Ui.row(this);
+                        boolean now=have!=null && have.id.equals(b.id);
+                        r.setBackground(Ui.pressable(this,now?Ui.ACCENT_SOFT:Ui.RAISED,12));
+                        Ui.pad(r,14,9);
+                        LinearLayout t=Ui.column(this);
+                        Ui.add(t,Ui.line(this,brief(b.number),14.5f,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,1);
+                        String when="";
+                        try{when="  ·  "+ago(java.time.Instant.parse(b.date).toEpochMilli());}catch(java.time.format.DateTimeParseException undated){}
+                        Ui.add(t,Ui.line(this,(b.type.isEmpty()?"":b.type.substring(0,1).toUpperCase(Locale.ROOT)+b.type.substring(1))+when,12,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+                        Ui.add(r,t,0,Ui.WRAP,1,0,0,8,0);
+                        if(now) Ui.add(r,new Ui.Icon(this,"check",Ui.ACCENT),20,20,0,0,0,0,0);
+                        r.setContentDescription("Version "+b.number);
+                        Ui.click(r,()->{d.dismiss();if(!now) install(p,p.id+"/"+into,()->Mods.install(what,b,on,new File(game(into),what==0?"mods":"resourcepacks")));});
+                        Ui.add(box,r,Ui.FILL,Ui.WRAP,0,0,0,0,8);
+                    }
+                });
+            });
+        });
+    }
+    private void leave(){returning=true;go(origin);}
     private void details(LinearLayout body){
         final Mods.Project p=shown;
         if(type!=1) identify(here(),type==0?version:null);
@@ -1062,6 +1372,7 @@ public final class Home extends Activity {
         Ui.add(name,Ui.line(this,p.title,wide?24:19,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,3);
         Ui.add(name,Ui.line(this,type==1?"Becomes its own instance":"For "+title(id),13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
         Ui.add(top,name,0,Ui.WRAP,1,0,0,12,0);
+        if(type!=1 && about!=null && (type!=0 || Mods.blocked(p.slug,version)==null)) Ui.add(top,Ui.button(this,null,"Versions",Ui.RAISED,Ui.BRIGHT,()->versionSheet(p)),Ui.WRAP,40,0,0,0,10,0);
         offer(top,p,wide);
         Ui.add(body,top,Ui.FILL,Ui.WRAP,0,0,0,0,14);
         Ui.add(body,Ui.text(this,p.summary,15,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,12);
@@ -1228,17 +1539,22 @@ public final class Home extends Activity {
     }
     private void install(Mods.Project p,String key){
         if(type==1){installPack(p);return;}
-        installing.add(key);update();
         final int what=type;
         final String on=version;
         final File folder=new File(game(id),what==0?"mods":"resourcepacks");
+        install(p,key,()->Mods.install(what,p.id,on,folder));
+    }
+    private void install(Mods.Project p,String key,Callable<Integer> work){
+        if(!installing.add(key)) return;
+        final int what=type;
+        update();
         // One at a time, so two installs never write the same dependency.
         worker.submit(()->{
             String message;boolean done=false;
             try{
-                int files=Mods.install(what,p.id,on,folder);
+                int files=work.call();
                 done=true;
-                message=p.title+" installed"+(files>1?" with "+(files-1)+" more it needs.":".")+(what==2?" Turn it on in Options, Resource Packs.":"");
+                message=p.title+" installed"+(files>1?" with "+(files-1)+" more it needs.":".")+(what==2?" Turn it on in the instance's Resource packs.":"");
             }catch(Exception e){message=p.title+": "+(e instanceof IOException && e.getMessage()!=null?e.getMessage():"could not be installed")+".";}
             final String text=message;final boolean ok=done;
             runOnUiThread(()->{
@@ -1534,12 +1850,12 @@ public final class Home extends Activity {
 
     // ---- Launch
     private String entering;
-    /** Start the chosen instance and, when one is named, go straight into that world. */
-    private void play(boolean demo,String world){
+    /** Start the chosen instance and, when a goal is given, go straight there: world:name or server:address. */
+    private void play(boolean demo,String goal){
         if(opening)return;
         if(busy){if(demo)cancel();else return;}
         if(!demo && (player==null||!player.active())){
-            entering=world;connect(auth.remembered(),true);return;
+            entering=goal;connect(auth.remembered(),true);return;
         }
         if(demo){opening=true;update();ClientActivity.demo(this,version,vr);return;}
         File dir=game(id),mods=modFolder();
@@ -1547,16 +1863,16 @@ public final class Home extends Activity {
         try{Mods.rest(dir,version);}
         catch(IOException e){notifyUser("Cannot prepare the game folder. Check free space.");return;}
         // ClientEntry reads this once.
-        File pick=new File(dir,"voxyquest-world");
+        File pick=new File(dir,"voxyquest-open");
         pick.delete();
-        if(world!=null) try(OutputStream out=new FileOutputStream(pick)){out.write(world.getBytes("UTF-8"));}
+        if(goal!=null) try(OutputStream out=new FileOutputStream(pick)){out.write(goal.getBytes("UTF-8"));}
             catch(IOException e){pick.delete();}
         opening=true;
-        prefs.edit().putLong("played."+id,System.currentTimeMillis()).apply();
+        prefs.edit().putLong("played."+id,System.currentTimeMillis()).putString("last",id).apply();
         update();
         ClientActivity.play(this,new String[]{dir.getPath(),version,player.name,player.id,player.token,"false"},vr);
     }
-    @Override protected void onResume(){super.onResume();opening=false;update();}
+    @Override protected void onResume(){super.onResume();opening=false;diagnose();update();}
     @Override protected void onDestroy(){
         generation++;
         if(prompt!=null)prompt.dismiss();

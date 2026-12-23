@@ -474,7 +474,7 @@ JAVA
   # This time the launcher names the world, and the game opens it without a tap.
   adb shell am force-stop dev.voxyquest.voxygles
   sleep 2
-  game "echo sodium > demo/voxyquest-resting; printf %s \"\$(ls demo/saves | head -1)\" > demo/voxyquest-world; rm -f client-timing client-history client-stage logs/latest.log"
+  game "echo sodium > demo/voxyquest-resting; printf %s \"world:\$(ls demo/saves | head -1)\" > demo/voxyquest-open; rm -f client-timing client-history client-stage logs/latest.log"
   adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
   sleep 3
   snapshot
