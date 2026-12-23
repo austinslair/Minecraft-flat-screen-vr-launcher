@@ -9,6 +9,7 @@ import java.net.URLEncoder;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.*;
 import org.json.*;
 
@@ -20,7 +21,7 @@ final class Mods {
     }
     static final class Installed {
         File file;
-        String id,name,version;
+        String id,name,version,icon; // The icon is a path inside the file.
         final Set<String> needs=new HashSet<>();
         boolean enabled;
     }
@@ -36,18 +37,26 @@ final class Mods {
     private static final String API="https://api.modrinth.com/v2/";
     // The hosts a Modrinth pack may name. Every file from them is checked by hash.
     private static final String[] HOSTS={"api.modrinth.com","cdn.modrinth.com","github.com","raw.githubusercontent.com","gitlab.com"};
-    private static HttpURLConnection open(String url) throws IOException {
+    private static HttpURLConnection open(String url) throws IOException {return open(url,null);}
+    private static HttpURLConnection open(String url,JSONObject ask) throws IOException {
         boolean known=false;
         for(String host:HOSTS) known|=url.startsWith("https://"+host+"/");
         if(!known) throw new IOException("Unexpected download address");
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         c.setConnectTimeout(12000);c.setReadTimeout(25000);
         c.setRequestProperty("User-Agent","VoxyQuest launcher");
+        if(ask!=null){
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type","application/json");
+            try(OutputStream out=c.getOutputStream()){out.write(ask.toString().getBytes("UTF-8"));}
+        }
         if(c.getResponseCode()!=200){int code=c.getResponseCode();c.disconnect();throw new IOException("The server answered "+code);}
         return c;
     }
-    private static byte[] read(String url,int limit) throws IOException {
-        HttpURLConnection c=open(url);
+    private static byte[] read(String url,int limit) throws IOException {return read(url,limit,null);}
+    /** With a question it is a POST, without one a GET. */
+    private static byte[] read(String url,int limit,JSONObject ask) throws IOException {
+        HttpURLConnection c=open(url,ask);
         try(InputStream in=c.getInputStream()){
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] buffer=new byte[16384];int n;
@@ -89,22 +98,155 @@ final class Mods {
         }
         return found;
     }
-    static Bitmap icon(String url){
+    static Bitmap icon(String url){return picture(url,220);}
+    static Bitmap picture(String url,int most){
+        try{return decode(read(url,3_000_000),most);}
+        catch(IOException missing){return null;}
+    }
+    /** The picture a mod brings in its own file. */
+    static Bitmap icon(Installed m){
+        if(m.icon==null) return null;
+        try(ZipFile zip=new ZipFile(m.file)){
+            ZipEntry entry=zip.getEntry(m.icon);
+            if(entry==null || entry.getSize()>3_000_000) return null;
+            return decode(bytes(zip,entry),220);
+        }catch(IOException unreadable){return null;}
+    }
+    private static byte[] bytes(ZipFile zip,ZipEntry entry) throws IOException {
+        try(InputStream in=zip.getInputStream(entry)){
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            byte[] buffer=new byte[8192];int n;
+            while((n=in.read(buffer))!=-1) out.write(buffer,0,n);
+            return out.toByteArray();
+        }
+    }
+    private static Bitmap decode(byte[] data,int most){
         try{
-            byte[] data=read(url,1_500_000);
             BitmapFactory.Options o=new BitmapFactory.Options();
             o.inJustDecodeBounds=true;
             BitmapFactory.decodeByteArray(data,0,data.length,o);
             o.inSampleSize=1;
-            while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>220) o.inSampleSize*=2;
+            while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>most) o.inSampleSize*=2;
             o.inJustDecodeBounds=false;
             return BitmapFactory.decodeByteArray(data,0,data.length,o);
-        }catch(IOException | RuntimeException missing){return null;}
+        }catch(RuntimeException missing){return null;}
+    }
+
+    // ---- One project
+    static final class Details {
+        String body,updated,license,slug;
+        int followers;
+        final List<String> topics=new ArrayList<>(),shots=new ArrayList<>();
+    }
+    static Details details(String project) throws Exception {
+        JSONObject o=new JSONObject(new String(read(API+"project/"+project,4_000_000),"UTF-8"));
+        Details d=new Details();
+        d.body=o.optString("body");d.slug=o.optString("slug",project);d.followers=o.optInt("followers");
+        d.updated=o.optString("updated");
+        JSONObject license=o.optJSONObject("license");
+        d.license=license==null?"":license.optString("id");
+        JSONArray topics=o.optJSONArray("categories"),shots=o.optJSONArray("gallery");
+        for(int i=0;topics!=null && i<topics.length();i++) if(!topics.getString(i).equals("fabric")) d.topics.add(topics.getString(i));
+        for(int i=0;shots!=null && i<shots.length() && i<8;i++) d.shots.add(shots.getJSONObject(i).optString("url"));
+        return d;
+    }
+
+    // ---- What Modrinth knows about the files on this headset
+    static final class Build {
+        String id,project,number,date,type;
+        Build(JSONObject o){
+            id=o.optString("id");project=o.optString("project_id");number=o.optString("version_number");
+            date=o.optString("date_published");type=o.optString("version_type");
+        }
+    }
+    private static final Build NONE=new Build(new JSONObject());
+    // By file, so a changed file is simply asked about again.
+    private static final Map<String,Build> KNOWN=new ConcurrentHashMap<>(),NEXT=new ConcurrentHashMap<>();
+    /** The same for a mod that is on and off. */
+    private static String key(File f){return f.getPath().replaceAll("[.]disabled$","")+"|"+f.length()+"|"+f.lastModified();}
+    static boolean unknown(File f,String version){return !KNOWN.containsKey(key(f)) || version!=null && !NEXT.containsKey(key(f)+version);}
+    /** The Modrinth project of a file, or null. */
+    static String project(File f){Build b=KNOWN.get(key(f));return b==null || b==NONE?null:b.project;}
+    /** A newer build of this file, or null. */
+    static Build newer(File f,String version){Build b=NEXT.get(key(f)+version);return b==NONE?null:b;}
+    private static String hash(File f) throws Exception {
+        MessageDigest hash=MessageDigest.getInstance("SHA-512");
+        try(InputStream in=new FileInputStream(f)){
+            byte[] buffer=new byte[65536];int n;
+            while((n=in.read(buffer))!=-1){
+                if(Thread.currentThread().isInterrupted()) throw new IOException("Stopped");
+                hash.update(buffer,0,n);
+            }
+        }
+        return hex(hash);
+    }
+    private static String hex(MessageDigest hash){
+        StringBuilder hex=new StringBuilder();
+        for(byte b:hash.digest()) hex.append(String.format(Locale.ROOT,"%02x",b));
+        return hex.toString();
+    }
+    private static JSONObject ask(String path,Collection<String> hashes,String version,String kind) throws Exception {
+        JSONObject q=new JSONObject().put("hashes",new JSONArray(hashes)).put("algorithm","sha512");
+        if(version!=null) q.put("loaders",new JSONArray().put("fabric")).put("game_versions",new JSONArray().put(version));
+        if(kind!=null) q.put("version_types",new JSONArray().put(kind));
+        return new JSONObject(new String(read(API+path,20_000_000,q),"UTF-8"));
+    }
+    /** Find out what these files are and, for mods, whether there is something newer for this Minecraft. */
+    static void ask(List<File> files,String version) throws Exception {
+        Map<String,String> keys=new LinkedHashMap<>(); // Hash to file.
+        List<String[]> all=new ArrayList<>();
+        for(File f:files) if(unknown(f,version)){
+            String key=key(f),hash=hash(f);
+            keys.put(hash,key);all.add(new String[]{hash,key});
+        }
+        if(keys.isEmpty()) return;
+        JSONObject now=ask("version_files",keys.keySet(),null,null);
+        Set<String> early=new LinkedHashSet<>();
+        for(String hash:keys.keySet()) if(now.has(hash) && !"release".equals(now.getJSONObject(hash).optString("version_type"))) early.add(hash);
+        JSONObject next=version==null?null:ask("version_files/update",keys.keySet(),version,"release");
+        // Someone on a beta also gets newer betas. Nobody is moved from a release to a beta.
+        JSONObject beta=version==null || early.isEmpty()?null:ask("version_files/update",early,version,null);
+        for(String[] f:all){
+            JSONObject mine=now.optJSONObject(f[0]);
+            KNOWN.put(f[1],mine==null?NONE:new Build(mine));
+            if(version==null) continue;
+            Build best=NONE;
+            if(mine!=null) for(JSONObject from:new JSONObject[]{next,beta}){
+                JSONObject o=from==null?null:from.optJSONObject(f[0]);
+                if(o==null) continue;
+                Build b=new Build(o);
+                if(!b.id.equals(mine.optString("id")) && b.date.compareTo(best==NONE?mine.optString("date_published"):best.date)>0) best=b;
+            }
+            NEXT.put(f[1]+version,best);
+        }
+    }
+    /** Replace a mod with its newer build. One that is off stays off. */
+    static void update(Installed m,Build next,String version) throws Exception {
+        File folder=m.file.getParentFile();
+        if(m.enabled) install(0,next.project,next.id,version,folder,new HashSet<>(),0,have(folder));
+        else{
+            JSONObject file=main(new JSONObject(new String(read(API+"version/"+next.id,2_000_000),"UTF-8")));
+            put(file,0,folder,".disabled");
+        }
+    }
+    /** The newest date of every project whose mod is on. Empty when that is not known. */
+    private static Map<String,String> have(File folder){
+        Map<String,String> have=new HashMap<>();
+        try{
+            List<File> files=new ArrayList<>();
+            for(Installed m:list(folder)) if(m.enabled) files.add(m.file);
+            ask(files,null);
+            for(File f:files){
+                Build b=KNOWN.get(key(f));
+                if(b!=null && b!=NONE) have.put(b.project,b.date);
+            }
+        }catch(Exception offline){}
+        return have;
     }
     /** Install the newest matching build with the mods it needs. Returns how many files were added. */
     static int install(int type,String project,String version,File folder) throws Exception {
         if(!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Could not create the folder");
-        return install(type,project,null,version,folder,new HashSet<>(),0);
+        return install(type,project,null,version,folder,new HashSet<>(),0,type==0?have(folder):new HashMap<>());
     }
     private static JSONObject build(int type,String project,String version) throws Exception {
         JSONArray versions=new JSONArray();
@@ -142,19 +284,19 @@ final class Mods {
                 if(Thread.currentThread().isInterrupted()) throw new IOException("Stopped");
                 hash.update(buffer,0,n);out.write(buffer,0,n);
             }
-            StringBuilder hex=new StringBuilder();
-            for(byte b:hash.digest()) hex.append(String.format(Locale.ROOT,"%02x",b));
-            if(!hex.toString().equalsIgnoreCase(sha512)) throw new IOException("Download was damaged. Try again");
+            if(!hex(hash).equalsIgnoreCase(sha512)) throw new IOException("Download was damaged. Try again");
         }catch(Exception e){target.delete();throw e;}
         finally{c.disconnect();}
     }
-    private static int install(int type,String project,String exact,String version,File folder,Set<String> seen,int depth) throws Exception {
+    private static int install(int type,String project,String exact,String version,File folder,Set<String> seen,int depth,Map<String,String> have) throws Exception {
         if(!seen.add(project) || depth>6) return 0;
         JSONObject build=null;
         if(exact!=null) try{
             build=new JSONObject(new String(read(API+"version/"+exact,2_000_000),"UTF-8"));
         }catch(IOException useNewest){}
         if(build==null) build=build(type,project,version);
+        // Keep a needed mod that is already here and not older.
+        if(depth>0 && have.containsKey(project) && have.get(project).compareTo(build.optString("date_published"))>=0) return 0;
         int added=0;
         JSONArray needs=type==0?build.optJSONArray("dependencies"):null;
         for(int i=0;needs!=null && i<needs.length();i++){
@@ -163,16 +305,21 @@ final class Mods {
             String slug=new JSONObject(new String(read(API+"project/"+need.getString("project_id"),2_000_000),"UTF-8")).optString("slug");
             if("Included".equals(blocked(slug,version))) continue;
             if(blocked(slug,version)!=null) throw new IOException("It needs "+slug+", which won't work with Voxy GLES");
-            added+=install(0,need.getString("project_id"),need.isNull("version_id")?null:need.optString("version_id"),version,folder,seen,depth+1);
+            added+=install(0,need.getString("project_id"),need.isNull("version_id")?null:need.optString("version_id"),version,folder,seen,depth+1,have);
         }
-        JSONObject file=main(build);
+        File made=put(main(build),type,folder,"");
+        KNOWN.put(key(made),new Build(build));
+        return added+1;
+    }
+    private static File put(JSONObject file,int type,File folder,String end) throws Exception {
         String name=file.getString("filename");
         if(!name.endsWith(type==0?".jar":".zip") || name.startsWith(".") || name.contains("/") || name.contains("\\") || name.contains(":"))
             throw new IOException("Unexpected file name");
         File part=new File(folder,"."+name+".part");
         fetch(file.getString("url"),part,file.getJSONObject("hashes").getString("sha512"));
-        place(part,new File(folder,name),type==0);
-        return added+1;
+        File target=new File(folder,name+end);
+        place(part,target,type==0);
+        return target;
     }
     /** Two copies of one mod stop Fabric from starting, so this replaces the older file. */
     static void place(File part,File target,boolean mod) throws IOException {
@@ -202,7 +349,18 @@ final class Mods {
         }
         return off;
     }
+    // Reading a hundred mod files takes a while, and every redraw of the page asks for them.
+    private static final Map<String,Installed> READ=new ConcurrentHashMap<>();
     static Installed describe(File file){
+        String key=file.getPath()+"|"+file.length()+"|"+file.lastModified();
+        Installed m=READ.get(key);
+        if(m==null){
+            if(READ.size()>2000) READ.clear();
+            READ.put(key,m=examine(file));
+        }
+        return m;
+    }
+    private static Installed examine(File file){
         Installed m=new Installed();
         m.file=file;
         m.enabled=file.getName().endsWith(".jar");
@@ -210,14 +368,23 @@ final class Mods {
         m.version="";
         try(ZipFile zip=new ZipFile(file)){
             ZipEntry entry=zip.getEntry("fabric.mod.json");
-            if(entry!=null && entry.getSize()<500_000) try(InputStream in=zip.getInputStream(entry)){
-                ByteArrayOutputStream out=new ByteArrayOutputStream();
-                byte[] buffer=new byte[8192];int n;
-                while((n=in.read(buffer))!=-1) out.write(buffer,0,n);
-                JSONObject info=new JSONObject(out.toString("UTF-8"));
+            if(entry!=null && entry.getSize()<500_000){
+                JSONObject info=new JSONObject(new String(bytes(zip,entry),"UTF-8"));
                 m.id=info.optString("id",null);
                 m.name=info.optString("name",m.name);
                 m.version=info.optString("version","");
+                // One path, or one for each size.
+                Object icon=info.opt("icon");
+                if(icon instanceof JSONObject){
+                    JSONObject sizes=(JSONObject)icon;
+                    int best=0;
+                    for(Iterator<String> k=sizes.keys();k.hasNext();){
+                        String size=k.next();
+                        int n=size.matches("[0-9]{1,4}")?Integer.parseInt(size):1;
+                        if(n>best){best=n;m.icon=sizes.optString(size);}
+                    }
+                }else if(icon instanceof String) m.icon=(String)icon;
+                if(m.icon!=null) m.icon=m.icon.replaceAll("^[.]?/","");
                 JSONObject depends=info.optJSONObject("depends");
                 if(depends!=null) for(Iterator<String> k=depends.keys();k.hasNext();) m.needs.add(k.next());
             }

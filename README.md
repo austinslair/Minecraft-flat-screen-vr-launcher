@@ -18,7 +18,8 @@ Play in a window or in full VR, with mods, modpacks and your own worlds.
 
 - **Window or VR.** Pick one before you press Play. VR uses [Vivecraft](https://www.vivecraft.org/), which is set up for you.
 - **13 Minecraft versions,** from 1.18.2 to 1.21.11, each with Fabric.
-- **Mods, modpacks and resource packs** from Modrinth, inside the launcher.
+- **Mods, modpacks and resource packs** from Modrinth, inside the launcher. Update all mods with one tap.
+- **Straight into your world.** Continue the last one from the launcher, back it up or copy a whole instance.
 - **Bring your own.** Import worlds, `.mrpack` files, and Prism or MultiMC instances.
 - **Its own renderer.** Voxy GLES draws Java Edition directly on the headset's graphics chip.
 - **Your look.** 12 themes, or mix your own color.

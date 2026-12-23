@@ -139,6 +139,14 @@ public final class ClientEntry {
             if(demo) args.add("--demo");
             java.util.Collections.addAll(args,"--version",version,"--gameDir",game.toString(),
                 "--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex"));
+            // A world picked in the launcher. Only for this start. Older versions have no such option.
+            Path pick=game.resolve("voxyquest-world");
+            if(Files.isRegularFile(pick)){
+                String world=Files.readString(pick);
+                Files.delete(pick);
+                if(!version.startsWith("1.18") && !version.startsWith("1.19") && Files.isRegularFile(game.resolve("saves").resolve(world).resolve("level.dat")))
+                    java.util.Collections.addAll(args,"--quickPlaySingleplayer",world);
+            }
             if(session==null) java.util.Collections.addAll(args,"--username","VoxyTest","--accessToken","0");
             else{
                 if(!demo && (session[2].isBlank() || !session[3].matches("[0-9a-fA-F]{32}") || session[4].isBlank()))
