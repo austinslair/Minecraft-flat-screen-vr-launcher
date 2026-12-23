@@ -53,6 +53,13 @@ public final class QuestLoop {
         if(task!=null && uploaded++==0) uploadStart=System.nanoTime();
         return task;
     }
+    /** For versions that hand everything over in one call. See named/QuestHeap.java. */
+    public static boolean mayUpload(){
+        if(!budgeting) return true;
+        if(uploaded>=64 || uploaded>0 && System.nanoTime()-uploadStart>=share(900_000L)) return false;
+        if(uploaded++==0) uploadStart=System.nanoTime();
+        return true;
+    }
     // Twice a minute in the exported log, to see on a headset what limits the frame rate.
     private static long told;
     private static void tell(net.minecraft.class_310 mc){

@@ -1,0 +1,40 @@
+    public static class_4604 begin(class_4604 own){
+        // Particles, dropped items and clouds have pictures of their own with "Fabulous!" graphics.
+        if(class_310.useShaderTransparency()){stage=OFF;again=false;given=null;return own;}
+        given=own;
+        return wide=start(own);
+    }
+    private static class_4604 given,wide;
+    /** The game finds what is in view first, and collects it a little later. */
+    public static class_4604 same(class_4604 own){return own==given?wide:own;}
+    // The hands and menus are collected with the mobs, and are new in every frame. So the mobs
+    // are drawn, or repeated, before those come along.
+    public static void mobs(class_11684 features){
+        sparks=null;
+        if(stage!=OFF) draw(features,0);
+    }
+    private static Runnable sparks;
+    public static void sparks(net.minecraft.client.renderer.state.level.ParticlesRenderState state,net.minecraft.client.renderer.SubmitNodeStorage nodes,net.minecraft.client.renderer.state.level.CameraRenderState camera){
+        state.submit(nodes,camera);
+        if(stage==OFF) return;
+        sparks=()->state.submit(nodes,camera);
+        draw(class_310.method_1551().field_1773.getFeatureRenderDispatcher(),1);
+    }
+    /** Behind water and glass, once those are drawn. */
+    public static void glass(class_11684 features){
+        features.renderTranslucentParticles();
+        if(sparks==null) return;
+        features.clearSubmitNodes();
+        sparks.run();
+        sparks=null;
+        draw(features,2);
+    }
+    private static void shapes(class_11684 features,int part){
+        if(part==0){features.renderAllFeatures();return;}
+        var buffers=class_310.method_1551().method_22940().method_23000();
+        if(part==1) features.renderSolidFeatures();
+        else{features.renderTranslucentFeatures();buffers.method_22993();features.renderTranslucentParticles();}
+        buffers.method_22993();
+        features.clearSubmitNodes();
+    }
+    private static class_4604 start(class_4604 own){

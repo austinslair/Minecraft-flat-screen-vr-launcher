@@ -44,7 +44,9 @@ if mc_version=='1.21.11':
 
 # These draw with Minecraft's own OpenGL. See renderer/client/classic.py.
 classic = ('1.18.2','1.19.2','1.19.4','1.20.1','1.20.4','1.20.6','1.21.1','1.21.3','1.21.4','1.21.5')
-if mc_version not in ('1.21.11','1.21.10','1.21.8',*classic):
+# These come with readable names, and need Java 25. See renderer/client/named.py.
+named = ('26.1.2',)
+if mc_version not in ('1.21.11','1.21.10','1.21.8',*classic,*named):
     raise ValueError('Unsupported GPU profile '+mc_version)
 manifest = json.loads(get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'))
 entry = next(v for v in manifest['versions'] if v['id']==mc_version)
@@ -59,7 +61,7 @@ jar = verified(client)
 (root/'client.jar').write_bytes(jar)
 (assets/'client.txt').write_text(client['url']+'\n'+hashlib.sha256(jar).hexdigest()+'\n')
 
-if mc_version in classic:
+if mc_version in (*classic,*named):
     # The app has one set of native LWJGL and JNA libraries. Use their Java halves everywhere.
     native = lambda lib: lib['name'].startswith(('org.lwjgl:','net.java.dev.jna:'))
     newest = json.loads(verified(next(v for v in manifest['versions'] if v['id']=='1.21.11')))
@@ -93,7 +95,7 @@ if 'client' in sys.argv[3:] and mc_version=='1.21.11':
         assert 'io/netty/channel/unix/UnixChannel.class' in unix.namelist()
         assert not any(n.endswith(('.so','.dll','.dylib')) for n in unix.namelist())
 
-mapping = verified(version['downloads']['client_mappings']).decode()
+mapping = '' if mc_version in named else verified(version['downloads']['client_mappings']).decode()
 (root/'client.map').write_text(mapping)
 symbols = {}
 classes = {'net.minecraft.SharedConstants':'version',
@@ -114,6 +116,8 @@ for line in mapping.splitlines():
         left, target = line.split(' -> ')
         if left.split()[-1].split(':')[0] == wanted[current]:
             symbols[current+'Member'] = target
+if mc_version in named:
+    symbols = {**{v:k for k,v in classes.items()},**{k+'Member':v.split('(')[0] for k,v in wanted.items()}}
 # The registries moved to a class of their own in 1.19.3.
 assert len(symbols)==len(classes)+len(wanted)-(2 if mc_version in ('1.18.2','1.19.2') else 0), symbols
 # Continuation lines in JAR manifests begin with one extra space.
@@ -130,6 +134,8 @@ for line in mapping.splitlines():
         key = name.split('.')[-1]
         if key in types and name.startswith('net.minecraft.'):
             symbols[key] = target
+if mc_version in named:
+    symbols['named']='true'
 if mc_version=='1.21.11':
     assert types <= symbols.keys()
 symbols['minecraftVersion']=mc_version

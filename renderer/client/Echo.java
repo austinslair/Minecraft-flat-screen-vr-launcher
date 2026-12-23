@@ -6,6 +6,8 @@ package dev.voxyquest.runtime;
  * The renderer notes the draws while this records, and repeats them. Render thread only.
  */
 public final class Echo {
+    /** The device's own encoder, where Minecraft wraps it. See named.py. */
+    public static Keeper keeper;
     /** A pass that can repeat the draws of a part, with everything moved by a matrix. */
     public interface Player{void replay(int part,float[] move);}
     public static final int PARTS=2;

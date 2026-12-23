@@ -687,7 +687,9 @@ struct Terrain {
         else if(!prepared(data,bytes,kind,s.sides)) shape(data,bytes,stride,kind,s.sides);
         if(kind==3) kind=0; // It may share buffers with other opaque sections.
         bytes=GLsizeiptr(scratch.size());
-        GLsizeiptr room=(bytes+UNIT-1)/UNIT*UNIT;
+        // Draws name their first vertex, so the vertices must fit in evenly.
+        const GLsizeiptr unit=light>=0 && UNIT%stride?UNIT*stride/4:UNIT;
+        GLsizeiptr room=(bytes+unit-1)/unit*unit;
         if(room>ARENA) return -1;
         int found=-1;
         for(size_t i=0;i<arenas.size() && found<0;i++) if(place(*arenas[i],kind,room,s)) found=int(i);

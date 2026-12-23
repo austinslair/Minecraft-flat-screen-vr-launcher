@@ -20,6 +20,7 @@ tag=mc+'-1.3.19'
 filename='vivecraft-'+tag+'-fabric.jar'
 mod_url=f'https://github.com/Vivecraft/VivecraftMod/releases/download/{tag}/{filename}'
 mod_hash,mapping_hash={
+    '26.1.2':('6b080e56f96577514ad0c5fd019a7ce05e9c971b3f3336b5f2e1b737fe63b4d3',None),
     '1.18.2':('e2341d34b2330fa882b28c45a4f2239ae74ad6a69816d70c56b8c5a3ca914daa','fc9863bf2f3e93478b24f1c71c2ce316ebd9f768f408ab3a25cd575bf31340df'),
     '1.19.2':('87d9c808b1120fa16d2993fd9d64b68fcc7b83892836252d59a7d108b983e805','0f5dc71d6d24ec0f573953d005a66b0b2e02a85cc0302231e95c5e1a681f2767'),
     '1.19.4':('afda84e28addfd53143880ac6c9f958be84b8a9b7a569e9dbbb58b6efae386fe','b50ac85a813e42b49deb127214643494dc9b434e637df737149a0a82c392e364'),
@@ -46,14 +47,25 @@ with zipfile.ZipFile(mod) as z:
     assert meta['id']=='vivecraft' and '1.3.19' in meta['version']
     for cls in ['VRState','provider/MCVR','provider/VRRenderer','VRTextureTarget']:
         z.getinfo('org/vivecraft/client_vr/'+cls+'.class')
-url=f'https://maven.fabricmc.net/net/fabricmc/intermediary/{mc}/intermediary-{mc}-v2.jar'
+# Minecraft 26 has readable names. The sources are translated with the lists for 1.21.11.
+named=mapping_hash is None
+if named: mapping_hash='f45b9530d0becae596fd48743e3ee1733cc2cdc69128cdb7d8d3571de163ab87'
+listed='1.21.11' if named else mc
+url=f'https://maven.fabricmc.net/net/fabricmc/intermediary/{listed}/intermediary-{listed}-v2.jar'
 data=fetch(url)
 if hashlib.sha256(data).hexdigest()!=mapping_hash:
     raise ValueError('Unexpected intermediary mappings')
-print('Fabric mappings',mc,hashlib.sha256(data).hexdigest(),flush=True)
+print('Fabric mappings',listed,hashlib.sha256(data).hexdigest(),flush=True)
 (root/'mapping.jar').write_bytes(data)
 with zipfile.ZipFile(root/'mapping.jar') as z:
     (root/'map.tiny').write_bytes(z.read('mappings/mappings.tiny'))
+if named:
+    manifest=json.loads(fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'))
+    for step in ('version','names'):
+        info=next(v for v in manifest['versions'] if v['id']==listed) if step=='version' else json.loads(data)['downloads']['client_mappings']
+        data=fetch(info['url'])
+        if hashlib.sha1(data).hexdigest()!=info['sha1']: raise ValueError('Unexpected names')
+    (root/'names.map').write_bytes(data)
 url='https://maven.fabricmc.net/net/fabricmc/tiny-remapper/0.11.2/tiny-remapper-0.11.2-fat.jar'
 data=fetch(url)
 if hashlib.sha256(data).hexdigest()!='0376b17b92f858956e018da672affb5485c18085db681f9547664996e82b6688':
@@ -69,7 +81,8 @@ if kept:
     digest=hashlib.sha256()
     for part in (root.parent/'client.jar',root/'map.tiny',root/'remap.jar'): digest.update(hashlib.sha256(part.read_bytes()).digest())
     kept=Path(kept if mc=='1.21.11' else kept+'-older')/(digest.hexdigest()+'.jar')
-if kept and kept.is_file(): shutil.copyfile(kept,root/'mc.jar')
+if named: shutil.copyfile(root.parent/'client.jar',root/'mc.jar')
+elif kept and kept.is_file(): shutil.copyfile(kept,root/'mc.jar')
 else:
     remap(root.parent/'client.jar',root/'mc.jar')
     if kept:
@@ -104,6 +117,7 @@ with (root.parent/'client.mf').open('a') as mf:
 assets=root.parent/'assets'
 (assets/'fabric.txt').write_text(''.join('fabric/'+line+'\n' for line in manifest)+
     f'vivecraft.jar {mod_url} {mod_hash}\n')
+if named: sys.exit()
 props=root.parent/'client.properties'
 window=next(line.split('=')[1] for line in props.read_text().splitlines() if line.startswith('window='))
 mapped={}

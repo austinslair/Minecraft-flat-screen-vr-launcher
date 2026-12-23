@@ -43,7 +43,8 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
         int vertex,index,bytes,base,first,count,instances;
         long ownVertex,ownIndex;
     }
-    @SuppressWarnings("unchecked") final List<Note>[] notes=new List[]{new ArrayList<Note>(),new ArrayList<Note>()};
+    @SuppressWarnings("unchecked") final List<Note>[] notes=new List[Echo.PARTS];
+    {for(int i=0;i<notes.length;i++) notes[i]=new ArrayList<>();}
     private final int[] notesOf=new int[Echo.PARTS];
     List<Note> notes(int part){
         if(notesOf[part]!=Echo.turn[part]){
