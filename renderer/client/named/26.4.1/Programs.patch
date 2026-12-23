@@ -1,5 +1,14 @@
 --- a/Programs.java
 +++ b/Programs.java
+@@ -178,7 +178,7 @@
+         source=source.replaceAll("linear_fog_value\\((?!\\s*float\\s)([^,;]+),([^,;]+),([^);]+)\\)",
+                 "linear_fog_value(float($1),float($2),float($3))");
+         if(source.contains("ivec2 uv"))
+-            source=source.replaceAll("\\buv\\s*/\\s*256[.]0","vec2(uv) / 256.0");
++            source=source.replaceAll("\\buv\\s*/\\s*(25[56][.]0)","vec2(uv) / $1");
+         if(source.contains("CameraBlockPos"))
+             source=source.replaceAll("ChunkPosition\\s*-\\s*CameraBlockPos","vec3(ChunkPosition - CameraBlockPos)");
+         // Shared section buffers keep the section's slot above the light value.
 @@ -211,6 +211,8 @@
      // Prefer the client provider, then resolve built-in shaders in the verified JAR.
      private static String shader(com.mojang.blaze3d.pipeline.ShaderSource source,net.minecraft.resources.Identifier key,ShaderType type) throws java.io.IOException {
