@@ -99,6 +99,8 @@ public final class QuestCull {
     }
     private static final boolean SEARCH_ALWAYS=Boolean.getBoolean("voxy.searchAlways");
     private static void remember(class_4604 own){placed=own!=null && own.getClass()==class_4604.class && place(own,at);}
+    /** The same for versions that have a mark instead of a call. */
+    public static boolean again(boolean already){return moved() || already;}
     /** In place of the call that makes Minecraft search again. */
     public static void search(Object graph,String method) throws Throwable {
         if(!moved()) return;

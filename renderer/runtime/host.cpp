@@ -97,6 +97,15 @@ string launch(const string& root,const string& home,const string& natives,std::v
         // the game allocates. The heap is nearly empty then.
         "-XX:MetaspaceSize=192m",smooth?"-XX:ShenandoahInitFreeThreshold=30":"-XX:+UseTLAB"};
     for(auto& option:collector) flags.push_back({option.data(),nullptr});
+    // Most of what the game makes is garbage a moment later. Since Java 25 the collector can clean
+    // up only the new part, and does its work in less than half the time, on cores the game needs.
+    string young="-XX:ShenandoahGCMode=generational";
+    if(auto file=smooth?std::fopen((home+"/release").c_str(),"r"):nullptr){
+        char line[512];
+        while(std::fgets(line,sizeof(line),file))
+            if(!std::strncmp(line,"JAVA_VERSION=\"",14) && std::atoi(line+14)>=25){flags.push_back({young.data(),nullptr});break;}
+        std::fclose(file);
+    }
     // One C1 and two C2 threads. A single C2 thread left most of startup
     // running slow code. They sleep once the game is compiled.
     // Minecraft, Fabric and mods load thousands of classes. Skip verifying each one,

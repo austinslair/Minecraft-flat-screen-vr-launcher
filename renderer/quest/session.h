@@ -33,7 +33,7 @@ struct SessionLog {
         file=std::fopen(path.c_str(),"w");
     }
     template<class... Args> void write(const char* format, Args... args) {
-        char line[384];
+        char line[512];
         std::snprintf(line,sizeof(line),format,args...);
         double seconds=std::chrono::duration<double>(Clock::now()-start).count();
         __android_log_print(ANDROID_LOG_INFO,"VoxyStereo","%.3f %s",seconds,line);

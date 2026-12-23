@@ -373,6 +373,13 @@ public final class VivecraftHooks implements ClassFileTransformer {
                                 "requestFromSettings","(Z)V",false);
                             return;
                         }
+                        // Until 1.20.1 Vivecraft sets the game's own mark that all chunks need a search. See QuestCull.
+                        if(world && method.endsWith("$alwaysUpdateCull") && op==Opcodes.PUTFIELD && owner.equals(name) && descriptor.equals("Z")){
+                            super.visitInsn(Opcodes.POP);
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitFieldInsn(Opcodes.GETFIELD,owner,field,descriptor);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestCull","again","(Z)Z",false);
+                        }
                         super.visitFieldInsn(op,owner,field,descriptor);
                     }
                     @Override public void visitTypeInsn(int op,String owner){

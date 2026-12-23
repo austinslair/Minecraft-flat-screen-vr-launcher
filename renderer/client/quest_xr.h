@@ -214,14 +214,24 @@ struct LiveSession : Session<LiveSession> {
     // Each eye has its own ordinary 2D image and independent acquisition index.
     // Acquire after rendering so a loading tick never holds a compositor image.
     int glErrors=0;
+    // For the log. A long frame may have worked, waited for a picture, or not had a core.
+    double waited=0,worked=0,workBegun=0,reportedWait=0,reportedWork=0;
+    unsigned missed=0; // Frames that took longer than one refresh.
+    static double spent(){
+        timespec t{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t);
+        return t.tv_sec*1e3+t.tv_nsec/1e6;
+    }
     bool copyEye(unsigned eye){
         auto swap=eyes[eye];
         uint32_t index=0;
         XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+        const auto asked=std::chrono::steady_clock::now();
         CHECK(xrAcquireSwapchainImage(swap,&acquire,&index));
         XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
         wait.timeout=XR_INFINITE_DURATION;
         CHECK(xrWaitSwapchainImage(swap,&wait));
+        waited+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-asked).count();
         bool ok=index<images[eye].size();
         if(ok){
             jlong frame=textures[eye];
@@ -259,6 +269,7 @@ struct LiveSession : Session<LiveSession> {
         XrFrameBeginInfo begin{XR_TYPE_FRAME_BEGIN_INFO};
         if(XR_FAILED(xrBeginFrame(session,&begin))) return false;
         begun=std::chrono::steady_clock::now();
+        workBegun=spent();
         gpuTime.begin();
         pollControls();
         pending=true;
@@ -324,16 +335,17 @@ struct LiveSession : Session<LiveSession> {
         reported=now;
         auto stats=pacing.report();
         double frames=cpuFrames-reportedFrames;
-        INFO("%d Hz, %.1f frames/s, %dx%d per eye, p95 %.1f ms, max %.1f ms, CPU %.1f ms, GPU %.1f ms, levels %s/%s, "
+        INFO("%d Hz, %.1f frames/s, %dx%d per eye, p95 %.1f ms, max %.1f ms, CPU %.1f ms (working %.1f, waiting for a picture %.1f, %.0f%% too long), GPU %.1f ms, levels %s/%s, "
              "foveation %d, heat %d (%.2f), Super Resolution %s, %.0fk triangles, %.0fk with holes, %.0f terrain draws",
              currentHz(),stats.pairs/seconds,w,h,stats.p95,stats.maximum,
-             frames>0?(cpuTotal-reportedCpu)/frames:0.,gpuMs,governor.cpu.high?"high":"low",governor.gpu.high?"high":"low",
+             frames>0?(cpuTotal-reportedCpu)/frames:0.,frames>0?(worked-reportedWork)/frames:0.,frames>0?(waited-reportedWait)/frames:0.,
+             frames>0?missed*100/frames:0.,gpuMs,governor.cpu.high?"high":"low",governor.gpu.high?"high":"low",
              foveation.level(),heat.status(),heat.headroom(),filterActive?"on":"off",
              frames>0?(current->terrain.triangles[0]-drawn[0])/frames/1000:0.,frames>0?(current->terrain.triangles[1]-drawn[1])/frames/1000:0.,
              frames>0?(current->terrain.calls-drawCalls)/frames:0.);
         drawCalls=current->terrain.calls;
         std::copy_n(current->terrain.triangles,2,drawn);
-        reportedCpu=cpuTotal;reportedFrames=cpuFrames;
+        reportedCpu=cpuTotal;reportedFrames=cpuFrames;reportedWait=waited;reportedWork=worked;missed=0;
     }
     bool finishPair(bool pair){
         pending=false;
@@ -388,7 +400,10 @@ struct LiveSession : Session<LiveSession> {
         current->state={};
         current->endFrame();
         if(pair && ok && outcome==XR_SUCCESS){
-            cpuTotal+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begun).count();
+            const double took=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begun).count();
+            cpuTotal+=took;
+            worked+=spent()-workBegun;
+            missed+=took>refresh;
             cpuFrames++;
             judge();
             report();

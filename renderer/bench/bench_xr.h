@@ -38,6 +38,7 @@ void benchPicture(){
 }
 }
 extern "C" {
+void traceFrame() __attribute__((weak)); // From a library that counts calls, if one is loaded first.
 JNIEXPORT void JNICALL GPU(worldBoost)(JNIEnv*,jclass,jboolean){}
 JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv*,jclass){return false;}
 JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){}
@@ -135,6 +136,7 @@ JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     benchPicture();
     current->state={};
     current->endFrame();
+    if(traceFrame) traceFrame();
     if(!benchLog) benchLog=std::fopen("frames.csv","w");
     if(benchLog) std::fprintf(benchLog,"%lld,%lld,%lld,%llu,%llu\n",(long long)start,(long long)(benchClock(CLOCK_MONOTONIC)-start),(long long)(benchClock(CLOCK_THREAD_CPUTIME_ID)-cpu),
         (unsigned long long)current->terrain.calls,(unsigned long long)current->terrain.triangles[0]);

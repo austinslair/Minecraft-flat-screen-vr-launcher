@@ -1372,14 +1372,12 @@ extern "C" JNIEXPORT void JNICALL GPU(releaseProgram)(JNIEnv*,jclass,jint id){
 
 extern "C" {
 JNIEXPORT jlong JNICALL GPU(fence)(JNIEnv*,jclass){
-    return reinterpret_cast<jlong>(glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0));
+    return current?current->clock.promise():0;
 }
 JNIEXPORT jint JNICALL GPU(waitFence)(JNIEnv*,jclass,jlong sync,jlong timeout){
-    return glClientWaitSync(reinterpret_cast<GLsync>(sync),GL_SYNC_FLUSH_COMMANDS_BIT,timeout);
+    return current?current->clock.await(uint64_t(sync)/2,timeout>0?uint64_t(timeout):0):GL_WAIT_FAILED;
 }
-JNIEXPORT void JNICALL GPU(deleteFence)(JNIEnv*,jclass,jlong sync){
-    glDeleteSync(reinterpret_cast<GLsync>(sync));
-}
+JNIEXPORT void JNICALL GPU(deleteFence)(JNIEnv*,jclass,jlong){}
 JNIEXPORT jboolean JNICALL GPU(blit)(JNIEnv*,jclass,jint src,jint dst,jint srcLevel,jint dstLevel,jint sx,jint sy,
                                       jint dx,jint dy,jint w,jint h,jboolean depth){
     if(!current) return false;

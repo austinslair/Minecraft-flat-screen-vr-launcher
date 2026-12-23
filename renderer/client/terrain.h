@@ -40,8 +40,22 @@ struct FrameClock {
     void end(){
         // A driver that cannot make a fence only stops reuse until a later one.
         if(auto sync=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0)) fences.emplace_back(now,sync);
-        now++;
+        now++;asked=0;
         poll();
+    }
+    // The game asks for about twenty fences in each frame, and every one goes to the driver.
+    // The one at the end of the frame tells the same a moment later.
+    int asked=0;
+    int64_t promise(){
+        if(++asked>200) end(); // Nothing is shown, so no frame ends.
+        return int64_t(now)*2+1; // Odd, unlike a pointer.
+    }
+    GLenum await(uint64_t frame,uint64_t nanos){
+        if(frame<=done) return GL_ALREADY_SIGNALED;
+        if(!nanos) return GL_TIMEOUT_EXPIRED;
+        if(frame>=now) end();
+        for(auto& f:fences) if(f.first>=frame) return glClientWaitSync(f.second,GL_SYNC_FLUSH_COMMANDS_BIT,nanos);
+        return frame<=done?GL_ALREADY_SIGNALED:GL_TIMEOUT_EXPIRED;
     }
 };
 constexpr GLbitfield PERSISTENT=0x0040,COHERENT=0x0080; // GL_EXT_buffer_storage
