@@ -53,12 +53,12 @@ test -s "$lib/libjnidispatch.so"
 curl -fsSL --retry 3 "$base/LICENSE" -o "$dst/assets/licenses/JNA.txt"
 cp /usr/share/common-licenses/Apache-2.0 "$dst/assets/licenses/Apache-2.0.txt"
 sed -i '1iPremain-Class: dev.voxyquest.runtime.ClientPlatform' "$dst/client.mf"
-javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,Preload,Warmup,Workers,VivecraftHooks,ModHooks,GlBridge,Gles,SectionDraws}.java
+javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,Preload,Warmup,Workers,VivecraftHooks,ModHooks,GlBridge,Gles,SectionDraws,Echo}.java
 javac --release 21 -proc:none -cp "$dst/classes:$dst/client.jar:$dst/libraries/*" -d "$dst/classes/device" renderer/client/{VoxyDevice,Transfers,Programs,Pass}.java
 (
     vr="$dst/vivecraft"
     python3 renderer/client/vivecraft/resolve.py "$dst"
-    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestEyes,QuestGraphics,QuestFrame,QuestProvider,QuestItems,QuestTerrain,QuestCull,TouchInput,PoseTest}.java renderer/client/vivecraft/QuestRenderer.java renderer/client/QuestLoop.java
+    javac --release 21 -proc:none -cp "$dst/classes:$vr/mc.jar:$vr/vivecraft.jar:$vr/loader/*:$dst/libraries/*" -d "$vr/classes" renderer/client/vivecraft/{QuestStartup,QuestEyes,QuestGraphics,QuestFrame,QuestProvider,QuestItems,QuestTerrain,QuestCull,QuestEcho,QuestTicks,TouchInput,PoseTest}.java renderer/client/vivecraft/QuestRenderer.java renderer/client/QuestLoop.java
     javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$vr/loader/*" -d "$vr/check" renderer/client/{FabricCheck,VivecraftHooks}.java
     echo 'Premain-Class: dev.voxyquest.runtime.VivecraftHooks' > "$vr/check.mf"
     jar cfm "$vr/check.jar" "$vr/check.mf" -C "$vr/check" .

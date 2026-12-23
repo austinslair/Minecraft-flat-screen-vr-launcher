@@ -80,8 +80,20 @@ public final class QuestLoop {
     private static long lit,frameStart,frameTime,joined;
     private static java.lang.ref.WeakReference<Object> world=new java.lang.ref.WeakReference<>(null);
     private static volatile boolean smoothing;
-    /** A budget for a frame at 120 Hz. Slower frames get more, so the same work is done per second. */
-    private static long share(long budget){return Math.max(budget,(long)(budget*(frameTime/8_333_333.)));}
+    /**
+     * A budget for a frame at 120 Hz. Slower frames get more, so the same work is done per
+     * second. But not without end: then one slow frame would make the next even slower.
+     */
+    // Each kind of postponed work has its budget. When everything happens at once they still have
+    // to fit into one frame together. The rest waits.
+    private static long spent;
+    private static int spentIn;
+    private static long room(long budget){
+        if(spentIn!=frames){spentIn=frames;spent=0;}
+        return Math.max(300_000L,Math.min(share(budget),share(3_500_000L)-spent));
+    }
+    private static void spend(long time){spent+=time;}
+    private static long share(long budget){return (long)(budget*Math.max(1,Math.min(2,frameTime/8_333_333.)));}
     private static long lightStart;
     private static int lightFrame=-1,lightsDone,lightsDue;
     public static Object nextLight(java.util.Deque<?> queue){
@@ -102,20 +114,88 @@ public final class QuestLoop {
         long now=System.nanoTime();
         if(smoothing && now-lit<25_000_000L) return 0;
         lit=now;
-        return engine.method_15516();
+        lighting=smoothing;
+        try{return engine.method_15516();}finally{lighting=false;}
     }
+    // A big hole changes the light of a hundred thousand blocks at once. That was one frame of
+    // half a second. Work through them in portions, each of which leaves the light complete.
+    private static boolean lighting;
+    private static int taken;
+    private static long portionStart,portionRoom;
+    // What is still to do, for the blocks' light and the sky's. Taking a part out of the set
+    // itself leaves it lopsided, and adding to it then takes ages.
+    private static final class Waiting {
+        // One column of chunks after the other. In any other order every portion touched every
+        // chunk, and all of them were built again each time.
+        final it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<it.unimi.dsi.fastutil.longs.LongArrayList> columns=new it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<>();
+        int size;
+        void add(long block){
+            long column=(block>>42)<<32|(block<<26>>42)&0xffffffffL; // x and z of 16 blocks, from their packed place.
+            var list=columns.get(column);
+            if(list==null) columns.put(column,list=new it.unimi.dsi.fastutil.longs.LongArrayList());
+            list.add(block);size++;
+        }
+        long[] take(int count){
+            var out=new long[count];
+            for(int at=0;at<count;){
+                var list=columns.get(columns.firstLongKey());
+                int n=Math.min(count-at,list.size()),from=list.size()-n;
+                list.getElements(from,out,at,n);
+                list.size(from);
+                if(from==0) columns.removeFirst();
+                at+=n;
+            }
+            size-=count;
+            return out;
+        }
+        int portion=256; // The sky's light takes several times as long.
+    }
+    private static final java.util.Map<Object,Waiting> waitingLight=new java.util.IdentityHashMap<>();
+    private static Waiting measured;
+    private static Object lightWorld;
+    public static it.unimi.dsi.fastutil.longs.LongIterator changed(it.unimi.dsi.fastutil.longs.LongOpenHashSet blocks){
+        if(Thread.currentThread()!=renderer) return blocks.iterator();
+        taken=0;measured=null;
+        if(client==null) return blocks.iterator();
+        Object world=((net.minecraft.class_310)client).field_1687;
+        if(world!=lightWorld){lightWorld=world;waitingLight.clear();}
+        measured=waitingLight.computeIfAbsent(blocks,k->new Waiting());
+        var waiting=measured;
+        if(waiting.size==0 && (!lighting || blocks.size()<=measured.portion)){portionRoom=room(1_500_000L);portionStart=System.nanoTime();taken=blocks.size();return blocks.iterator();}
+        for(var i=blocks.iterator();i.hasNext();) waiting.add(i.nextLong());
+        portionRoom=room(1_500_000L);
+        portionStart=System.nanoTime();
+        taken=lighting?Math.min(measured.portion,waiting.size):waiting.size;
+        return it.unimi.dsi.fastutil.longs.LongIterators.wrap(waiting.take(taken));
+    }
+    /** The portion is done. The next one is as large as the time allows. */
+    public static void lightDone(){
+        if(!lighting || Thread.currentThread()!=renderer || measured==null) return;
+        long time=Math.max(1000,System.nanoTime()-portionStart);
+        spend(time);
+        if(taken<64) return;
+        measured.portion=(int)Math.max(64,Math.min(4096,Math.min(measured.portion*1.3,(double)taken*portionRoom/time)));
+    }
+    public static int frame(){return frames;}
+    public static boolean smooth(){return smoothing;}
     // The server sends chunks in batches. Reading a whole batch took longer than a frame.
     // The order stays, and a queue that does not empty gets more time.
     private static Thread renderer;
     private static int packetFrame=-1;
-    private static long packetStart,packetsEmpty;
+    private static long packetStart,packetsEmpty,packetRoom;
     public static boolean packetsDone(java.util.Queue<?> queue){
         boolean done=queue.isEmpty();
         if(!smoothing || Thread.currentThread()!=renderer) return done;
         long now=System.nanoTime();
-        if(done){packetsEmpty=now;return true;}
-        if(packetFrame!=frames){packetFrame=frames;packetStart=now;return false;}
-        return now-packetStart>(now-packetsEmpty<300_000_000L?share(1_200_000L):share(4_000_000L)) && chunkNext(queue);
+        if(done && changes==null){packetsEmpty=now;return true;}
+        if(packetFrame!=frames){packetFrame=frames;packetStart=now;packetRoom=now-packetsEmpty<300_000_000L?room(1_200_000L):room(3_000_000L);}
+        // Nothing may overtake a section that is only half changed.
+        if(changes!=null && change()){spend(System.nanoTime()-packetStart);return true;}
+        if(queue.isEmpty()) return true;
+        if(now==packetStart) return false;
+        if(now-packetStart<=packetRoom || !chunkNext(queue)) return false;
+        spend(now-packetStart);
+        return true;
     }
     // Only ever stop in front of a chunk. A teleport and the floor placed under it in the
     // same server tick must arrive together, or the player falls through.
@@ -129,8 +209,97 @@ public final class QuestLoop {
                 method.setAccessible(true);
                 packet=method;
             }
-            return packet.invoke(next) instanceof net.minecraft.class_2672;
+            Object what=packet.invoke(next);
+            return what instanceof net.minecraft.class_2672 || what instanceof net.minecraft.class_2637 changes && away(changes);
         }catch(ReflectiveOperationException | RuntimeException unknown){return false;}
+    }
+    // Thousands of blocks in one section take 10 ms. Away from the player they come in portions.
+    private static net.minecraft.class_2637 changes;
+    private static java.util.function.BiConsumer<net.minecraft.class_2338,net.minecraft.class_2680> changeOne;
+    private static Object changesWorld;
+    private static int changeNext;
+    private static java.lang.reflect.Field changedCells,changedStates;
+    /** In place of changing all blocks of a section. */
+    public static void change(net.minecraft.class_2637 all,java.util.function.BiConsumer<net.minecraft.class_2338,net.minecraft.class_2680> one){
+        try{
+            if(changedCells==null){
+                var states=net.minecraft.class_2637.class.getDeclaredField("field_26347");
+                var cells=net.minecraft.class_2637.class.getDeclaredField("field_26346");
+                states.setAccessible(true);cells.setAccessible(true);
+                changedStates=states;changedCells=cells;
+            }
+            if(smoothing && changes==null && Thread.currentThread()==renderer){
+                boolean later=away(all);
+                changes=all;changeOne=one;changeNext=0;changesWorld=((net.minecraft.class_310)client).field_1687;
+                do change(); while(!later && changes!=null);
+                return;
+            }
+        }catch(ReflectiveOperationException e){changes=null;}
+        all.method_30621(one);
+    }
+    /** One portion. True when more is left and the time is up. */
+    private static boolean change(){
+        if(((net.minecraft.class_310)client).field_1687!=changesWorld){changes=null;return false;}
+        long end=Math.max(System.nanoTime()+200_000L,packetStart+packetRoom);
+        boolean complete=false;
+        try{
+            var cells=(short[])changedCells.get(changes);
+            var states=(net.minecraft.class_2680[])changedStates.get(changes);
+            var at=(net.minecraft.class_4076)changedAt.get(changes);
+            var pos=new net.minecraft.class_2338.class_2339();
+            burst=at;seen=0;
+            while(changeNext<cells.length){
+                short cell=cells[changeNext];
+                changeOne.accept(pos.method_10103(at.method_30554(cell),at.method_30555(cell),at.method_30556(cell)),states[changeNext]);
+                if((++changeNext&63)==0 && changeNext<cells.length && System.nanoTime()>end) return complete=true;
+            }
+            return false;
+        }catch(IllegalAccessException e){throw new IllegalStateException(e);
+        }finally{burst=null;if(!complete) changes=null;}
+    }
+    // Every changed block marks the sections it touches for a rebuild, twice over 27 blocks.
+    // Within one packet it is always the same few sections.
+    private static net.minecraft.class_4076 burst;
+    private static long seen;
+    private static boolean inBurst(net.minecraft.class_2338 p){
+        return burst!=null && p.method_10263()>>4==burst.method_18674() && p.method_10264()>>4==burst.method_18683() && p.method_10260()>>4==burst.method_18687();
+    }
+    private static int side(int v){v&=15;return v==0?0:v==15?2:1;}
+    public static void blockChanged(net.minecraft.class_761 view,net.minecraft.class_1922 level,net.minecraft.class_2338 p,net.minecraft.class_2680 was,net.minecraft.class_2680 is,int flags){
+        if(inBurst(p)){
+            long bit=1L<<side(p.method_10263())+3*side(p.method_10264())+9*side(p.method_10260())+((flags&8)!=0?27:0);
+            if((seen&bit)!=0) return;
+            seen|=bit;
+        }
+        view.method_8570(level,p,was,is,flags);
+    }
+    /** The same sections as above, which always follows. */
+    public static void blockLooks(net.minecraft.class_761 view,net.minecraft.class_2338 p,net.minecraft.class_2680 was,net.minecraft.class_2680 is){
+        if(!inBurst(p)) view.method_21596(p,was,is);
+    }
+    /** On the thread that built these: the part of an upload that needs no GPU. */
+    public static void prepare(java.util.Map<net.minecraft.class_11515,net.minecraft.class_9801> layers){
+        if(!PREPARE || Thread.currentThread()==renderer) return;
+        for(var layer:layers.entrySet()){
+            String name=layer.getKey().method_72022();
+            var data=layer.getValue().method_60818().slice();
+            if(data.isDirect()) Gles.prepareSection(data,32,name.contains("translucent")?1:name.contains("cutout")?3:0);
+        }
+    }
+    private static final boolean PREPARE=!Boolean.getBoolean("voxy.separateSections") && QuestLoop.class.getResource("/net/irisshaders/iris/Iris.class")==null;
+    // Many blocks changed at once, in a section that the player does not touch.
+    private static java.lang.reflect.Field changedAt;
+    private static boolean away(net.minecraft.class_2637 changes) throws ReflectiveOperationException {
+        if(changedAt==null){
+            var field=net.minecraft.class_2637.class.getDeclaredField("field_26345");
+            field.setAccessible(true);
+            changedAt=field;
+        }
+        var at=(net.minecraft.class_4076)changedAt.get(changes);
+        var player=((net.minecraft.class_310)client).field_1724;
+        if(player==null) return false;
+        double x=player.method_23317()-(at.method_18674()<<4),y=player.method_23318()-(at.method_18683()<<4),z=player.method_23321()-(at.method_18687()<<4);
+        return x<-3 || x>19 || y<-4 || y>21 || z<-3 || z>19;
     }
     // Copying the blocks for a builder thread takes time too. The list starts nearby, and
     // what does not fit stays marked for the next frame. Player edits always go through.
@@ -171,10 +340,10 @@ public final class QuestLoop {
         long now=System.nanoTime();
         // Smooth, because one hitch must not cause the next.
         frameTime+=(Math.min(now-frameStart,200_000_000L)-frameTime)/10;
-        // Just after joining a world, or below 40 fps, chunks should simply arrive quickly.
+        // Just after joining a world chunks should simply arrive quickly.
         var game=(net.minecraft.class_310)mc;
         if(world.get()!=game.field_1687){world=new java.lang.ref.WeakReference<>(game.field_1687);joined=now;}
-        smoothing=game.field_1687!=null && game.field_1755==null && frameTime<25_000_000L && now-joined>8_000_000_000L;
+        smoothing=game.field_1687!=null && game.field_1755==null && now-joined>8_000_000_000L;
         frameStart=now;
         dev.voxyquest.runtime.Workers.loading(game.field_1687==null || now-joined<8_000_000_000L);
         // Drawing the map of a world that is being made took a tenth of all CPU time.
@@ -182,6 +351,9 @@ public final class QuestLoop {
         describe(game,now);
         tell((net.minecraft.class_310)mc);
         loaded(mc);
+        long started=System.nanoTime();
+        dev.voxyquest.vivecraft.QuestTicks.catchUp(share(1_800_000L));
+        room(0);spend(System.nanoTime()-started);
         try{
             if(!frame(false)){
                 if(FRAME.valid()){

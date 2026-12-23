@@ -5,19 +5,21 @@ import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.voxyquest.runtime.ClientEntry;
+import dev.voxyquest.runtime.Echo;
 import dev.voxyquest.runtime.Gles;
 import dev.voxyquest.runtime.SectionDraws;
+import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.function.Supplier;
 
 /** Single-target passes for the vanilla GUI. Names a/b are pinned to 1.21.11. */
-final class Pass implements RenderPass {
+final class Pass implements RenderPass, Echo.Player {
     private static final boolean MODS=Boolean.getBoolean("voxy.mods");
     private final Transfers encoder;
     private final Gles gl;
     private final Programs programs;
     private final Map<String,GpuBufferSlice> uniforms=new HashMap<>();
-    private record Binding(GpuTextureView view,VoxyDevice.Sampler sampler){}
+    record Binding(GpuTextureView view,VoxyDevice.Sampler sampler){}
     private final Map<String,Binding> textures=new HashMap<>();
     private int fbo;
     // Only shared inside one drawMultipleIndexed call. Other passes and
@@ -154,8 +156,9 @@ final class Pass implements RenderPass {
     }
     public void pushDebugGroup(Supplier<String> name){check();}
     public void popDebugGroup(){check();}
-    public void enableScissor(int x,int y,int w,int h){check();begin();Gles.scissor(x,y,w,h);}
-    public void disableScissor(){check();begin();Gles.scissor(0,0,-1,0);}
+    private boolean cut;
+    public void enableScissor(int x,int y,int w,int h){check();begin();cut=true;Gles.scissor(x,y,w,h);}
+    public void disableScissor(){check();begin();cut=false;Gles.scissor(0,0,-1,0);}
     public void setPipeline(RenderPipeline p){
         check();
         pipeline=p;
@@ -364,7 +367,66 @@ final class Pass implements RenderPass {
             reported=true;
         }
     }
-    public void draw(int first,int count){if(!pointless() && prepare(0)) submit(0,0,first,count,1);}
+    public void draw(int first,int count){
+        if(pointless() || !prepare(0)) return;
+        note(0,first,count,1,false);
+        submit(0,0,first,count,1);
+    }
+    /** Remember a draw for the second eye. See Echo. */
+    private void note(int base,int first,int count,int instances,boolean indexed){
+        int part=Echo.part;
+        if(part<0 || Echo.broken) return;
+        if(color!=scene || depth!=sceneDepth || cut || batch!=null || projection()==null
+                || vertex instanceof VoxyDevice.Buffer v && v.section>=0 || indexed && ((VoxyDevice.Buffer)index).section>=0){
+            Echo.broken=true;
+            return;
+        }
+        var list=encoder.notes(part);
+        var n=new Transfers.Note();
+        n.pipeline=pipeline;n.uniforms=new HashMap<>(uniforms);n.textures=new HashMap<>(textures);
+        if(pipeline.getVertexFormat().getVertexSize()!=0){
+            n.vertices=(VoxyDevice.Buffer)vertex;n.vertex=whole(vertex);n.ownVertex=n.vertices.keep();
+        }
+        if(indexed){
+            n.indices=(VoxyDevice.Buffer)index;n.index=whole(index);n.ownIndex=n.indices.keep();n.bytes=indexType.c;
+        }
+        n.base=base;n.first=first;n.count=count;n.instances=instances;
+        list.add(n);
+    }
+    private ByteBuffer projection(){
+        var slice=uniforms.get("Projection");
+        return slice==null?null:((VoxyDevice.Buffer)slice.buffer()).known();
+    }
+    @Override public void replay(int part,float[] move){
+        check();
+        var list=encoder.notes(part);
+        if(list.isEmpty()) return;
+        begin();
+        com.mojang.blaze3d.systems.RenderSystem.bindDefaultUniforms(this);
+        var own=projection();
+        if(own==null) return;
+        var projection=encoder.projection(own,(int)uniforms.get("Projection").offset(),move);
+        encoder.flushUploads();
+        next:for(var n:list){
+            // Closed or written again since then, the notes still own what these had.
+            for(var slice:n.uniforms.values()) if(slice.buffer().isClosed()) continue next;
+            for(var b:n.textures.values()) if(b.view.isClosed()) continue next;
+            pipeline=n.pipeline;
+            var program=programs.compile(pipeline,null);
+            if(program.id==0) continue;
+            uniforms.clear();uniforms.putAll(n.uniforms);
+            if(uniforms.containsKey("Projection")) uniforms.put("Projection",projection);
+            textures.clear();textures.putAll(n.textures);
+            uniformsDirty=rebind=true;
+            if(pipeline!=applied){configure(program.id);applied=pipeline;}
+            bindResources(program);
+            var format=pipeline.getVertexFormat();
+            int stride=format.getVertexSize();
+            Gles.vertexStream(n.vertex,stride,(long)n.base*stride,encoder.layouts.computeIfAbsent(format,Pass::layout));
+            Gles.draw(mode,n.index,n.bytes,n.first,n.count,n.instances);
+        }
+        boundFormat=null;boundVertex=null;applied=null;
+    }
     public void drawIndexed(int base,int first,int count,int instances){
         if(first<0 || count<0 || ((long)first+count)*indexType.c>index.size())
             throw new IllegalArgumentException("Index buffer range");
@@ -377,6 +439,7 @@ final class Pass implements RenderPass {
                 emit(-2,whole(vertex),0,0,0,0);
             boundVertex=batchVertex=vertex;
         }
+        note(base,first,count,instances,true);
         submit(whole(index),indexType.c,first,count,instances);
     }
     private static int[] draws=new int[9*1024];
@@ -532,6 +595,7 @@ final class Pass implements RenderPass {
                                        Collection<String> dynamic,T context){
         check();
         begin();
+        if(Echo.part>=0) Echo.broken=true;
         // External setup before a multi-draw may have changed GL state.
         applied=null;
         boundFormat=null;

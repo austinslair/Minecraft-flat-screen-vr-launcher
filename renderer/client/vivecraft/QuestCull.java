@@ -36,6 +36,46 @@ public final class QuestCull {
         }
         if(matrix==null || n!=3) throw new NoSuchFieldException("Frustum");
     }
+    /** The camera's place in the world. */
+    static boolean place(class_4604 own,double[] out){
+        try{
+            if(matrix==null) fields();
+            for(int i=0;i<3;i++) out[i]=position[i].getDouble(own);
+            return true;
+        }catch(ReflectiveOperationException e){return false;}
+    }
+    private static class_4604 last,exact;
+    /** Whether something found through one frustum holds all that another one shows. */
+    static boolean holds(Matrix4f found,class_4604 shown){
+        try{((Matrix4f)matrix.get(shown)).invert(corners);}catch(ReflectiveOperationException e){return false;}
+        for(int i=0;i<4;i++){
+            corner.set((i&1)*2-1,(i&2)-1,1,1).mul(corners).mul(found);
+            if(!(corner.w>0) || Math.abs(corner.x)>corner.w || Math.abs(corner.y)>corner.w) return false;
+        }
+        return true;
+    }
+    private static final Matrix4f corners=new Matrix4f();
+    private static final org.joml.Vector4f corner=new org.joml.Vector4f();
+    /** The same with some room around it, for a head that turns. The chunks are not looked for in there. */
+    static class_4604 roomy(class_4604 both,Matrix4f out){
+        try{
+            ((Matrix4f)matrix.get(both)).scaleLocal(.82f,.82f,1,out);
+            last=new class_4604(out,identity);
+            last.method_23088(position[0].getDouble(both),position[1].getDouble(both),position[2].getDouble(both));
+            return last;
+        }catch(ReflectiveOperationException e){return both;}
+    }
+    /** What either eye can see, from the left one's own. Null when that is not possible. */
+    static class_4604 both(class_4604 own){
+        last=exact=null;
+        if(own.getClass()!=class_4604.class || !FRAME.widen(widen)) return null;
+        try{
+            if(matrix==null) fields();
+            last=new class_4604(widen.mul((Matrix4f)matrix.get(own),new Matrix4f()),identity);
+            last.method_23088(position[0].getDouble(own),position[1].getDouble(own),position[2].getDouble(own));
+            return exact=last;
+        }catch(ReflectiveOperationException e){return null;}
+    }
     /** What to look through, or null when the other eye has found the chunks already. */
     public static class_4604 share(class_4604 own){
         if(!usable || own==null || own.getClass()!=class_4604.class) return own;
@@ -43,16 +83,10 @@ public final class QuestCull {
         String pass=String.valueOf(ClientDataHolderVR.getInstance().currentPass);
         if(pass.equals("RIGHT") && found){found=false;return null;}
         found=false;
-        if(!pass.equals("LEFT") || !FRAME.widen(widen)) return own;
-        try{
-            if(matrix==null) fields();
-            var both=new class_4604(widen.mul((Matrix4f)matrix.get(own),new Matrix4f()),identity);
-            both.method_23088(position[0].getDouble(own),position[1].getDouble(own),position[2].getDouble(own));
-            found=true;
-            return both;
-        }catch(ReflectiveOperationException e){
-            usable=false;
-            return own;
-        }
+        if(!pass.equals("LEFT")) return own;
+        var both=own==last?exact:both(own); // See QuestEcho.
+        if(both==null) return own;
+        found=true;
+        return both;
     }
 }

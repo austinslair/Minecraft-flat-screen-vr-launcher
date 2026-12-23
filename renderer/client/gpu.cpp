@@ -5,6 +5,7 @@
 #include <GLES3/gl31.h>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -172,6 +173,8 @@ struct DrawState {
 };
 }
 #include "terrain.h"
+static std::shared_mutex building;
+static Terrain* builders=nullptr; // Where other threads leave sections they prepared.
 namespace {
 struct Context {
     DrawState state;
@@ -296,6 +299,7 @@ struct Context {
         state={};
     }
     ~Context(){
+        {std::unique_lock<std::shared_mutex> lock(building);builders=nullptr;}
         current=nullptr;
         if(!display) return;
         if(context && eglGetCurrentContext()==context)
@@ -614,6 +618,7 @@ JNIEXPORT jlong JNICALL GPU(open)(JNIEnv*,jclass){
     if(minor>=1) glGenVertexArrays(1,&ctx->stream.vao);
     ctx->caps.load();
     ctx->terrain.usable=ctx->stream.vao && ctx->caps.drawBase && ctx->caps.uniformBytes>=GLint(Terrain::SLOTS*sizeof(Terrain::Entry));
+    {std::unique_lock<std::shared_mutex> lock(building);builders=ctx->terrain.usable?&ctx->terrain:nullptr;}
     ctx->terrain.indirect=ctx->terrain.usable && ctx->caps.multiIndirect && testIndirect(*ctx);
     ctx->state={};
     return reinterpret_cast<jlong>(ctx.release());
@@ -766,12 +771,24 @@ JNIEXPORT jint JNICALL GPU(refill)(JNIEnv* env,jclass,jint old,jlong oldBytes,jl
     else glDeleteBuffers(1,&name);
     return id;
 }
+JNIEXPORT void JNICALL GPU(recycle)(JNIEnv*,jclass,jint id,jlong bytes){
+    GLuint name=id;
+    for(auto& r:current->state.ranges) if(r.buffer==name) r={};
+    current->pool.give(name,BufferPool::rounded(bytes),current->clock);
+}
 // Returns a section number, or -1 when this data needs a buffer of its own.
 JNIEXPORT jint JNICALL GPU(addSection)(JNIEnv* env,jclass,jobject data,jint stride,jint light,jint kind){
     auto ptr=data?static_cast<unsigned char*>(env->GetDirectBufferAddress(data)):nullptr;
     auto size=data?env->GetDirectBufferCapacity(data):0;
     if(!current || !ptr || size<=0 || stride<=0 || size%stride) return -1;
     return current->terrain.add(current->caps,ptr,size,stride,light,kind);
+}
+// The slow part of the above, on a thread that builds sections.
+JNIEXPORT void JNICALL GPU(prepareSection)(JNIEnv* env,jclass,jobject data,jint stride,jint kind){
+    auto ptr=static_cast<unsigned char*>(env->GetDirectBufferAddress(data));
+    auto size=env->GetDirectBufferCapacity(data);
+    std::shared_lock<std::shared_mutex> lock(building);
+    if(builders && ptr && size>0) builders->prepare(ptr,size,stride,kind);
 }
 // Look at the block atlas before the first section that uses it.
 JNIEXPORT void JNICALL GPU(atlas)(JNIEnv*,jclass,jint texture,jint w,jint h){

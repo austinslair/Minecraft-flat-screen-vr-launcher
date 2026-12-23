@@ -26,6 +26,27 @@ public final class VivecraftHooks implements ClassFileTransformer {
         },ClassReader.SKIP_CODE|ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
         return found[0];
     }
+    private static final String ECHO="dev/voxyquest/vivecraft/QuestEcho",TICKS="dev/voxyquest/vivecraft/QuestTicks",LOOP="dev/voxyquest/runtime/QuestLoop",LONGS="it/unimi/dsi/fastutil/longs/LongOpenHashSet";
+    /** Every place that QuestEcho needs is there exactly once, so no mod has changed it. */
+    private static boolean echoes(ClassReader reader){
+        int[] found=new int[5];
+        reader.accept(new ClassVisitor(Opcodes.ASM9){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
+                if(method.equals("method_72917") || method.equals("method_74314")) found[0]++;
+                return new MethodVisitor(Opcodes.ASM9){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(call.equals("method_73002") && owner.equals("net/minecraft/class_11684"))
+                            found[method.equals("method_62214")?1:method.equals("method_62213")?2:0]++;
+                        if(method.equals("method_22710") && call.equals("method_74283") && owner.equals("net/minecraft/class_702")) found[3]++;
+                        if(method.equals("method_22710") && call.equals("method_32133")) found[4]++;
+                    }
+                };
+            }
+        },ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
+        boolean all=found[0]==2 && found[1]==1 && found[2]==1 && found[3]==1 && found[4]==1;
+        System.err.println("VoxyClient second eye "+(all?"repeats":"draws again")+" "+java.util.Arrays.toString(found));
+        return all;
+    }
     /** 1.21.11 only, and only when no mod has added its own code to that method. */
     private static boolean listsSections(ClassReader reader){
         if(Boolean.getBoolean("voxy.separateSections")) return false;
@@ -64,14 +85,35 @@ public final class VivecraftHooks implements ClassFileTransformer {
         boolean input=name.equals(VR+"provider/openvr_lwjgl/VRInputAction");
         boolean mirror=name.equals(VR+"render/helpers/ShaderHelper");
         boolean items=name.equals(VR+"render/VivecraftItemRendering");
-        if(!items && !batch && !packets && !level && !world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
+        // Vanilla classes that take most of the time when a lot happens at once.
+        boolean lamp=!classic && name.equals("net/minecraft/class_3558");
+        boolean body=!classic && name.equals("net/minecraft/class_1297");
+        boolean wood=name.equals("net/minecraft/class_4719");
+        boolean client=!classic && name.equals("net/minecraft/class_638");
+        boolean network=!classic && name.equals("net/minecraft/class_634");
+        boolean section=!classic && name.equals("net/minecraft/class_846$class_851");
+        if(!section && !client && !network && !lamp && !body && !wood && !items && !batch && !packets && !level && !world && !chunks && !mirror && !input && !toggle && !game && !state && !graphics && !renderer)return null;
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,0);
         boolean lists=world && listsSections(reader);
         boolean modern=world && jomlWorld(reader);
+        boolean spread=!classic;
+        boolean echo=world && !classic && echoes(reader);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
                 var out=super.visitMethod(flags,method,desc,sig,exceptions);
+                // A kind of wood is the key for every sign on every frame. Its hash went through
+                // all of its sounds. Its name alone does as well.
+                if(wood && method.equals("hashCode") && desc.equals("()I")){
+                    out.visitCode();
+                    out.visitVarInsn(Opcodes.ALOAD,0);
+                    out.visitMethodInsn(Opcodes.INVOKEVIRTUAL,name,"comp_1299","()Ljava/lang/String;",false);
+                    out.visitMethodInsn(Opcodes.INVOKEVIRTUAL,"java/lang/String","hashCode","()I",false);
+                    out.visitInsn(Opcodes.IRETURN);
+                    out.visitMaxs(1,1);
+                    out.visitEnd();
+                    return null;
+                }
                 // The Quest provider presents its own two eye textures. In VR the
                 // desktop display is detached and its mirror would be discarded.
                 if(mirror && method.equals("drawMirror") && desc.equals("()V")){
@@ -100,8 +142,64 @@ public final class VivecraftHooks implements ClassFileTransformer {
                     @Override public void visitLdcInsn(Object value){
                         super.visitLdcInsn(batch && value.equals(7000000.)?(Object)25000000.:value);
                     }
+                    @Override public void visitInsn(int op){
+                        if(op==Opcodes.IRETURN && lamp && method.equals("method_15516")) super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"lightDone","()V",false);
+                        super.visitInsn(op);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(body && method.equals("method_20736")?Math.max(stack,5):echo || spread && (world || game || client)?stack+3:stack,locals);}
                     @Override public void visitCode(){
                         super.visitCode();
+                        if(spread && game && method.equals("method_1574") && desc.equals("()V"))
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"tick","()V",false);
+                        if(spread && client && method.equals("method_18646") && desc.equals("(Lnet/minecraft/class_1297;)V")){
+                            var now=new Label();
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitVarInsn(Opcodes.ALOAD,1);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"later","(Lnet/minecraft/class_638;Lnet/minecraft/class_1297;)Z",false);
+                            super.visitJumpInsn(Opcodes.IFEQ,now);
+                            super.visitInsn(Opcodes.RETURN);
+                            super.visitLabel(now);
+                            super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                            return;
+                        }
+                        if(!classic && name.equals("net/minecraft/class_846$class_851") && method.equals("method_72050") && desc.startsWith("(Ljava/util/Map;")){
+                            super.visitVarInsn(Opcodes.ALOAD,1);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"prepare","(Ljava/util/Map;)V",false);
+                        }
+                        if(body && method.equals("method_20736") && desc.equals("(Lnet/minecraft/class_1297;Lnet/minecraft/class_243;Lnet/minecraft/class_238;Lnet/minecraft/class_1937;Ljava/util/List;)Lnet/minecraft/class_243;")){
+                            var look=new Label();
+                            for(int i=0;i<5;i++) super.visitVarInsn(Opcodes.ALOAD,i);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"free",desc.replace(")Lnet/minecraft/class_243;",")Z"),false);
+                            super.visitJumpInsn(Opcodes.IFEQ,look);
+                            super.visitVarInsn(Opcodes.ALOAD,1);
+                            super.visitInsn(Opcodes.ARETURN);
+                            super.visitLabel(look);
+                            super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                            return;
+                        }
+                        boolean sea=body && method.equals("method_5692") && desc.equals("(Lnet/minecraft/class_6862;D)Z");
+                        if(sea || body && method.equals("method_65037") && desc.startsWith("(Ljava/util/List;") && desc.endsWith(")V")){
+                            var look=new Label();
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            if(!sea) super.visitVarInsn(Opcodes.ALOAD,1);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,sea?"dry":"untouched",
+                                sea?"(Lnet/minecraft/class_1297;)Z":"(Lnet/minecraft/class_1297;Ljava/util/List;)Z",false);
+                            super.visitJumpInsn(Opcodes.IFEQ,look);
+                            if(sea) super.visitInsn(Opcodes.ICONST_0);
+                            super.visitInsn(sea?Opcodes.IRETURN:Opcodes.RETURN);
+                            super.visitLabel(look);
+                            super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                            return;
+                        }
+                        if(echo && (method.equals("method_72917") || method.equals("method_74314")) && desc.endsWith(")V")){
+                            var needed=new Label();
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"skip","()Z",false);
+                            super.visitJumpInsn(Opcodes.IFEQ,needed);
+                            super.visitInsn(Opcodes.RETURN);
+                            super.visitLabel(needed);
+                            super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                            return;
+                        }
                         if(lists && method.equals(SECTIONS)){
                             super.visitVarInsn(Opcodes.ALOAD,0);
                             super.visitFieldInsn(Opcodes.GETFIELD,name,"field_45616","Lit/unimi/dsi/fastutil/objects/ObjectArrayList;");
@@ -155,6 +253,48 @@ public final class VivecraftHooks implements ClassFileTransformer {
                         super.visitTypeInsn(op,state && op==Opcodes.NEW && provider(owner)?PROVIDER:owner);
                     }
                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(lamp && method.equals("method_15516") && owner.equals(LONGS) && call.equals("iterator")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"changed","(L"+LONGS+";"+args.substring(1),false);
+                            return;
+                        }
+                        if(spread && game && method.equals("method_1574") && owner.equals("net/minecraft/class_702") && call.equals("method_3057")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"particles","(Lnet/minecraft/class_702;)V",false);
+                            return;
+                        }
+                        if(spread && world && method.equals("method_72917") && owner.equals(name) && call.equals("method_72914")){
+                            super.visitInsn(Opcodes.DUP2);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"part","(Lnet/minecraft/class_1297;F)F",false);
+                            super.visitInsn(Opcodes.SWAP);
+                            super.visitInsn(Opcodes.POP);
+                        }
+                        if(client && owner.equals("net/minecraft/class_761") && (method.equals("method_8413") && call.equals("method_8570") || method.equals("method_16109") && call.equals("method_21596"))){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,call.equals("method_8570")?"blockChanged":"blockLooks","(L"+owner+";"+args.substring(1),false);
+                            return;
+                        }
+                        if(network && method.equals("method_11100") && owner.equals("net/minecraft/class_2637") && call.equals("method_30621")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"change","(L"+owner+";"+args.substring(1),false);
+                            return;
+                        }
+                        if(body && method.equals("method_17835") && owner.equals("net/minecraft/class_1937") && call.equals("method_20743")
+                                && args.equals("(Lnet/minecraft/class_1297;Lnet/minecraft/class_238;)Ljava/util/List;")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"others","(Lnet/minecraft/class_1937;"+args.substring(1),false);
+                            return;
+                        }
+                        if(echo && owner.equals("net/minecraft/class_11684") && call.equals("method_73002") && args.equals("()V")
+                                && (method.equals("method_62214") || method.equals("method_62213"))){
+                            super.visitInsn(method.equals("method_62214")?Opcodes.ICONST_0:Opcodes.ICONST_1);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"draw","(Lnet/minecraft/class_11684;I)V",false);
+                            return;
+                        }
+                        if(echo && method.equals("method_22710") && owner.equals("net/minecraft/class_702") && call.equals("method_74283")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"particles","(Lnet/minecraft/class_702;"+args.substring(1),false);
+                            return;
+                        }
+                        if(echo && method.equals("method_22710") && owner.equals(name) && call.equals("method_32133")){
+                            super.visitMethodInsn(op,owner,call,args,iface);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"begin","(Lnet/minecraft/class_4604;)Lnet/minecraft/class_4604;",false);
+                            return;
+                        }
                         // Keep Vivecraft's own priority and handed-binding checks. Supply
                         // the active Quest provider where SteamVR normally supplies origins.
                         if(input && method.equals("isEnabled") && owner.equals(VR+"provider/openvr_lwjgl/MCOpenVR")){

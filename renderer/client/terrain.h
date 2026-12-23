@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -174,10 +176,14 @@ struct BufferPool {
 // shader. So quads without any hole are found here and drawn without that test.
 struct Atlas {
     int w=0,h=0;
+    int version=0;
+    std::mutex used; // Builder threads look here too.
     std::vector<bool> opaque;
     struct Sprite {bool solid=false,leaf=false;};
     std::unordered_map<uint64_t,Sprite> sprites;
     void read(DrawState& state,GLuint texture,int width,int height){
+        std::lock_guard<std::mutex> lock(used);
+        version++;
         w=h=0;
         sprites.clear();
         if(width<1 || height<1 || width>8192 || height>8192) return;
@@ -273,6 +279,7 @@ struct Terrain {
         bool far=false;
     };
     Atlas atlas;
+    Atlas* pixels=&atlas; // A builder thread looks at the one of the renderer.
     struct Section {int arena=-1,slot=0;GLsizeiptr at=0,bytes=0;Sides sides{};};
     std::vector<std::unique_ptr<Arena>> arenas;
     std::vector<Section> sections;
@@ -326,11 +333,11 @@ struct Terrain {
     // Appends the simpler copies to scratch, which holds the n quads that count here first.
     void simplify(GLsizeiptr quads,GLsizeiptr n,int stride,bool water,Sides& out){
         const GLsizeiptr quad=stride*4;
-        static std::vector<unsigned char> moved,next[SIDES];
+        static thread_local std::vector<unsigned char> moved,next[SIDES];
         struct Cell {uint32_t stamp=0;int quad=0;};
-        static std::vector<Cell> cells(SIDES*17*256);
-        static uint32_t stamp=0;
-        static std::vector<int> whole;
+        static thread_local std::vector<Cell> cells(SIDES*17*256);
+        static thread_local uint32_t stamp=0;
+        static thread_local std::vector<int> whole;
         GLuint total=GLuint(quads);
         for(int level=0;level<LODS;level++){
             const int grid=1<<level,across=16/grid;
@@ -461,10 +468,10 @@ struct Terrain {
     void sort(const unsigned char* data,GLsizeiptr bytes,int stride,bool cutout,Sides& out){
         bool holes=cutout;
         const GLsizeiptr quad=stride*4,n=bytes/quad;
-        static std::vector<unsigned char> which;
+        static thread_local std::vector<unsigned char> which;
         which.resize(n);
         bool seen[SIDES]{};
-        holes=holes && atlas.w;
+        holes=holes && pixels->w;
         for(GLsizeiptr i=0;i<n;i++){
             float plane=0;
             Side s=side(data+i*quad,stride,plane);
@@ -487,17 +494,18 @@ struct Terrain {
     // face between them. Of all blocks with holes only leaves also do so above each other.
     void looks(const unsigned char* data,GLsizeiptr n,int stride,unsigned char* which){
         struct Face {uint32_t stamp=0;int quad[2];};
-        static std::vector<Face> faces(3*17*17*17);
-        static uint32_t stamp=0;
+        static thread_local std::vector<Face> faces(3*17*17*17);
+        static thread_local uint32_t stamp=0;
         if(!++stamp){for(auto& f:faces) f.stamp=0;stamp=1;}
         struct Holey {int quad,face,front;Atlas::Sprite* sprite;};
-        static std::vector<Holey> list;
-        static std::vector<Atlas::Sprite*> sprites;
+        static thread_local std::vector<Holey> list;
+        static thread_local std::vector<Atlas::Sprite*> sprites;
         list.clear();
         sprites.assign(n,nullptr);
+        std::lock_guard<std::mutex> lock(pixels->used);
         for(GLsizeiptr i=0;i<n;i++){
             const auto* quad=data+i*stride*4;
-            auto* sprite=atlas.find(quad,stride);
+            auto* sprite=pixels->find(quad,stride);
             bool faint=false;
             for(int k=0;k<4;k++) faint=faint || quad[k*stride+15]!=255;
             if(sprite && sprite->solid && !faint) continue;
@@ -607,18 +615,77 @@ struct Terrain {
         }
         return false;
     }
+    // Sorting and simplifying a section takes longer than everything else about it. The threads
+    // that build sections do that as well, and the renderer finds the result by its content.
+    struct Ready {uint64_t hash,age;GLsizeiptr bytes;int kind,atlas;std::vector<unsigned char> data;Sides sides;};
+    std::mutex readyUsed;
+    std::vector<Ready> ready;
+    uint64_t readyAge=0;
+    static uint64_t hash(const unsigned char* data,GLsizeiptr bytes){
+        uint64_t h[4]={1,2,3,4};
+        GLsizeiptr i=0;
+        for(;i+32<=bytes;i+=32) for(int k=0;k<4;k++){
+            uint64_t v;
+            std::memcpy(&v,data+i+k*8,8);
+            h[k]=(h[k]^v)*0x9E3779B97F4A7C15ull;
+            h[k]^=h[k]>>29;
+        }
+        for(;i<bytes;i++) h[0]=(h[0]^data[i])*0x100000001B3ull;
+        for(int k=1;k<4;k++) h[0]=(h[0]^h[k])*0x9E3779B97F4A7C15ull,h[0]^=h[0]>>32;
+        return h[0];
+    }
+    /** On a builder thread. */
+    void prepare(const unsigned char* data,GLsizeiptr bytes,int stride,int kind){
+        if(!usable || bytes>ARENA || bytes%(stride*4)) return;
+        int version;
+        {
+            std::lock_guard<std::mutex> lock(atlas.used);
+            if(kind==3 && !atlas.w) return;
+            version=atlas.version;
+        }
+        static thread_local Terrain mine;
+        mine.pixels=&atlas;mine.lods=lods;
+        Ready r{hash(data,bytes),0,bytes,kind,version,{},{}};
+        mine.shape(data,bytes,stride,kind,r.sides);
+        r.data=mine.scratch;
+        std::lock_guard<std::mutex> lock(readyUsed);
+        r.age=++readyAge;
+        // Some are never asked for, because the section changed again.
+        if(ready.size()>=192){
+            auto old=std::min_element(ready.begin(),ready.end(),[](auto& a,auto& b){return a.age<b.age;});
+            *old=std::move(r);
+        }else ready.push_back(std::move(r));
+    }
+    bool prepared(const unsigned char* data,GLsizeiptr bytes,int kind,Sides& out){
+        int version;
+        {std::lock_guard<std::mutex> lock(atlas.used);version=atlas.version;}
+        std::lock_guard<std::mutex> lock(readyUsed);
+        uint64_t h=0;
+        for(auto& r:ready) if(r.bytes==bytes && r.kind==kind && r.atlas==version){
+            if(!h) h=hash(data,bytes);
+            if(r.hash!=h) continue;
+            scratch=std::move(r.data);out=r.sides;
+            if(&r!=&ready.back()) r=std::move(ready.back());
+            ready.pop_back();
+            return true;
+        }
+        return false;
+    }
+    // Prepare in normal memory. Mapped GPU memory is slow to read and to write in pieces.
+    void shape(const unsigned char* data,GLsizeiptr bytes,int stride,int kind,Sides& out){
+        scratch.resize(bytes);
+        if(kind!=1) sort(data,bytes,stride,kind==3,out);
+        else{
+            if(lods) surface(data,bytes,stride,out);
+            if(!out.far) scratch.assign(data,data+bytes);
+        }
+    }
     int add(const Capabilities& caps,const unsigned char* data,GLsizeiptr bytes,int stride,int light,int kind){
-        const bool holes=kind==3;
-        if(holes) kind=0; // It may share buffers with other opaque sections.
         if(!usable || bytes>ARENA) return -1;
         Section s;
-        // Prepare in normal memory. Mapped GPU memory is slow to read and to write in pieces.
-        scratch.resize(bytes);
-        if(kind==0 && light>=12 && bytes%(stride*4)==0) sort(data,bytes,stride,holes,s.sides);
-        else{
-            if(kind==1 && lods && light>=12 && bytes%(stride*4)==0) surface(data,bytes,stride,s.sides);
-            if(!s.sides.far) scratch.assign(data,data+bytes);
-        }
+        if(kind==2 || light<12 || bytes%(stride*4)) scratch.assign(data,data+bytes);
+        else if(!prepared(data,bytes,kind,s.sides)) shape(data,bytes,stride,kind,s.sides);
+        if(kind==3) kind=0; // It may share buffers with other opaque sections.
         bytes=GLsizeiptr(scratch.size());
         GLsizeiptr room=(bytes+UNIT-1)/UNIT*UNIT;
         if(room>ARENA) return -1;
