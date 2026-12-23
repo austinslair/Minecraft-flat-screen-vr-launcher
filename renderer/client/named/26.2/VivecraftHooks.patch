@@ -1,6 +1,70 @@
 --- a/VivecraftHooks.java
 +++ b/VivecraftHooks.java
-@@ -106,6 +106,7 @@
+@@ -19,7 +19,7 @@
+     private static final String SECTIONS="prepareChunkRenders",SECTIONS_ARGS="(Lorg/joml/Matrix4fc;)Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;";
+     /** Minecraft had its own matrix classes before 1.19.3. */
+     private static final String ECHO="dev/voxyquest/vivecraft/QuestEcho",TICKS="dev/voxyquest/vivecraft/QuestTicks",LOOP="dev/voxyquest/runtime/QuestLoop",LONGS="it/unimi/dsi/fastutil/longs/LongOpenHashSet";
+-    private static final String SPARKS="net/minecraft/client/renderer/state/level/ParticlesRenderState",FEATURES="Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;";
++    private static final String SPARKS="net/minecraft/client/renderer/state/level/ParticlesRenderState";
+     private static boolean has(ClassReader reader,String wanted){
+         boolean[] found={false};
+         reader.accept(new ClassVisitor(Opcodes.ASM9){
+@@ -30,26 +30,42 @@
+         },ClassReader.SKIP_CODE|ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
+         return found[0];
+     }
+-    /** Every place that QuestEcho needs is there exactly once, so no mod has changed it. */
+-    private static boolean echoes(ClassReader reader){
+-        int[] found=new int[5];
++    private static final String FEATURED="net/minecraft/client/renderer/feature/FeatureRenderDispatcher",PREPARED=FEATURED+"$PreparedFrame",
++        NODES="Lnet/minecraft/client/renderer/SubmitNodeCollector;",OUTLOOK="Lnet/minecraft/client/renderer/culling/Frustum;";
++    /**
++     * What replaces a call for QuestEcho, or null. Both the world's drawing
++     * and the search for what is in view have some of these, each exactly once.
++     */
++    private static String echoed(String method,String owner,String call){
++        if(method.equals("submitFeatures")) return call.equals("submitEntities")?"mobs":call.equals("submitBlockEntities")?"chests":owner.equals(SPARKS) && call.equals("submit")?"sparks":null;
++        if(method.equals("render") && owner.equals(FEATURED) && call.equals("prepareFrame")) return "prepare";
++        if(method.equals("render") && owner.equals(PREPARED) && call.equals("close")) return "close";
++        if(method.startsWith("lambda$addMainPass$") && owner.equals(PREPARED)) return switch(call){
++            case "executeSolid" -> "solid";
++            case "executeTranslucent" -> "translucent";
++            case "executeTranslucentAfterTerrain" -> "late";
++            default -> null;
++        };
++        if(method.equals("extract") && call.equals("getCullFrustum")) return "begin";
++        if(method.equals("extract") && owner.equals("net/minecraft/client/particle/ParticleEngine") && call.equals("extract")) return "particles";
++        return null;
++    }
++    private static boolean echoes(ClassReader reader,boolean world){
++        if(Boolean.getBoolean("voxy.separateEyes")) return false;
++        var found=new java.util.TreeMap<String,Integer>();
+         reader.accept(new ClassVisitor(Opcodes.ASM9){
+             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
+-                if(method.equals("extractVisibleEntities") || method.equals("extractVisibleBlockEntities")) found[0]++;
++                if(!world && (method.equals("extractVisibleEntities") || method.equals("extractVisibleBlockEntities"))) found.merge(method,1,Integer::sum);
+                 return new MethodVisitor(Opcodes.ASM9){
+                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+-                        if(method.startsWith("lambda$addMainPass$")){
+-                            if(call.equals("submitBlockEntities")) found[1]++;
+-                            if(call.equals("submit") && owner.equals(SPARKS)) found[2]++;
+-                            if(call.equals("renderTranslucentParticles")) found[3]++;
+-                        }
+-                        if((method.equals("update") || method.equals("extractLevel")) && call.equals("getCullFrustum")) found[4]++;
++                        String to=echoed(method,owner,call);
++                        if(to!=null) found.merge(to,1,Integer::sum);
+                     }
+                 };
+             }
+         },ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
+-        boolean all=found[0]==2 && found[1]==1 && found[2]==1 && found[3]==1 && found[4]==2;
+-        System.err.println("VoxyClient second eye "+(all?"repeats":"draws again")+" "+java.util.Arrays.toString(found));
++        boolean all=found.size()==(world?8:4) && found.values().stream().allMatch(n->n==1);
++        System.err.println("VoxyClient second eye "+(all?"repeats":"draws again")+" "+found);
+         return all;
+     }
+     /** Since 1.21.8, and only when no mod has added its own code to that method. */
+@@ -106,6 +122,7 @@
              catch(java.io.IOException e){throw new IllegalStateException(e);}
          boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
          boolean world=name.equals("net/minecraft/client/renderer/LevelRenderer");
@@ -8,7 +72,7 @@
          boolean chunks=name.equals("net/minecraft/client/renderer/chunk/SectionRenderDispatcher");
          boolean game=name.equals("net/minecraft/client/Minecraft");
          boolean packets=name.equals("net/minecraft/network/PacketProcessor"); // Since 1.21.9.
-@@ -131,11 +132,11 @@
+@@ -131,11 +148,11 @@
          boolean buffer=classic && (name.equals("net/minecraft/class_291") || name.equals("net/minecraft/class_846$class_10896"));
          boolean order=classic && name.equals("com/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer");
          boolean view=classic && name.equals("net/minecraft/client/renderer/culling/Frustum");
@@ -18,11 +82,11 @@
          ClassWriter writer=new ClassWriter(reader,0);
          boolean lists=world && listsSections(reader);
 -        boolean echo=world && !classic && echoes(reader);
-+        boolean echo=false;
++        boolean echo=(world || extract) && echoes(reader,world);
          boolean shapes=dust || world && has(reader,"method_22977");
          boolean[] planes={false}; // Until 1.19.2 that is all a frustum keeps.
          reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
-@@ -359,6 +360,12 @@
+@@ -359,6 +376,12 @@
                              super.visitFrame(Opcodes.F_SAME,0,null,0,null);
                              return;
                          }
@@ -35,7 +99,7 @@
                          if(!held) return;
                          var original=new Label();
                          super.visitVarInsn(Opcodes.ALOAD,0);
-@@ -423,13 +430,13 @@
+@@ -423,13 +446,13 @@
                              super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"particles","(Lnet/minecraft/client/particle/ParticleEngine;)V",false);
                              return;
                          }
@@ -51,7 +115,62 @@
                              super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,call.equals("blockChanged")?"blockChanged":"blockLooks","(L"+owner+";"+args.substring(1),false);
                              return;
                          }
-@@ -492,13 +499,13 @@
+@@ -442,47 +465,23 @@
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"others","(Lnet/minecraft/world/level/Level;"+args.substring(1),false);
+                             return;
+                         }
+-                        if(echo && owner.equals("net/minecraft/client/renderer/feature/FeatureRenderDispatcher") && call.equals("renderAllFeatures") && args.equals("()V")
+-                                && (method.equals("lambda$addMainPass$1") || method.equals("lambda$addParticlesPass$2"))){
+-                            super.visitInsn(method.equals("lambda$addMainPass$1")?Opcodes.ICONST_0:Opcodes.ICONST_1);
+-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"draw","(Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;I)V",false);
+-                            return;
+-                        }
+-                        if(echo && method.startsWith("lambda$addMainPass$")){
+-                            if(call.equals("submitBlockEntities")){
++                        String to=echo?echoed(method,owner,call):null;
++                        if(to!=null) switch(to){
++                            case "mobs","chests" -> super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,to,"("+NODES+")"+NODES,false); // The last argument.
++                            case "begin" -> {
+                                 super.visitMethodInsn(op,owner,call,args,iface);
+-                                super.visitVarInsn(Opcodes.ALOAD,0);
+-                                super.visitFieldInsn(Opcodes.GETFIELD,name,"featureRenderDispatcher",FEATURES);
+-                                super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"mobs","("+FEATURES+")V",false);
++                                super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,to,"("+OUTLOOK+")"+OUTLOOK,false);
+                                 return;
+                             }
+-                            if(call.equals("submit") && owner.equals(SPARKS)){
+-                                super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"sparks","(L"+SPARKS+";"+args.substring(1),false);
++                            default -> {
++                                super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,to,"(L"+owner+";"+args.substring(1),false);
+                                 return;
+                             }
+-                            if(call.equals("renderTranslucentParticles")){
+-                                super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"glass","("+FEATURES+")V",false);
+-                                return;
+-                            }
+-                        }
+-                        if(echo && call.equals("getCullFrustum") && (method.equals("update") || method.equals("extractLevel"))){
+-                            super.visitMethodInsn(op,owner,call,args,iface);
+-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,method.equals("update")?"begin":"same","(Lnet/minecraft/client/renderer/culling/Frustum;)Lnet/minecraft/client/renderer/culling/Frustum;",false);
+-                            return;
+                         }
+                         if(client && owner.equals("net/minecraft/world/level/lighting/LevelLightEngine") && call.equals("runLightUpdates") && args.equals("()I")){
+                             super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"light","(Lnet/minecraft/world/level/lighting/LevelLightEngine;)I",false);
+                             return;
+                         }
+-                        if(echo && method.equals("extractLevel") && owner.equals("net/minecraft/client/particle/ParticleEngine") && call.equals("extract")){
+-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"particles","(Lnet/minecraft/client/particle/ParticleEngine;"+args.substring(1),false);
+-                            return;
+-                        }
+-                        if(echo && method.equals("renderLevel") && owner.equals(name) && call.equals("prepareCullFrustum")){
+-                            super.visitMethodInsn(op,owner,call,args,iface);
+-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"begin","(Lnet/minecraft/client/renderer/culling/Frustum;)Lnet/minecraft/client/renderer/culling/Frustum;",false);
+-                            return;
+-                        }
+                         // Keep Vivecraft's own priority and handed-binding checks. Supply
+                         // the active Quest provider where SteamVR normally supplies origins.
+                         if(input && method.equals("isEnabled") && owner.equals(VR+"provider/openvr_lwjgl/MCOpenVR")){
+@@ -492,13 +491,13 @@
                                  args="()L"+PROVIDER+";";
                              }
                          }
@@ -69,7 +188,7 @@
                              super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/QuestLoop",
                                  "upload","(Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;)V",false);
                              return;
-@@ -515,10 +522,10 @@
+@@ -515,10 +514,10 @@
                                  "light","(Lnet/minecraft/world/level/lighting/LevelLightEngine;)I",false);
                              return;
                          }
@@ -82,7 +201,7 @@
                              return;
                          }
                          if(uploads && owner.equals("java/util/Queue") && call.equals("poll") && args.equals("()Ljava/lang/Object;")){
-@@ -540,8 +547,13 @@
+@@ -540,8 +539,13 @@
                              super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"tasks","(Lnet/minecraft/util/thread/BlockableEventLoop;)V",false);
                              return;
                          }

@@ -1,0 +1,11 @@
+--- a/Echo.java
++++ b/Echo.java
+@@ -10,7 +10,7 @@
+     public static Keeper keeper;
+     /** A pass that can repeat the draws of a part, with everything moved by a matrix. */
+     public interface Player{void replay(int part,float[] move);}
+-    public static final int PARTS=3;
++    public static final int PARTS=6;
+     /** The part being recorded, or below zero. */
+     public static int part=-1;
+     /** Something was drawn that cannot be repeated. The other eye then builds its own. */
