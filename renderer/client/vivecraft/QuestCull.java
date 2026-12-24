@@ -111,6 +111,32 @@ public final class QuestCull {
         }
         start.invokeExact(graph);
     }
+    private static boolean second(){return usable && VRState.VR_ENABLED && FRAME.valid() && String.valueOf(ClientDataHolderVR.getInstance().currentPass).equals("RIGHT");}
+    // Since 26.2 the game looks at every visible chunk, for each eye, whether it has to be built
+    // again. What changed since the first eye did so can wait for the next frame.
+    private static int checked=-1;
+    public static it.unimi.dsi.fastutil.objects.ObjectArrayList<?> unchecked(it.unimi.dsi.fastutil.objects.ObjectArrayList<?> sections){
+        int now=dev.voxyquest.runtime.QuestLoop.frame();
+        if(checked==now && dev.voxyquest.runtime.QuestLoop.smooth() && second()) return new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
+        checked=now;
+        return sections;
+    }
+    // It also works out how the player looks, clothes and all. Both eyes show the same moment.
+    private static java.lang.invoke.MethodHandle look;
+    private static Object looks,looker;
+    private static int lookFrame=-1;
+    private static float lookPart;
+    public static Object player(Object extractor,Object player,float part) throws Throwable {
+        int now=dev.voxyquest.runtime.QuestLoop.frame();
+        if(lookFrame==now && looker==player && lookPart==part && looks!=null && second()) return looks;
+        if(look==null) for(var method:extractor.getClass().getDeclaredMethods()) if(method.getName().equals("extractEntity") && method.getParameterCount()==2){
+            method.setAccessible(true);
+            look=java.lang.invoke.MethodHandles.lookup().unreflect(method).asType(java.lang.invoke.MethodType.methodType(Object.class,Object.class,Object.class,float.class));
+        }
+        looks=(Object)look.invokeExact(extractor,player,part);
+        looker=player;lookPart=part;lookFrame=now;
+        return looks;
+    }
     /** What to look through, or null when the other eye has found the chunks already. */
     public static class_4604 share(class_4604 own){
         remember(own);

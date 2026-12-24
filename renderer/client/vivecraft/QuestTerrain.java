@@ -38,7 +38,7 @@ public final class QuestTerrain {
     // An eye is drawn before the next one is listed, but keep a spare set in case one is not.
     private static final Layer[][] sets=new Layer[3][LAYERS.length];
     static{for(var set:sets) for(int i=0;i<set.length;i++) set[i]=new Layer();}
-    private static int turn,listed=-1,most,size;
+    private static int turn,listed=-1,listedFrame=-1,most,size;
     private static Object[] seen=new Object[0];
     private static boolean fading;
     private static boolean same(List<?> sections){
@@ -51,7 +51,9 @@ public final class QuestTerrain {
     public static class_11532 list(List<class_846.class_851> sections,Matrix4fc view,double x,double y,double z){
         // The second eye gets the list of the first, and the next frame gets it again while
         // no chunk changed, fades in, or came into view.
-        boolean again=listed==SectionDraws.changes && !fading && same(sections);
+        int now=dev.voxyquest.runtime.QuestLoop.frame();
+        boolean again=listed==SectionDraws.changes && (!fading || listedFrame==now) && same(sections);
+        listedFrame=now;
         if(!again) turn=(turn+1)%sets.length;
         var set=sets[turn];
         var frame=new Frame();

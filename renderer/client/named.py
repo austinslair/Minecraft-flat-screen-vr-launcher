@@ -305,7 +305,50 @@ run(tools/'javac','-proc:none','-cp',f'{classes}:{classes}/device:{vr}/vivecraft
                 set[l].put(vertices,indices,own?draw.indexType():null,draw.indexCount(),x,y,z,visibility);
                 if(!own) most=Math.max(most,draw.indexCount());
 '''),
-        ('    public static class_11532 list(','''    @SuppressWarnings("unchecked") private static final QuestHeap<class_11517>[] heaps=new QuestHeap[LAYERS.length*2];
+        # What stays the same for a chunk is noted, instead of four look-ups for each in every list.
+        ('''            if(!meshes.method_72027()) continue;
+''','''            if(!meshes.method_72027() || known(section.index,meshes,set)) continue;
+'''),
+        ('''            int visibility=Float.floatToRawIntBits(shown);
+''','''            int visibility=Float.floatToRawIntBits(shown);
+            if(shown==1) note(section.index,meshes,x,y,z);
+'''),
+        ('    public static class_11532 list(','''    private static final class Known {
+        class_11517 mesh;
+        int x,y,z;
+        final com.mojang.blaze3d.buffers.GpuBuffer[] vertices=new com.mojang.blaze3d.buffers.GpuBuffer[LAYERS.length];
+        final int[] counts=new int[LAYERS.length];
+    }
+    private static Known[] known=new Known[0];
+    /** Adds what is noted for a chunk. False when there is nothing, or not any more. */
+    private static boolean known(int index,class_11517 mesh,Layer[] set){
+        var k=index<known.length?known[index]:null;
+        if(k==null || k.mesh!=mesh) return false;
+        for(var buffer:k.vertices) if(buffer!=null && buffer.isClosed()){k.mesh=null;return false;}
+        for(int l=0;l<LAYERS.length;l++) if(k.vertices[l]!=null){
+            set[l].put(k.vertices[l],null,null,k.counts[l],k.x,k.y,k.z,SHOWN);
+            most=Math.max(most,k.counts[l]);
+        }
+        return true;
+    }
+    private static final int SHOWN=Float.floatToRawIntBits(1);
+    // Only once all of it is there. Water gets a new order while its shape stays, so it is never noted.
+    private static void note(int index,class_11517 mesh,int x,int y,int z){
+        if(index>=known.length) known=Arrays.copyOf(known,Math.max(index+1,known.length*3/2));
+        var k=known[index];
+        if(k==null) k=known[index]=new Known();
+        k.mesh=null;
+        for(int l=0;l<LAYERS.length;l++){
+            k.vertices[l]=null;
+            var draw=mesh.getSectionDraw(LAYERS[l]);
+            if(draw==null) continue;
+            if(draw.hasCustomIndexBuffer() || LAYERS[l].name().equals("TRANSLUCENT") || (k.vertices[l]=heaps[l].get(mesh))==null) return;
+            k.counts[l]=draw.indexCount();
+        }
+        k.x=x;k.y=y;k.z=z;
+        k.mesh=mesh;
+    }
+    @SuppressWarnings("unchecked") private static final QuestHeap<class_11517>[] heaps=new QuestHeap[LAYERS.length*2];
     private static class_846 opened;
     private static void open(class_846 chunks){
         if(opened==chunks) return;
@@ -323,6 +366,7 @@ run(tools/'javac','-proc:none','-cp',f'{classes}:{classes}/device:{vr}/vivecraft
         }catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
         opened=chunks;
         listed=-1;
+        known=new Known[0];
     }
     // VivecraftHooks puts another class in place of this one when the game runs.
     @SuppressWarnings("unchecked") private static QuestHeap<class_11517> heap(Object buffer) throws ReflectiveOperationException {
@@ -332,7 +376,8 @@ run(tools/'javac','-proc:none','-cp',f'{classes}:{classes}/device:{vr}/vivecraft
         if(chunks==null) return list(List.of(),view,0,0,0);
         chunks.lock();
         try{
-            dev.voxyquest.runtime.QuestLoop.upload(chunks);
+            // What the first eye left waiting is for the next frame. It would only give the second one another list.
+            if(listedFrame!=dev.voxyquest.runtime.QuestLoop.frame() || !dev.voxyquest.runtime.QuestLoop.smooth()) dev.voxyquest.runtime.QuestLoop.upload(chunks);
             open(chunks);
             return list(sections,view,0,0,0);
         }finally{chunks.unlock();}

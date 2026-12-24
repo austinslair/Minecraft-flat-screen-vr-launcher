@@ -49,6 +49,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
         System.err.println("VoxyClient second eye "+(all?"repeats":"draws again")+" "+java.util.Arrays.toString(found));
         return all;
     }
+    private static final String EXTRACTOR="net/minecraft/client/renderer/extract/LevelExtractor";
     /** Since 1.21.8, and only when no mod has added its own code to that method. */
     private static boolean listsSections(ClassReader reader){
         if(Boolean.getBoolean("voxy.separateSections")) return false;
@@ -540,6 +541,16 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitVarInsn(Opcodes.ALOAD,1);
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestTerrain","list",
                                 "(Lnet/minecraft/class_846;Ljava/util/List;Lorg/joml/Matrix4fc;)L"+LISTED+";",false);
+                            return;
+                        }
+                        if(name.equals(EXTRACTOR) && owner.equals(name) && method.equals("extractPlayerState") && call.equals("extractEntity") && args.startsWith("(Lnet/minecraft/class_1297;F)L")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestCull","player","(Ljava/lang/Object;Ljava/lang/Object;F)Ljava/lang/Object;",false);
+                            super.visitTypeInsn(Opcodes.CHECKCAST,Type.getReturnType(args).getInternalName());
+                            return;
+                        }
+                        if(name.equals(EXTRACTOR) && method.equals("extract") && call.equals("visibleSections") && args.equals("()Lit/unimi/dsi/fastutil/objects/ObjectArrayList;")){
+                            super.visitMethodInsn(op,owner,call,args,iface);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestCull","unchecked","(Lit/unimi/dsi/fastutil/objects/ObjectArrayList;)Lit/unimi/dsi/fastutil/objects/ObjectArrayList;",false);
                             return;
                         }
                         if(world && method.endsWith("$alwaysUpdateCull") && op==Opcodes.INVOKEVIRTUAL && args.equals("()V")){ // Vivecraft's.

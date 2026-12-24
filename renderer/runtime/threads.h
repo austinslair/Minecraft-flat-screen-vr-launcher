@@ -19,10 +19,12 @@ constexpr Rule RULES[]={
     {"GC Thread#",-6},      // The game stands still until these finish.
     {"VM Thread",-6},
     {"Server thread",3},    // Has 50 ms per tick, a frame has 8.
-    {"C1 CompilerThre",2},
-    {"C2 CompilerThre",5},
-    {"Worker-",5},          // Chunk building and world generation. Lower and mods can starve them.
-    {"Chunk Render",5},     // The same work in Sodium.
+    // Until Java has turned the game into fast code, everything takes longer, chunks as well. In
+    // the first minute that kept these busy all the time, and chunk building took their turns.
+    {"C1 CompilerThre",0},
+    {"C2 CompilerThre",0},
+    {"Worker-",6},          // Chunk building and world generation. Lower and mods can starve them.
+    {"Chunk Render",6},     // The same work in Sodium.
     {"IO-Worker",5},
     {"DH-",8},              // Distant Horizons.
     {"Download-",8},

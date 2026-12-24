@@ -82,10 +82,10 @@ public final class QuestLoop {
         });
     }
     // A headset is much slower than the machines that test this, and in other places. So once in a
-    // VR session, look 25 times a second for a minute at what the game's thread is doing.
+    // VR session, look 25 times a second for 40 seconds at what the game's thread is doing.
     private static boolean watched;
     private static void watch(){
-        if(watched || !smoothing || !FRAME.valid() || System.nanoTime()-joined<Integer.getInteger("voxy.watchAfter",45)*1_000_000_000L) return;
+        if(watched || !smoothing || !FRAME.valid() || System.nanoTime()-joined<Integer.getInteger("voxy.watchAfter",35)*1_000_000_000L) return;
         watched=true;
         Thread seen=renderer;
         var thread=new Thread(()->{
@@ -93,7 +93,7 @@ public final class QuestLoop {
             var all=new java.util.HashMap<String,Integer>();
             int looks=0,idle=0;
             try{
-                for(int i=0;i<1500;i++){
+                for(int i=0;i<1000;i++){
                     Thread.sleep(33+i%15);
                     if(!smoothing) continue;
                     var stack=seen.getStackTrace();
