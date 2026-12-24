@@ -3,6 +3,7 @@ import hashlib
 import json
 import sys
 import tarfile
+import time
 from pathlib import Path
 from urllib.request import urlopen
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -15,8 +16,17 @@ revision = '51ad6fb6981445d9af6f782fcb96cae70f48bc89'
 source = f'https://raw.githubusercontent.com/ZalithLauncher/ZalithLauncher2/{revision}/ZalithLauncher/src/main/assets/runtimes/jre-21'
 
 def get(url):
-    with urlopen(url, timeout=90) as response:
-        return response.read()
+    """A busy server says so with 429 or 5xx, and mostly answers a few seconds later."""
+    for wait in (3, 10, 30, 60, None):
+        try:
+            with urlopen(url, timeout=90) as response:
+                return response.read()
+        except OSError as failure: # HTTPError and URLError are both one.
+            code = getattr(failure, 'code', 503)
+            if wait is None or code != 429 and code < 500:
+                raise
+            print(f'Download failed ({failure}), again in {wait} s', flush=True)
+            time.sleep(wait)
 
 mc_version = sys.argv[4] if len(sys.argv)>4 and sys.argv[3]=='client' else '1.21.11'
 arch = {'arm64-v8a': ('bin-arm64','b6174af74965ebccd496861deef87aa0bf98181a'),
