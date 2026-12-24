@@ -267,7 +267,7 @@ struct LiveSession : Session<LiveSession> {
         XrFrameState state{XR_TYPE_FRAME_STATE};
         CHECK(xrWaitFrame(session,&wait,&state));
         XrFrameBeginInfo begin{XR_TYPE_FRAME_BEGIN_INFO};
-        if(XR_FAILED(xrBeginFrame(session,&begin))) return false;
+        if(auto result=xrBeginFrame(session,&begin);XR_FAILED(result)){INFO("Frame start result %d",int(result));return false;}
         begun=std::chrono::steady_clock::now();
         workBegun=spent();
         gpuTime.begin();
@@ -393,8 +393,8 @@ struct LiveSession : Session<LiveSession> {
             layer.next=nullptr;
             outcome=xrEndFrame(session,&end);
             // Some runtimes close the frame even when they reject its layers.
-            if(XR_FAILED(outcome) && outcome!=XR_ERROR_CALL_ORDER_INVALID) return false;
-        }else if(XR_FAILED(outcome)) return false;
+            if(XR_FAILED(outcome) && outcome!=XR_ERROR_CALL_ORDER_INVALID){INFO("Frame end result %d",int(outcome));return false;}
+        }else if(XR_FAILED(outcome)){INFO("Frame end result %d",int(outcome));return false;}
         if(end.layerCount) filterActive=filtered;
         // The runtime may use this GLES context while it takes the images.
         current->state={};
@@ -565,7 +565,8 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
         current->state={}; // OpenXR created its swapchains in this context.
     }
     if(!ok || !live->tick(env) || exitRequested){
-        INFO("%s","Ending immersive client session");
+        INFO("Ending immersive client session: %s",exitRequested?"VR was switched off in the game":live->closed?"the headset closed it":
+            env->ExceptionCheck()?"the game had an error":!ok?"it could not start":"the headset reported an error or was lost");
         if(!exitRequested && !live->closed){
             auto failClass=androidEnv->GetObjectClass(next);
             auto failure=androidEnv->GetMethodID(failClass,"setResult","(I)V");
