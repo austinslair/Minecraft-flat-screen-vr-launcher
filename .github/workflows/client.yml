@@ -89,6 +89,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fonts-$ABI"
           bash renderer/client/fonts.sh "$RUNNER_TEMP/fonts-$ABI" "$ABI"
       - uses: actions/cache@v4
+        id: quic
+        with:
+          path: ${{ runner.temp }}/quic-${{ matrix.abi }}
+          key: android-quic-${{ matrix.abi }}-${{ hashFiles('renderer/client/quic.sh', 'renderer/client/quic/Cargo.lock') }}
+      - name: Build the QUIC library for worlds shared with friends
+        if: steps.quic.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/quic-$ABI"
+          bash renderer/client/quic.sh "$RUNNER_TEMP/quic-$ABI" "$ABI"
+      - uses: actions/cache@v4
         id: bindings
         with:
           path: ${{ runner.temp }}/bindings-${{ matrix.abi }}

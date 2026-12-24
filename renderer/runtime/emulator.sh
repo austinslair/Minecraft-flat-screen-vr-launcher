@@ -507,8 +507,20 @@ if [[ $part == essential ]]; then
     if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
   done
   adb shell am force-stop dev.voxyquest.voxygles
+  # A mod that sends 4 MB through both ends of Essential's world sharing. It needs the QUIC library.
+  mkdir -p quic/{jar,stub/net/fabricmc/api,stub/org/slf4j,classes}
+  unzip -qo essential.jar 'essential-*.jar' -x 'essential-loader*' -d quic
+  echo 'package net.fabricmc.api;public interface ClientModInitializer{void onInitializeClient();}' > quic/stub/net/fabricmc/api/ClientModInitializer.java
+  echo 'package org.slf4j;public interface Logger{}' > quic/stub/org/slf4j/Logger.java
+  echo 'package org.slf4j;public class LoggerFactory{public static Logger getLogger(String name){return null;}}' > quic/stub/org/slf4j/LoggerFactory.java
+  javac --release 21 -proc:none -d quic/classes $(find quic/stub -name '*.java')
+  javac --release 21 -proc:none -cp "quic/classes:$(ls quic/essential-*.jar)" -d quic/jar renderer/client/quic/QuicTest.java
+  echo '{"schemaVersion":1,"id":"quictest","version":"1.0.0","entrypoints":{"client":["QuicTest"]},"depends":{"essential":"*"}}' > quic/jar/fabric.mod.json
+  (cd quic/jar && zip -qr ../quictest.jar .)
+  adb push quic/quictest.jar /data/local/tmp/quictest.jar
   adb push essential.jar /data/local/tmp/essential.jar
   adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/essential.jar' < /data/local/tmp/essential.jar"
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > app_voxyclient/demo/mods/quictest.jar' < /data/local/tmp/quictest.jar"
   game "rm -f client-timing client-history client-stage logs/latest.log"
   adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
   sleep 3
@@ -524,6 +536,10 @@ if [[ $part == essential ]]; then
   adb shell input tap 640 692
   sleep 10
   adb exec-out screencap -p > essential-menu.png
+  for wait in {1..30}; do
+    if game "cat logs/latest.log" 2>/dev/null | grep -q "QUIC test [pf]"; then break; fi
+    sleep 2
+  done
   game "cat logs/latest.log" > essential.log || true
   game "cat window.log" || true
   grep -E "[Ee]xception|[[:space:]]at .*essential" essential.log | cut -c1-210 | head -40 || true
@@ -533,6 +549,9 @@ if [[ $part == essential ]]; then
   # Android has neither the Discord app, which Essential looks for on its own thread, nor
   # flite, the voice of Minecraft's narrator. Both do without.
   if grep -v "Essential Thread\|flite" essential.log | grep -E "Error occurred in method|UnsatisfiedLinkError|ClassCastException"; then exit 1; fi
+  # The library must be the app's own. Essential's copy for desktop computers cannot run here.
+  grep "QUIC test" essential.log || true
+  grep -q "QUIC test passed: .*with /data/app/.*libnetty_quiche_linux_x86_64.so" essential.log
   echo "Essential verified."
   exit 0
 fi

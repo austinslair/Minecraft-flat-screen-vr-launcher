@@ -88,6 +88,12 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         until("the menu",240,()->Files.exists(Path.of("client-ready")));
         phase("menu");
         sleep(2);
+        if(Boolean.getBoolean("bench.menu")){ // For mods that change the menu.
+            sleep(8);
+            panel("menu");
+            mc.execute(mc::stop);
+            return;
+        }
         if(Boolean.getBoolean("bench.friends")){ // Minecraft's own friends list, with a server that only pretends.
             press("Friends");sleep(1.5);
             panel("friends-ask");

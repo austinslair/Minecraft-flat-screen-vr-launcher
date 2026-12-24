@@ -51,6 +51,7 @@ versions=$!
 cp "$RUNNER_TEMP/bindings-$ABI"/* "$lib/"
 cp "$RUNNER_TEMP/audio-$ABI"/{libopenal.so,OpenAL-Soft.txt} "$lib/"
 cp "$RUNNER_TEMP/fonts-$ABI"/{libfreetype.so,FreeType.txt} "$lib/"
+cp "$RUNNER_TEMP/quic-$ABI"/{libnetty_quiche_*.so,NettyQuic.txt} "$lib/"
 cp "$RUNNER_TEMP/glsl-$ABI"/{libvoxyglsl.so,glslang.txt,SPIRV-Cross.txt} "$lib/"
 mv "$lib/"*.txt "$dst/assets/licenses"
 case "$TARGET" in
