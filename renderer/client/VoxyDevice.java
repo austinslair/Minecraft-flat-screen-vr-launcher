@@ -56,7 +56,7 @@ public final class VoxyDevice implements GpuDevice {
         }
         void gpuWritten(){
             eligible=false;
-            small=null;
+            forget();
             if(shadow!=null){
                 streamBytes-=shadow.capacity();
                 shadow=null;
@@ -71,8 +71,19 @@ public final class VoxyDevice implements GpuDevice {
             if(small==null) small=ByteBuffer.allocateDirect((int)size()).order(java.nio.ByteOrder.nativeOrder());
             small.clear();
             small.put(data.duplicate());
+            covered=(int)size();
         }
-        void forget(){small=null;}
+        void forget(){small=null;covered=0;}
+        // A mod may add values of its own behind the game's. Then the parts arrive one by one.
+        private int covered;
+        /** Notes a part. True once all of it is known, and can be written again as a whole. */
+        boolean patch(long offset,ByteBuffer data){
+            if(eligible || size()>1024 || offset>covered){forget();return false;}
+            if(small==null || covered==0) small=ByteBuffer.allocateDirect((int)size()).order(java.nio.ByteOrder.nativeOrder());
+            small.duplicate().position((int)offset).put(data.duplicate());
+            covered=Math.max(covered,(int)offset+data.remaining());
+            return covered==size();
+        }
         /** The whole contents if the CPU knows them, or null. Absolute reads only. */
         ByteBuffer known(){return eligible?shadow:small;}
         private int name;

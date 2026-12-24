@@ -121,7 +121,8 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
             b.remember(src);
             return;
         }
-        b.forget();b.whole();
+        if(b.section<0 && b.patch(dst.offset(),src)){b.rewrite(b.known().duplicate().order(java.nio.ByteOrder.nativeOrder()).clear());return;}
+        b.whole();
         if(!Gles.write(b.id(),dst.offset(),direct(src)))
             throw new IllegalStateException("Buffer write failed");
     }

@@ -100,7 +100,7 @@ public final class QuestLoop {
             var all=new java.util.HashMap<String,Integer>();
             int looks=0,idle=0;
             try{
-                for(int i=0;i<1000;i++){
+                for(int i=0;i<800 || looks<200 && i<4000;i++){
                     Thread.sleep(33+i%15);
                     if(!smoothing) continue;
                     var stack=seen.getStackTrace();
@@ -111,14 +111,17 @@ public final class QuestLoop {
                     var once=new java.util.HashSet<String>();
                     for(var at:stack) if(!at.getClassName().startsWith("java.") && !at.getClassName().startsWith("jdk.") && once.add(name(at))) all.merge(name(at),1,Integer::sum);
                 }
-                if(looks<200) return;
+                if(looks<50) return;
                 var text=new StringBuilder("Looks at the game's thread: "+looks+" at work, "+idle+" between frames\nIn the method itself:\n");
                 list(text,own,looks,30);
                 text.append("With all it calls:\n");
                 list(text,all,looks,90);
                 java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),text,
                     java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
-            }catch(InterruptedException | java.io.IOException | RuntimeException stop){}
+            }catch(Throwable stop){System.err.println("VoxyClient watch: "+stop);
+                try{java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),"The look at the game's thread ended with "+stop+"\n",
+                    java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);}catch(java.io.IOException ignored){}
+            }
         },"Watch");
         thread.setDaemon(true);
         thread.start();
@@ -505,6 +508,7 @@ public final class QuestLoop {
         tell((net.minecraft.class_310)mc);
         watch();
         guard();
+        inventory(game,now);
         if(loaded || pictures(game)) loaded(mc);
         long started=System.nanoTime();
         // One of these a frame. There are at least two before the game's next step at 60 frames a second.
@@ -542,6 +546,27 @@ public final class QuestLoop {
                 }
         }catch(ReflectiveOperationException | RuntimeException other){}
         return true;
+    }
+    // The game lists every item there is when the creative inventory opens for the first time in a
+    // world. That stood still for a third of a second. Do it while the world still loads.
+    private static Object listedFor;
+    private static void inventory(net.minecraft.class_310 game,long now){
+        Object level=game.field_1687;
+        if(level==null || listedFor==level || smoothing || now-joined>8_000_000_000L || game.field_1724==null || !game.field_1724.method_31549().field_7477) return;
+        listedFor=level;
+        try{
+            for(var build:Class.forName("net.minecraft.class_7706").getDeclaredMethods()){
+                var kinds=build.getParameterTypes();
+                if(!java.lang.reflect.Modifier.isStatic(build.getModifiers()) || build.getReturnType()!=boolean.class || kinds.length!=3 || kinds[1]!=boolean.class) continue;
+                Object[] with={null,false,null}; // What this world allows, and what it is made of.
+                for(var own:level.getClass().getMethods()) if(own.getParameterCount()==0)
+                    for(int i=0;i<3;i+=2) if(with[i]==null && kinds[i].isAssignableFrom(own.getReturnType())) with[i]=own.invoke(level);
+                if(with[0]==null || with[2]==null) return;
+                build.setAccessible(true);
+                build.invoke(null,with);
+                return;
+            }
+        }catch(ReflectiveOperationException | RuntimeException older){} // Then it happens when the inventory opens.
     }
     // Reading a world's data takes seconds, and the game's own thread only waited for it. In the
     // headset the picture stood still. Go on drawing meanwhile, as the game does while the server starts.

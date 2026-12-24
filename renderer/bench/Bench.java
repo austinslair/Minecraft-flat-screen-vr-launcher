@@ -98,6 +98,15 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         chunks(120);
         sleep(8); // Leaves Java time to compile, and lets the start smoothing end.
         if(Boolean.getBoolean("bench.lights")){ // For mods that change the light: lamps in the dark.
+            if(Boolean.getBoolean("bench.inventory")){ // How long it stands still when it opens.
+                mc.execute(()->{
+                    long start=System.nanoTime();
+                    mc.setScreenAndShow(new net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen(mc.player,mc.player.connection.enabledFeatures(),false));
+                    System.err.printf("Bench: the inventory took %.0f ms%n",(System.nanoTime()-start)/1e6);
+                });
+                sleep(3);
+                return;
+            }
             if(Boolean.getBoolean("bench.textures")){ // Every texture of the game as it reached the GPU.
                 mc.execute(()->{try{mc.getTextureManager().dumpAllSheets(Files.createDirectories(Path.of("textures")));}catch(Exception e){e.printStackTrace();}});
                 sleep(12);
