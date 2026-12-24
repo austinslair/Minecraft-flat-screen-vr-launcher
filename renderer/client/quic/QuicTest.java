@@ -12,7 +12,13 @@ import java.util.concurrent.*;
 public final class QuicTest implements net.fabricmc.api.ClientModInitializer {
     @Override public void onInitializeClient(){
         var thread=new Thread(()->{
-            try{run();}catch(Throwable error){
+            try{
+                var used=Class.forName("gg.essential.network.connectionmanager.ice.IceManager").getDeclaredField("SUPPORTS_QUIC");
+                used.setAccessible(true);
+                say("Essential uses QUIC: "+used.get(null));
+                server();
+                run();
+            }catch(Throwable error){
                 var trace=new StringWriter();
                 error.printStackTrace(new PrintWriter(trace));
                 say("QUIC test failed: "+trace);
@@ -22,6 +28,35 @@ public final class QuicTest implements net.fabricmc.api.ClientModInitializer {
         thread.start();
     }
     private static void say(String words){org.slf4j.LoggerFactory.getLogger("QUIC test").error(words);}
+    /** Only the first step of Essential's connection, up to the secure line. Says nothing about who plays. */
+    private static void server(){
+        String host="connect.essential.gg",step="hosts file";
+        try{
+            var hosts=Class.forName("gg.essential.util.HostsFileUtil");
+            if((boolean)hosts.getMethod("getContainsRulesForMojangServers").invoke(hosts.getField("INSTANCE").get(null))) throw new IOException("has rules for Mojang");
+            step="certificates";
+            var chain=Class.forName("gg.essential.handlers.CertChain");
+            Object certificates=chain.getMethod("loadEmbedded").invoke(chain.getConstructor().newInstance());
+            Object pair=chain.getMethod("done").invoke(certificates);
+            var context=(javax.net.ssl.SSLContext)pair.getClass().getMethod("getFirst").invoke(pair);
+            step="address";
+            var address=InetAddress.getByName(host);
+            step="connection";
+            try(var plain=new Socket()){
+                plain.connect(new InetSocketAddress(address,443),15_000);
+                plain.setSoTimeout(15_000);
+                step="secure line";
+                try(var secure=(javax.net.ssl.SSLSocket)context.getSocketFactory().createSocket(plain,host,443,true)){
+                    secure.startHandshake();
+                    say("Essential's server answers: "+secure.getSession().getProtocol()+" "+secure.getSession().getCipherSuite());
+                }
+            }
+        }catch(Exception error){
+            Throwable cause=error;
+            while(cause.getCause()!=null) cause=cause.getCause();
+            say("Essential's server failed at the "+step+": "+cause);
+        }
+    }
     public static void main(String[] args) throws Exception {run();System.exit(0);}
     private static final class End implements QuicListener {
         final CountDownLatch open=new CountDownLatch(1);

@@ -1900,12 +1900,26 @@ public final class Home extends Activity {
         String text=end<0?t.report:t.report.substring(0,end);
         out.write(("\nLast crash\n"+text.substring(0,Math.min(16384,text.length())).trim()+"\n").getBytes("UTF-8"));
     }
-    private void append(OutputStream out,String name,String title) throws IOException {
+    /** Why Essential did not connect, if it is there. */
+    private void friends(OutputStream out) throws IOException {
+        File file=newest("logs/latest.log");
+        if(file==null) return;
+        List<String> said;
+        try(BufferedReader log=new BufferedReader(new InputStreamReader(new FileInputStream(file),"UTF-8"))){said=ModReport.read(log);}
+        if(said.isEmpty()) return;
+        out.write("\nEssential's connection\n".getBytes("UTF-8"));
+        for(String line:said) out.write((line+"\n").getBytes("UTF-8"));
+    }
+    private File newest(String name){
         File file=null;
         for(String v:VERSIONS){
             File f=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),name);
             if(f.isFile() && (file==null || f.lastModified()>file.lastModified()))file=f;
         }
+        return file;
+    }
+    private void append(OutputStream out,String name,String title) throws IOException {
+        File file=newest(name);
         if(file==null)return;
         try(RandomAccessFile log=new RandomAccessFile(file,"r")){
             out.write(("\n"+title+"\n").getBytes("UTF-8"));
@@ -1930,12 +1944,13 @@ public final class Home extends Activity {
                 if(out==null)throw new IOException();
                 byte[] buf=new byte[4096];int n;
                 while((n=in.read(buf))!=-1)out.write(buf,0,n);
-                // Frame timing and headset hints only. The VR session writes no game text.
+                // Frame timing and headset hints, and how a mod's connection went. See ModReport.
                 crash(out);
                 append(out,"client-timing","Startup, seconds since Java started");
                 append(out,"window.log","Last window session");
                 append(out,"valley.log","Last VR session");
                 append(out,"openxr.log","Headset OpenXR check");
+                friends(out);
                 runOnUiThread(()->notifyUser("Session report saved."));
             }catch(Exception e){runOnUiThread(()->notifyUser("Could not save the report."));}
         });

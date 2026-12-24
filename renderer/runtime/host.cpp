@@ -70,6 +70,18 @@ string launch(const string& root,const string& home,const string& natives,std::v
     std::vector<JavaVMOption> flags;
     for(auto& option:options) flags.push_back({option.data(),nullptr});
     for(auto& option:platform) flags.push_back({option.data(),nullptr});
+    // Essential shares worlds over QUIC, but not on this kind of processor, as it does not bring the
+    // library for it. The app does. Its other way is slower, and stays when the library cannot load.
+    string quic="-Dessential.sps.quic=true";
+#ifdef __aarch64__
+    const string library=natives+"/libnetty_quiche_linux_aarch_64.so";
+#else
+    const string library=natives+"/libnetty_quiche_linux_x86_64.so";
+#endif
+    if(void* handle=dlopen(library.c_str(),RTLD_NOW|RTLD_LOCAL)){
+        if(dlsym(handle,"JNI_OnLoad")) flags.push_back({quic.data(),nullptr});
+        dlclose(handle);
+    }
     // At 120 Hz a frame lasts 8 ms. G1 stops the game for 15 to 40 ms every few
     // seconds. Shenandoah does nearly all of that work beside the game. The menu
     // deletes the trial file. After two starts that never got there, go back to G1.

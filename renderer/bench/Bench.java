@@ -61,6 +61,10 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         });
         System.err.println("Bench: "+last[0]+" chunks");
     }
+    private static final int BUTTON=Integer.getInteger("bench.button",1);
+    private static void hand(String name,Class<?>[] types,Object... values){
+        try{Class.forName("org.vivecraft.client_vr.provider.InputSimulator").getMethod(name,types).invoke(null,values);}catch(ReflectiveOperationException e){e.printStackTrace();}
+    }
     /** What the menu's panel shows, wherever it hangs. */
     private void panel(String name) throws Exception {
         mc.execute(()->{try{
@@ -91,6 +95,24 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         if(Boolean.getBoolean("bench.menu")){ // For mods that change the menu.
             sleep(8);
             panel("menu");
+            // Points and clicks like a hand does: places on a screen of 1280 by 720, one after the other.
+            int shot=0;
+            for(String at:System.getProperty("bench.clicks","").split(";")) if(!at.isEmpty()){
+                String[] xy=at.split(",");
+                double x=Integer.parseInt(xy[0])*854/1280.0,y=Integer.parseInt(xy[1])*480/720.0; // The size of the window, not of the menu.
+                for(int step=0;step<3;step++){ // In one go, or the simulated hands move the pointer away.
+                    int now=step;
+                    mc.execute(()->{
+                        hand("setMousePos",new Class<?>[]{double.class,double.class},x,y);
+                        if(now==1) hand("pressMouse",new Class<?>[]{int.class},BUTTON);
+                        if(now==2) hand("releaseMouse",new Class<?>[]{int.class},BUTTON);
+                    });
+                    sleep(.06);
+                }
+                mc.execute(()->System.err.println("Bench: clicked, now at "+mc.gui.screen().getClass().getName()+", pointer "+mc.mouseHandler.xpos()+","+mc.mouseHandler.ypos()+" of "+mc.getWindow().getScreenWidth()));
+                sleep(2.5);
+                panel("click"+shot++);
+            }
             mc.execute(mc::stop);
             return;
         }
