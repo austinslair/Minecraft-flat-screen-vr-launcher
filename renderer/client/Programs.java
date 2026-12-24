@@ -34,6 +34,13 @@ final class Programs {
             units[location]=unit+1;
             return location;
         }
+        // Lists that the shader reads out of a buffer, and how one entry is stored.
+        String[] lists;
+        int[] listFormats;
+        boolean listed(String name){
+            for(String list:lists) if(list.equals(name)) return true;
+            return false;
+        }
         public boolean isValid(){return id!=0;}
         void close(){
             if(sections!=null) sections.close();
@@ -140,6 +147,55 @@ final class Programs {
         return s.replaceAll("\\bsampler2D\\b","mediump sampler2D")
                 .replaceAll("\\bvec4 (?=(?:sampleNearest|voxyNearest|sampleRGSS|rgssColor|rgssColorLow|rgssColorHigh|nearestColor|color|apply_fog|inColor|fogColor|vertexColor|fragColor)\\b)","mediump vec4 ");
     }
+    // ES 3.0 has no such lists. Both stages must be of the same version.
+    private static final String LISTS="//voxy: reads lists\n";
+    private static final java.util.regex.Pattern LIST=java.util.regex.Pattern.compile("\\buniform\\s+(?:(?:high|medium|low)p\\s+)?([iu]?)samplerBuffer\\s+(\\w+)\\s*;");
+    /** Every value of a pipeline with its kind, as text. Minecraft 26.2 has another list of them. */
+    private static String uniforms(RenderPipeline pipeline){
+        for(String name:new String[]{"getUniforms","getBindGroupLayouts"})
+            try{return String.valueOf(RenderPipeline.class.getMethod(name).invoke(pipeline));}catch(ReflectiveOperationException other){}
+        return "";
+    }
+    private static void lists(Program p,Variant v,RenderPipeline pipeline){
+        var found=new java.util.LinkedHashMap<String,Integer>();
+        String described=uniforms(pipeline);
+        for(String source:new String[]{v.vertex,v.fragment}) for(var m=LIST.matcher(source);m.find();){
+            if(m.group(2).equals("CloudFaces")) continue;
+            var own=java.util.regex.Pattern.compile("\\b"+m.group(2)+",[^\\[\\]]*\\b([A-Z][A-Z0-9_]+)\\]").matcher(described);
+            found.put(m.group(2),own.find()?listFormat(own.group(1)):m.group(1).isEmpty()?0x8058:m.group(1).equals("i")?0x8235:0x8236);
+        }
+        for(var each=p;each!=null;each=each==p?p.sections:each==p.sections?p.sections.solid:null){
+            each.lists=found.keySet().toArray(String[]::new);
+            each.listFormats=found.values().stream().mapToInt(i->i).toArray();
+        }
+    }
+    private static int listFormat(String name){
+        return switch(name){
+            case "RGBA8","RGBA8_UNORM" -> 0x8058;
+            case "RED8","R8_UNORM" -> 0x8229;
+            case "RED8I","R8_SINT" -> 0x8231;
+            case "R8_UINT" -> 0x8232;
+            case "RG8_UNORM" -> 0x822b;
+            case "RGBA8_SINT" -> 0x8d8e;
+            case "RGBA8_UINT" -> 0x8d7c;
+            case "R16_FLOAT" -> 0x822d;
+            case "RG16_FLOAT" -> 0x822f;
+            case "RGBA16_FLOAT" -> 0x881a;
+            case "R16_SINT" -> 0x8233;
+            case "R16_UINT" -> 0x8234;
+            case "R32_FLOAT" -> 0x822e;
+            case "RG32_FLOAT" -> 0x8230;
+            case "RGB32_FLOAT" -> 0x8815;
+            case "RGBA32_FLOAT" -> 0x8814;
+            case "R32_SINT" -> 0x8235;
+            case "R32_UINT" -> 0x8236;
+            case "RG32_SINT" -> 0x823b;
+            case "RG32_UINT" -> 0x823c;
+            case "RGBA32_SINT" -> 0x8d82;
+            case "RGBA32_UINT" -> 0x8d70;
+            default -> throw new IllegalStateException("Unsupported list of "+name);
+        };
+    }
     private static String es(String source,String defines){
         Objects.requireNonNull(source,"Shader source missing");
         // The texture filter reads up to nine samples and then may use only one, or only eight.
@@ -191,8 +247,10 @@ final class Programs {
             source=source.replace("isamplerBuffer CloudFaces","highp isampler2D CloudFaces")
                     .replaceAll("texelFetch\\(CloudFaces,\\s*([^)]+)\\)","texelFetch(CloudFaces, ivec2(($1) % 1024, ($1) / 1024), 0)");
         }
-        return """
-            #version 300 es
+        String version="#version 300 es\n";
+        if(source.contains(LISTS)) version=(Gles.newest?"#version 320 es\n":"#version 310 es\n#extension GL_EXT_texture_buffer : require\n")
+            +"precision highp samplerBuffer;\nprecision highp isamplerBuffer;\nprecision highp usamplerBuffer;\n";
+        return version+"""
             precision highp float;
             precision highp int;
             precision highp sampler2D;
@@ -314,6 +372,8 @@ final class Programs {
                 }
                 variant=new Variant(variant.vertex,f,variant.defines,variant.attributes);
             }
+            if(!Boolean.getBoolean("voxy.noLists") && LIST.matcher((variant.vertex+variant.fragment).replace("isamplerBuffer CloudFaces;","")).find())
+                variant=new Variant(LISTS+variant.vertex,LISTS+variant.fragment,variant.defines,variant.attributes);
             Program p=linked.get(variant);
             if(p==null){
                 int id=gl.cachedLink(variant.vertex,variant.fragment,variant.attributes.toArray(String[]::new),
@@ -325,6 +385,7 @@ final class Programs {
                 linked.put(variant,p);
             }
             cache.put(pipeline,p);
+            if(p.lists==null) lists(p,variant,pipeline);
             if(cache.size()==1) ClientEntry.stage("GLES linked "+pipeline.getLocation());
             return p;
         }catch(Exception e){

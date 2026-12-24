@@ -30,6 +30,7 @@ public final class Gles implements AutoCloseable {
     private final Thread owner=Thread.currentThread();
     private long handle;
     public final String vendor,renderer,version;
+    public static boolean newest; // ES 3.2
     public final List<String> extensions;
     public final int maxTexture, alignment, maxAnisotropy, fragmentUnits;
 
@@ -40,6 +41,7 @@ public final class Gles implements AutoCloseable {
             vendor=string(0x1f00);
             renderer=string(0x1f01);
             version=string(0x1f02);
+            newest=version.contains("OpenGL ES 3.2");
             extensions=List.of(string(0x1f03).split(" +"));
             maxTexture=integer(0x0d33);
             alignment=integer(0x8a34);
@@ -195,6 +197,8 @@ public final class Gles implements AutoCloseable {
     public static native void releaseTexture(int id);
     /** Copies a list of small numbers to a picture 1024 wide, or with no bytes gives the last one. */
     public static native int faces(int buffer,int bytes);
+    /** A picture that reads straight from a buffer. Zero for an empty one. */
+    public static native int list(int buffer,int format);
     public static native boolean packLayers(int array,int width,int height,int a,int b,int c);
     public static native int sampler(boolean u,boolean v,boolean min,boolean mag,float maxLod,int anisotropy);
     public static native void releaseSampler(int id);

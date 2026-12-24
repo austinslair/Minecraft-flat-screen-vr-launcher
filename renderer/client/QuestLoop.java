@@ -48,7 +48,7 @@ public final class QuestLoop {
     }
     public static Object nextUpload(java.util.Queue<?> queue){
         if(!budgeting) return queue.poll();
-        if(uploaded>=64 || (uploaded>0 && System.nanoTime()-uploadStart>=uploadTime())) return null;
+        if(uploaded>=(frameTime>25_000_000L?512:64) || (uploaded>0 && System.nanoTime()-uploadStart>=uploadTime())) return null;
         Object task=queue.poll();
         if(task!=null && uploaded++==0) uploadStart=System.nanoTime();
         return task;
@@ -56,11 +56,13 @@ public final class QuestLoop {
     // Twenty frames a second hold a whole step of the game. What can wait does little in those.
     private static int tickFrame=-1;
     public static void ticked(){tickFrame=frames;}
-    private static long uploadTime(){return share(tickFrame==frames?300_000L:900_000L);}
+    // A tenth of a frame, however long that is. While light spreads a chunk is built again and again.
+    // With less than that at a low frame rate none of its versions was ever shown.
+    private static long uploadTime(){return (tickFrame==frames && frameTime<25_000_000L?300_000L:900_000L)*Math.max(8_333_333L,frameTime)/8_333_333L;}
     /** For versions that hand everything over in one call. See named/QuestHeap.java. */
     public static boolean mayUpload(){
         if(!budgeting) return true;
-        if(uploaded>=64 || uploaded>0 && System.nanoTime()-uploadStart>=uploadTime()) return false;
+        if(uploaded>=(frameTime>25_000_000L?512:64) || uploaded>0 && System.nanoTime()-uploadStart>=uploadTime()) return false;
         if(uploaded++==0) uploadStart=System.nanoTime();
         return true;
     }
@@ -503,7 +505,7 @@ public final class QuestLoop {
         tell((net.minecraft.class_310)mc);
         watch();
         guard();
-        loaded(mc);
+        if(loaded || pictures(game)) loaded(mc);
         long started=System.nanoTime();
         // One of these a frame. There are at least two before the game's next step at 60 frames a second.
         if(!paintMoving() && postponed!=null) postponed.accept(share(1_800_000L));
@@ -524,6 +526,22 @@ public final class QuestLoop {
                 }
             }
         }finally{client=null;}
+    }
+    // When a mod's files do not load, the game leaves them out and starts loading again. In between
+    // there is no loading screen and no texture either, and Vivecraft's pointer needs one.
+    private static long asked;
+    private static boolean pictures(net.minecraft.class_310 mc){
+        long now=System.nanoTime();
+        if(asked==0) asked=now;
+        if(now-asked>180_000_000_000L) return true; // Never wait forever.
+        try{
+            for(var field:net.minecraft.class_1059.class.getDeclaredFields())
+                if(field.getType()==net.minecraft.class_1058.class && !java.lang.reflect.Modifier.isStatic(field.getModifiers())){
+                    field.setAccessible(true); // The picture for anything unknown. It comes with the others.
+                    return field.get(mc.method_1531().method_4619(net.minecraft.class_1059.field_5275))!=null;
+                }
+        }catch(ReflectiveOperationException | RuntimeException other){}
+        return true;
     }
     // Reading a world's data takes seconds, and the game's own thread only waited for it. In the
     // headset the picture stood still. Go on drawing meanwhile, as the game does while the server starts.
@@ -626,7 +644,7 @@ public final class QuestLoop {
         try{return renderPair(width,height,poses,controls);}finally{keepState(true);}
     }
     private static long[] renderPair(int width,int height,float[] poses,float[] controls) throws Throwable {
-        if(!VRState.VR_INITIALIZED && !loaded(client)){
+        if(!VRState.VR_INITIALIZED && !(loaded || pictures((net.minecraft.class_310)client) && loaded(client))){
             VRState.VR_ENABLED=false;
             invoke();
             return null;

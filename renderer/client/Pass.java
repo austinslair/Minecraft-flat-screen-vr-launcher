@@ -261,7 +261,7 @@ final class Pass implements RenderPass, Echo.Player {
             var s=u.getValue();
             int block=program.location(u.getKey(),true);
             if(block>=0) Gles.uniform(block,encoder.buffer(s).id(),s.offset(),s.length());
-            else if(u.getKey().equals("CloudFaces")) rebind=true;
+            else if(u.getKey().equals("CloudFaces") || program.listed(u.getKey())) rebind=true;
         }
         uniformsDirty=false;
         if(!rebind) return;
@@ -293,7 +293,14 @@ final class Pass implements RenderPass, Echo.Player {
             // Only what the draw reads. A new list comes in another buffer.
             boolean same=cloudList==list && cloudChanges==list.changes && cloudBytes>=facesUsed;
             if(!same){cloudList=list;cloudChanges=list.changes;cloudBytes=facesUsed;encoder.flushUploads();}
-            Gles.bind(program.assign(location,slot),slot,0x0de1,Gles.faces(same?0:list.id(),same?0:(int)Math.min(facesUsed,list.size())),0);
+            Gles.bind(program.assign(location,slot),slot++,0x0de1,Gles.faces(same?0:list.id(),same?0:(int)Math.min(facesUsed,list.size())),0);
+        }
+        for(int i=0;i<program.lists.length;i++){
+            int at=program.location(program.lists[i],false);
+            if(at<0) continue;
+            // One that is missing reads as zeros.
+            var data=uniforms.get(program.lists[i]);
+            Gles.bind(program.assign(at,slot),slot++,0x8c2a,Gles.list(data==null?0:encoder.buffer(data).id(),program.listFormats[i]),0);
         }
     }
     // All callers have checked the owning thread. Whole vertex/index

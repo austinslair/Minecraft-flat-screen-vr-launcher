@@ -50,6 +50,6 @@
      }
      private static long[] renderPair(int width,int height,float[] poses,float[] controls) throws Throwable {
 +        if(!VR){Gles.exitVr();invoke();return null;}
-         if(!VRState.VR_INITIALIZED && !loaded(client)){
+         if(!VRState.VR_INITIALIZED && !(loaded || pictures((net.minecraft.client.Minecraft)client) && loaded(client))){
              VRState.VR_ENABLED=false;
              invoke();

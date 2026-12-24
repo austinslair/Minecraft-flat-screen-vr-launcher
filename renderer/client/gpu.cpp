@@ -201,6 +201,11 @@ struct Context {
     struct Target { GLuint fb=0,color=0,depth=0; GLint cm=0,dm=0; };
     Target targets[64]{};
     unsigned nextTarget=0;
+    struct List{static constexpr GLuint STALE=~0u;GLuint texture=0,buffer=0;GLenum format=0;};
+    std::array<List,16> lists{};
+    unsigned nextList=0;
+    // The driver may have moved what is in this buffer, or it is gone.
+    void unlist(GLuint buffer){for(auto& l:lists) if(l.buffer==buffer && l.texture) l.buffer=List::STALE;}
     GLuint bindTarget(GLenum point,GLuint color,GLuint depth,GLint cm,GLint dm){
         for(const auto& t:targets){
             if(t.fb && t.color==color && t.depth==depth && t.cm==cm && t.dm==dm){
@@ -1010,6 +1015,7 @@ JNIEXPORT jint JNICALL GPU(buffer)(JNIEnv* env,jclass,jlong bytes,jobject data){
 JNIEXPORT void JNICALL GPU(releaseBuffer)(JNIEnv*,jclass,jint id){
     GLuint name=id;
     for(auto& r:current->state.ranges) if(r.buffer==name) r={};
+    current->unlist(name);
     glDeleteBuffers(1,&name);
 }
 JNIEXPORT jint JNICALL GPU(texture)(JNIEnv*,jclass,jint format,jint width,jint height,jint layers,jint levels,jboolean cube){
@@ -1067,6 +1073,29 @@ JNIEXPORT jint JNICALL GPU(faces)(JNIEnv*,jclass,jint buffer,jint bytes){
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER,old);
     glBindTexture(GL_TEXTURE_2D,0);
     return jint(texture);
+}
+// Mods hand long lists to their shaders in a buffer. Each keeps one texture that looks into it.
+JNIEXPORT jint JNICALL GPU(list)(JNIEnv*,jclass,jint buffer,jint format){
+    using Attach=void (GL_APIENTRY*)(GLenum,GLenum,GLuint);
+    static const auto attach=[]{
+        auto own=reinterpret_cast<Attach>(eglGetProcAddress("glTexBuffer"));
+        return own?own:reinterpret_cast<Attach>(eglGetProcAddress("glTexBufferEXT"));
+    }();
+    if(!current || !attach) return 0;
+    auto& lists=current->lists;
+    Context::List* free=nullptr;
+    for(auto& l:lists){
+        if(l.texture && l.buffer==GLuint(buffer) && l.format==GLenum(format)) return jint(l.texture);
+        if(!l.texture || l.buffer==Context::List::STALE) free=&l;
+    }
+    if(!free) free=&lists[current->nextList++%lists.size()];
+    if(!free->texture) glGenTextures(1,&free->texture);
+    current->state.scratch();
+    glBindTexture(0x8c2a,free->texture);
+    attach(0x8c2a,format,buffer);
+    glBindTexture(0x8c2a,0);
+    free->buffer=buffer;free->format=format;
+    return jint(free->texture);
 }
 // Only on 16/17-unit devices using Vivecraft improved transparency.
 // GPU-local copies before resource binding, with no pixel readback.
@@ -1134,6 +1163,7 @@ JNIEXPORT jboolean JNICALL GPU(write)(JNIEnv* env,jclass,jint id,jlong offset,jo
     glBufferSubData(GL_COPY_WRITE_BUFFER,offset,size,ptr);
     // The driver may move changed contents, so bind their ranges again.
     if(current) for(auto& r:current->state.ranges) if(r.buffer==GLuint(id)) r={};
+    if(current) current->unlist(id);
     return current->error()==GL_NO_ERROR;
 }
 // Replace a whole buffer. The new name exists before the old one is deleted, so
@@ -1154,6 +1184,7 @@ JNIEXPORT jint JNICALL GPU(refill)(JNIEnv* env,jclass,jint old,jlong oldBytes,jl
     glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     if(fresh && glGetError()!=GL_NO_ERROR){glDeleteBuffers(1,&id);return 0;}
     for(auto& r:current->state.ranges) if(r.buffer==name || r.buffer==id) r={};
+    current->unlist(name);
     // Zero marks a buffer that did not come from the pool.
     if(oldBytes) current->pool.give(name,BufferPool::rounded(oldBytes),current->clock);
     else glDeleteBuffers(1,&name);
@@ -1163,6 +1194,7 @@ JNIEXPORT void JNICALL GPU(sectionArea)(JNIEnv*,jclass,jint area){if(current) cu
 JNIEXPORT void JNICALL GPU(recycle)(JNIEnv*,jclass,jint id,jlong bytes){
     GLuint name=id;
     for(auto& r:current->state.ranges) if(r.buffer==name) r={};
+    current->unlist(name);
     current->pool.give(name,BufferPool::rounded(bytes),current->clock);
 }
 // Returns a section number, or -1 when this data needs a buffer of its own.

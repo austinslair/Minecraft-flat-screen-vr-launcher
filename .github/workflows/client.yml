@@ -79,6 +79,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/audio-$ABI"
           bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
       - uses: actions/cache@v4
+        id: fonts
+        with:
+          path: ${{ runner.temp }}/fonts-${{ matrix.abi }}
+          key: android-fonts-${{ matrix.abi }}-${{ hashFiles('renderer/client/fonts.sh') }}
+      - name: Build FreeType for the fonts of mods and resource packs
+        if: steps.fonts.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/fonts-$ABI"
+          bash renderer/client/fonts.sh "$RUNNER_TEMP/fonts-$ABI" "$ABI"
+      - uses: actions/cache@v4
         id: bindings
         with:
           path: ${{ runner.temp }}/bindings-${{ matrix.abi }}

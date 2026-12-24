@@ -564,6 +564,14 @@ if [[ $part == previous ]]; then
   echo "b09d2387498d66f1abaf68a88ad7d26e9f59d2a3eb75e6f7c4cd25b4972ce63b  fabric-api.jar" | sha256sum -c -
   adb push fabric-api.jar /data/local/tmp/fabric-api.jar
   adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p $folder/demo/mods && cat > $folder/demo/mods/fabric-api.jar' < /data/local/tmp/fabric-api.jar"
+  # A mod with a TrueType font. Without FreeType the game failed to load and left VR without textures.
+  mkdir -p testfont/assets/testfont/font
+  adb pull /system/fonts/DroidSansMono.ttf testfont/assets/testfont/font/words.ttf
+  echo '{"schemaVersion":1,"id":"testfont","version":"1.0.0"}' > testfont/fabric.mod.json
+  echo '{"providers":[{"type":"ttf","file":"testfont:words.ttf","size":11,"oversample":4}]}' > testfont/assets/testfont/font/words.json
+  (cd testfont && zip -qr ../testfont.jar .)
+  adb push testfont.jar /data/local/tmp/testfont.jar
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > $folder/demo/mods/testfont.jar' < /data/local/tmp/testfont.jar"
 fi
 tap_label "Play demo"
 for wait in {1..150}; do
@@ -602,7 +610,11 @@ else
 fi
 grep -Fxq "Starting Minecraft $version demo" $part-history.txt
 grep -q "joined the game" $part.log
-if [[ $part == previous ]]; then grep -q "[[:space:]]- fabric-api " $part.log; fi
+if [[ $part == previous ]]; then
+  grep -q "[[:space:]]- fabric-api " $part.log
+  grep -q "[[:space:]]- testfont " $part.log
+  if grep "Caught error loading resourcepacks" -A12 $part.log; then exit 1; fi
+fi
 if grep -E "Pipeline .*failed|Game crashed" $part-history.txt $part.log; then exit 1; fi
 adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
 python3 renderer/client/ground.py left.ppm

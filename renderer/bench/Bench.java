@@ -97,6 +97,30 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         say("tp @s 0 110 0 -90 10");
         chunks(120);
         sleep(8); // Leaves Java time to compile, and lets the start smoothing end.
+        if(Boolean.getBoolean("bench.lights")){ // For mods that change the light: lamps in the dark.
+            say("time set midnight");
+            say("fill 6 104 -14 40 104 14 smooth_stone");
+            say("fill 30 105 -14 30 115 14 white_concrete");
+            String[] lamps={"soul_lantern","redstone_torch","sea_lantern","shroomlight","crying_obsidian"};
+            for(int i=0;i<lamps.length;i++) say("setblock 24 105 "+(-12+i*6)+" "+lamps[i]);
+            say("summon cow 20 105 0 {NoAI:1b}");
+            // How long until each part of the platform is drawn.
+            long placed=System.nanoTime();
+            var left=new java.util.concurrent.ConcurrentSkipListSet<String>();
+            for(int x=0;x<3;x++) for(int z=-1;z<1;z++) left.add(x+","+z);
+            for(int i=0;i<200 && !left.isEmpty();i++){
+                mc.execute(()->{for(var r:mc.levelRenderer.visibleSections()){
+                    long node=r.getSectionNode();
+                    String name=net.minecraft.core.SectionPos.x(node)+","+net.minecraft.core.SectionPos.z(node);
+                    if(net.minecraft.core.SectionPos.y(node)==6 && left.contains(name) && r.getSectionMesh().hasRenderableLayers() && left.remove(name))
+                        System.err.printf("Bench: %s drawn after %.2f s%n",name,(System.nanoTime()-placed)/1e9);
+                }});
+                sleep(.05);
+            }
+            sleep(8);
+            picture("lights");
+            return;
+        }
         var before=threads();
         phase("still");sleep(SCALE);
         picture("still");
