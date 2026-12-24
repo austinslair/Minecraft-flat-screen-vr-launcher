@@ -142,6 +142,12 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             sleep(.25);
         }
         picture("effects");
+        phase("leave");
+        if(Boolean.getBoolean("bench.leave")){
+            mc.execute(()->mc.disconnectFromWorld(net.minecraft.network.chat.Component.empty()));
+            until("leaving",60,()->mc.level==null && mc.gui.screen()!=null);
+            sleep(2);
+        }
         phase("end");
         // What the other threads did meanwhile. They share the few cores with the one that draws.
         var after=threads();

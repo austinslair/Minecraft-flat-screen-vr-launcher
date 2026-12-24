@@ -95,9 +95,27 @@ public final class VivecraftHooks implements ClassFileTransformer {
         },0);
         return found[0]?writer.toByteArray():null;
     }
+    /** Where a world is opened or prepared, see QuestLoop.hold. */
+    private static byte[] waits(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(op==Opcodes.INVOKEVIRTUAL && call.equals("method_18857") && args.equals("(Ljava/util/function/BooleanSupplier;)V"))
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"hold","(Lnet/minecraft/class_1255;Ljava/util/function/BooleanSupplier;)V",false);
+                        else super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                };
+            }
+        },0);
+        return writer.toByteArray();
+    }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null) return null;
         if(name.equals("com/mojang/datafixers/DataFixerBuilder")) return converters(bytes);
+        if(name.equals("net/minecraft/class_7196") || name.equals("net/minecraft/class_525")) return waits(bytes);
         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
         boolean world=name.equals("net/minecraft/class_761");
         boolean chunks=name.equals("net/minecraft/class_846");
@@ -525,6 +543,11 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             return;
                         }
                         if(state && call.equals("<init>") && provider(owner)) owner=PROVIDER;
+                        // Since 26.2 the game draws its loading screens with this, and not a whole tick.
+                        if(game && owner.equals(name) && call.equals("renderFrame") && args.equals("(Z)V") && !method.equals("method_1523") && !method.equals("<init>")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"picture","(Ljava/lang/Object;Z)V",false);
+                            return;
+                        }
                         if(renderer && owner.equals(VR+"VRTextureTarget$Builder") && call.equals("withTexId")){
                             // Pop only the fixed ID, leaving the builder on the stack.
                             // build() now uses RenderTarget.resize and the custom GpuDevice.

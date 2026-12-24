@@ -40,9 +40,32 @@ void benchPicture(){
 extern "C" {
 void traceFrame() __attribute__((weak)); // From a library that counts calls, if one is loaded first.
 JNIEXPORT void JNICALL GPU(worldBoost)(JNIEnv*,jclass,jboolean){}
-JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv*,jclass){return false;}
 JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){}
-JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
+static int64_t benchStart=0,benchCpu=0;
+static bool benchPending=false;
+static jclass benchLoop=nullptr;
+static void benchFinish(JNIEnv* env,jlongArray ids){
+    benchPending=false;
+    const int size=benchSize();
+    if(env->ExceptionCheck() || !ids) return;
+    jlong textures[2]{};
+    env->GetLongArrayRegion(ids,0,2,textures);
+    env->DeleteLocalRef(ids);
+    for(int i=0;i<2;i++){
+        glBindFramebuffer(GL_FRAMEBUFFER,benchTargets[i]);
+        benchCopy.draw(GLuint(textures[i]>>32),size,size);
+    }
+    glFlush();
+    benchPicture();
+    current->state={};
+    current->endFrame();
+    if(traceFrame) traceFrame();
+    if(!benchLog) benchLog=std::fopen("frames.csv","w");
+    if(benchLog) std::fprintf(benchLog,"%lld,%lld,%lld,%llu,%llu\n",(long long)benchStart,(long long)(benchClock(CLOCK_MONOTONIC)-benchStart),(long long)(benchClock(CLOCK_THREAD_CPUTIME_ID)-benchCpu),
+        (unsigned long long)current->terrain.calls,(unsigned long long)current->terrain.triangles[0]);
+    current->terrain.calls=current->terrain.triangles[0]=0;
+}
+static bool benchFrame(JNIEnv* env){
     if(!current) return false;
     if(const char* noop=benchSkip?nullptr:std::getenv("BENCH_NOOP");noop && *noop){
         benchSkip=true;
@@ -74,7 +97,7 @@ JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,benchImages[i],0);
     }
     current->state={};
-    const int64_t start=benchClock(CLOCK_MONOTONIC),cpu=benchClock(CLOCK_THREAD_CPUTIME_ID);
+    benchStart=benchClock(CLOCK_MONOTONIC);benchCpu=benchClock(CLOCK_THREAD_CPUTIME_ID);
     // A head is never quite still. When asked to, it also looks around.
     // It faces east, where the player goes and builds.
     static float turned=-90;
@@ -109,38 +132,32 @@ JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
         data[30+i*8]-=.35f*std::sin(2*yaw*rad);
         data[32+i*8]-=.35f*std::cos(2*yaw*rad);
     }
+    benchPending=true;
     float input[16]={1};
-    static jclass cls=nullptr;
     static jmethodID draw=nullptr;
     if(!draw){
         auto found=env->FindClass("dev/voxyquest/runtime/QuestLoop");
         if(!found) return false;
-        cls=static_cast<jclass>(env->NewGlobalRef(found));
-        draw=env->GetStaticMethodID(cls,"render","(II[F[F)[J");
+        benchLoop=static_cast<jclass>(env->NewGlobalRef(found));
+        draw=env->GetStaticMethodID(benchLoop,"render","(II[F[F)[J");
         if(!draw) return false;
     }
     auto values=env->NewFloatArray(61),controls=env->NewFloatArray(16);
     env->SetFloatArrayRegion(values,0,61,data);
     env->SetFloatArrayRegion(controls,0,16,input);
-    auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(cls,draw,size,size,values,controls));
+    auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(benchLoop,draw,size,size,values,controls));
     env->DeleteLocalRef(values);env->DeleteLocalRef(controls);
-    if(env->ExceptionCheck() || !ids) return true;
-    jlong textures[2]{};
-    env->GetLongArrayRegion(ids,0,2,textures);
-    env->DeleteLocalRef(ids);
-    for(int i=0;i<2;i++){
-        glBindFramebuffer(GL_FRAMEBUFFER,benchTargets[i]);
-        benchCopy.draw(GLuint(textures[i]>>32),size,size);
-    }
-    glFlush();
-    benchPicture();
-    current->state={};
-    current->endFrame();
-    if(traceFrame) traceFrame();
-    if(!benchLog) benchLog=std::fopen("frames.csv","w");
-    if(benchLog) std::fprintf(benchLog,"%lld,%lld,%lld,%llu,%llu\n",(long long)start,(long long)(benchClock(CLOCK_MONOTONIC)-start),(long long)(benchClock(CLOCK_THREAD_CPUTIME_ID)-cpu),
-        (unsigned long long)current->terrain.calls,(unsigned long long)current->terrain.triangles[0]);
-    current->terrain.calls=current->terrain.triangles[0]=0;
+    if(benchPending) benchFinish(env,ids);
+    return true;
+}
+// As on the headset: while a world loads, the first nested tick ends the frame that was begun,
+// and each later one has a frame of its own.
+JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){return benchFrame(env);}
+JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv* env,jclass loop){
+    if(!benchPending) return benchFrame(env);
+    static jmethodID pair=env->GetStaticMethodID(benchLoop,"loadingPair","()[J");
+    auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(benchLoop,pair));
+    benchFinish(env,ids);
     return true;
 }
 }

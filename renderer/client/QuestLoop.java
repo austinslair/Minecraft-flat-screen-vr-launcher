@@ -81,6 +81,46 @@ public final class QuestLoop {
             }catch(java.io.IOException ignored){}
         });
     }
+    // A headset is much slower than the machines that test this, and in other places. So once in a
+    // VR session, look 25 times a second for a minute at what the game's thread is doing.
+    private static boolean watched;
+    private static void watch(){
+        if(watched || !smoothing || !FRAME.valid() || System.nanoTime()-joined<Integer.getInteger("voxy.watchAfter",45)*1_000_000_000L) return;
+        watched=true;
+        Thread seen=renderer;
+        var thread=new Thread(()->{
+            var own=new java.util.HashMap<String,Integer>();
+            var all=new java.util.HashMap<String,Integer>();
+            int looks=0,idle=0;
+            try{
+                for(int i=0;i<1500;i++){
+                    Thread.sleep(33+i%15);
+                    if(!smoothing) continue;
+                    var stack=seen.getStackTrace();
+                    if(stack.length==0) continue;
+                    if(stack[0].getMethodName().equals("xrFrame")){idle++;continue;} // Waiting for the next frame, or handing one over.
+                    looks++;
+                    own.merge(name(stack[0]),1,Integer::sum);
+                    var once=new java.util.HashSet<String>();
+                    for(var at:stack) if(!at.getClassName().startsWith("java.") && !at.getClassName().startsWith("jdk.") && once.add(name(at))) all.merge(name(at),1,Integer::sum);
+                }
+                if(looks<200) return;
+                var text=new StringBuilder("Looks at the game's thread: "+looks+" at work, "+idle+" between frames\nIn the method itself:\n");
+                list(text,own,looks,30);
+                text.append("With all it calls:\n");
+                list(text,all,looks,90);
+                java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),text,
+                    java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
+            }catch(InterruptedException | java.io.IOException | RuntimeException stop){}
+        },"Watch");
+        thread.setDaemon(true);
+        thread.start();
+    }
+    private static String name(StackTraceElement at){return at.getClassName().substring(at.getClassName().lastIndexOf('.')+1)+"."+at.getMethodName();}
+    private static void list(StringBuilder out,java.util.Map<String,Integer> counts,int looks,int most){
+        counts.entrySet().stream().filter(e->e.getValue()<looks*.98).sorted((a,b)->b.getValue()-a.getValue()).limit(most)
+            .forEach(e->out.append(e.getValue()*1000/looks/10.).append("% ").append(e.getKey()).append('\n'));
+    }
     // A new chunk brings light for its 24 sections. Minecraft applied ten or more chunks in
     // one frame, and copied its whole light map after every frame that had any.
     private static int frames;
@@ -421,6 +461,7 @@ public final class QuestLoop {
         if(game.field_1755 instanceof net.minecraft.class_3928 && !FRAME.valid()) java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L);
         describe(game,now);
         tell((net.minecraft.class_310)mc);
+        watch();
         loaded(mc);
         long started=System.nanoTime();
         if(postponed!=null) postponed.accept(share(1_800_000L));
@@ -442,6 +483,42 @@ public final class QuestLoop {
             }
         }finally{client=null;}
     }
+    // Reading a world's data takes seconds, and the game's own thread only waited for it. In the
+    // headset the picture stood still. Go on drawing meanwhile, as the game does while the server starts.
+    private static boolean holding;
+    public static void hold(net.minecraft.class_1255<?> game,java.util.function.BooleanSupplier done){
+        if(holding || HOLD_STILL || Thread.currentThread()!=renderer || client!=game || !FRAME.valid() || !VRState.VR_INITIALIZED){
+            game.method_18857(done);
+            return;
+        }
+        holding=true;
+        try{
+            game.method_18857(()->{
+                if(done.getAsBoolean()) return true;
+                try{step(game,false);}
+                catch(RuntimeException | Error e){throw e;}
+                catch(Throwable e){throw new IllegalStateException(e);}
+                return done.getAsBoolean();
+            });
+        }finally{holding=false;}
+    }
+    /** A loading screen, drawn while the outer tick still runs. Without this nobody saw it in the headset. */
+    public static void picture(Object mc,boolean delta) throws Throwable {
+        if(picture==null){
+            picture=mc.getClass().getDeclaredMethod("renderFrame",boolean.class);
+            picture.setAccessible(true);
+        }
+        if(client==null || tick==null || HOLD_STILL){
+            try{picture.invoke(mc,delta);}
+            catch(InvocationTargetException e){throw e.getCause();}
+            return;
+        }
+        Method whole=tick;
+        tick=picture;
+        try{step(mc,delta);}finally{tick=whole;}
+    }
+    private static Method picture;
+    private static final boolean HOLD_STILL=Boolean.getBoolean("voxy.holdStill");
     // Java may use more memory for a far view. A near one keeps the headset's memory free.
     private static boolean far;
     private static void memory(int distance){
