@@ -229,6 +229,19 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         say("tp @s 0 110 0 -90 10");
         chunks(120);
         sleep(8); // Leaves Java time to compile, and lets the start smoothing end.
+        if(Boolean.getBoolean("bench.hud")){ // The hotbar's own picture must not change or vanish while it rests.
+            say("gamemode survival");
+            say("give @s diamond_pickaxe");
+            sleep(4);
+            for(int i=0;i<5;i++){
+                int slot=i;
+                if(i>2) mc.execute(()->mc.player.getInventory().setSelectedSlot(slot));
+                sleep(.3);
+                panel("hud"+i);
+            }
+            mc.execute(mc::stop);
+            return;
+        }
         if(Boolean.getBoolean("bench.lights")){ // For mods that change the light: lamps in the dark.
             if(Boolean.getBoolean("bench.inventory")){ // How long it stands still when it opens.
                 mc.execute(()->{

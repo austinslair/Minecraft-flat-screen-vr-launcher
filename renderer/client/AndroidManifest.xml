@@ -48,6 +48,9 @@
         <!-- Horizon OS: drag any corner, in any shape. -->
         <meta-data android:name="com.oculus.vrshell.supports_free_resizing" android:value="true"/>
         <meta-data android:name="com.oculus.vrshell.free_resizing_lock_aspect_ratio" android:value="false"/>
+        <!-- Quest 3 and 3S: one level less for the graphics, which wait most of the time, and one
+             more for the processor, which is what limits the frame rate. -->
+        <meta-data android:name="com.oculus.trade_cpu_for_gpu_amount" android:value="-1"/>
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s"/>
     </application>
 </manifest>
