@@ -257,6 +257,7 @@ struct Terrain {
         std::vector<Entry> table;
         std::vector<int> slots; // Unused ones.
         int top=0,live=0;
+        GLsizeiptr left=0;
         int kind=0; // 0 opaque, 1 transparent, 2 the sorted indices of transparent ones.
         bool dirty=true;
         // Finished frames release older copies, so a change never waits for the GPU.
@@ -301,7 +302,9 @@ struct Terrain {
         GLuint vertex=0; // The first one, in the shared buffer.
         // Its part of a list in packs.h.
         int x=0,y=0,z=0,pack=-1;
-        bool packed=false;
+        bool packed=false,fit=false;
+        uint32_t checked=0; // The search that found out whether it fits.
+        int order=0;        // Place in the list.
         State made;
         uint64_t shown=0;
         GLuint first[2]{},count[2]{};
@@ -311,6 +314,8 @@ struct Terrain {
     std::vector<int> spare;
     struct Freed {uint64_t frame;Section section;};
     std::deque<Freed> freed;
+    uint32_t area=0; // Of the sections added next.
+    std::unordered_map<uint64_t,int> homes;
     std::vector<unsigned char> scratch;
     // Drivers differ in which call costs less, so time both on real frames.
     double cost[2]{};
@@ -613,6 +618,7 @@ struct Terrain {
             if(before->first+before->second==it->first){before->second+=it->second;a.free.erase(it);}
         }
         a.slots.push_back(s.slot);
+        a.left+=s.bytes;
         a.live--;
     }
     void collect(const FrameClock& clock){
@@ -633,6 +639,7 @@ struct Terrain {
             s.at=it->first;s.bytes=bytes;
             GLsizeiptr rest=it->second-bytes;
             a.free.erase(it);
+            a.left-=bytes;
             if(rest) a.free.emplace(s.at+bytes,rest);
             if(a.slots.empty()) s.slot=a.top++;
             else{s.slot=a.slots.back();a.slots.pop_back();}
@@ -718,7 +725,19 @@ struct Terrain {
         GLsizeiptr room=(bytes+unit-1)/unit*unit;
         if(room>ARENA) return -1;
         int found=-1;
-        for(size_t i=0;i<arenas.size() && found<0;i++) if(place(*arenas[i],kind,room,s)) found=int(i);
+        // Neighbours go to the same buffer. Then a few calls draw them all, see packs.h.
+        int* home=nullptr;
+        if(area){
+            if(homes.size()>8192) homes.clear();
+            home=&homes.try_emplace(uint64_t(area)<<2|unsigned(kind),-1).first->second;
+            if(*home>=0 && place(*arenas[*home],kind,room,s)) found=*home;
+            else{
+                int most=-1;
+                for(size_t i=0;i<arenas.size();i++) if(arenas[i]->memory.id && arenas[i]->kind==kind && arenas[i]->left>=ARENA/8 && (most<0 || arenas[i]->left>arenas[most]->left)) most=int(i);
+                if(most>=0 && place(*arenas[most],kind,room,s)) found=most;
+            }
+        }
+        if(!home) for(size_t i=0;i<arenas.size() && found<0;i++) if(place(*arenas[i],kind,room,s)) found=int(i);
         if(found<0){
             size_t i=0;
             while(i<arenas.size() && arenas[i]->memory.id) i++;
@@ -726,6 +745,7 @@ struct Terrain {
             auto& a=*arenas[i];
             a=Arena{};
             if(!a.memory.create(caps,ARENA)) return -1;
+            a.left=ARENA;
             a.free.emplace(0,ARENA);
             a.table.resize(SLOTS);
             a.kind=kind; // Transparent sections draw in order. Keep them together.
@@ -733,6 +753,7 @@ struct Terrain {
             found=int(i);
         }
         s.arena=found;
+        if(home) *home=found;
         s.vertex=GLuint(s.at/stride);
         // Index data has no light, and so no place for a slot.
         if(light>=0) for(auto* p=scratch.data()+light;p+4<=scratch.data()+bytes;p+=stride){

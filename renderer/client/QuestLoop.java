@@ -464,6 +464,7 @@ public final class QuestLoop {
         watch();
         loaded(mc);
         long started=System.nanoTime();
+        if(moving!=null){var all=moving;moving=null;all.method_4622();}
         if(postponed!=null) postponed.accept(share(1_800_000L));
         room(0);spend(System.nanoTime()-started);
         try{
@@ -519,6 +520,14 @@ public final class QuestLoop {
     }
     private static Method picture;
     private static final boolean HOLD_STILL=Boolean.getBoolean("voxy.holdStill");
+    // Twenty times a second the game does its work and also paints the next picture of water,
+    // lava and all else that moves on the atlas. The frame after can do the second part.
+    private static net.minecraft.class_1060 moving;
+    public static void textures(net.minecraft.class_1060 all){
+        if(moving!=null){moving=null;all.method_4622();} // Two of them in one frame.
+        if(smoothing && FRAME.valid()) moving=all;
+        else all.method_4622();
+    }
     // Java may use more memory for a far view. A near one keeps the headset's memory free.
     private static boolean far;
     private static void memory(int distance){

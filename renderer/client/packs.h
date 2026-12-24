@@ -11,7 +11,7 @@ namespace {
 struct Packs {
     static constexpr GLsizeiptr BLOCK=8<<20;
     static constexpr GLuint ROOM=BLOCK/4,UNIT=384; // In indices.
-    static constexpr int AREA=6;                    // 64 blocks wide.
+    static constexpr int AREA=7,TALL=6;             // 128 blocks wide and 64 high.
     static constexpr float EXTRA=8;                 // Walking this far leaves a list usable.
     using Section=Terrain::Section;
     using State=Terrain::State;
@@ -34,6 +34,7 @@ struct Packs {
     std::unordered_map<uint64_t,int> places;
     std::deque<Old> old;
     std::vector<GLuint> indices;
+    uint32_t search=0; // One for each time the sections of a frame were looked through.
     uint64_t epoch=0; // Goes up when any list was made again.
     bool on=true;
 
@@ -154,17 +155,17 @@ struct Packs {
     }
     // Neighbours next to each other, so that the edge of the view cuts a list into few pieces.
     static uint32_t order(const Section& s){
-        uint32_t out=0;
-        for(int b=0;b<2;b++) out|=(s.x>>(4+b)&1u)<<(3*b)|(s.z>>(4+b)&1u)<<(3*b+1)|(s.y>>(4+b)&1u)<<(3*b+2);
+        uint32_t out=uint32_t(s.y>>4&3)<<6; // What is under the ground is mostly out of view together.
+        for(int b=0;b<3;b++) out|=(s.x>>(4+b)&1u)<<(2*b)|(s.z>>(4+b)&1u)<<(2*b+1);
         return out;
     }
     // Finds the list of a section, and notes what a new one would save.
     void ask(const FrameClock& clock,std::vector<Section>& sections,int id,Kind kind,bool good){
         auto& s=sections[id];
-        s.shown=clock.now;
+        s.shown=clock.now;s.fit=good;s.checked=search;
         if(s.pack<0){
             const uint64_t key=uint64_t(uint32_t(s.x>>AREA)&0x1fffff)|uint64_t(uint32_t(s.z>>AREA)&0x1fffff)<<21|
-                uint64_t(uint32_t(s.y>>AREA)&0xff)<<42|uint64_t(s.arena&0xfff)<<50|uint64_t(kind)<<62;
+                uint64_t(uint32_t(s.y>>TALL)&0xff)<<42|uint64_t(s.arena&0xfff)<<50|uint64_t(kind)<<62;
             auto [it,fresh]=places.try_emplace(key,-1);
             if(fresh){
                 if(spare.empty()){it->second=int(packs.size());packs.emplace_back();}
@@ -226,9 +227,11 @@ struct Packs {
             p.range=take(caps,GLuint(indices.size()));
             ok=p.range.block>=0 && blocks[p.range.block]->memory.write(GLintptr(p.range.first)*4,indices.data(),GLsizeiptr(indices.size()*4));
         }
+        int place=0;
         for(int m:p.members){
             auto& s=sections[m];
-            s.packed=ok;
+            s.packed=ok;s.order=place++;
+            if(s.checked==search) s.fit=ok;
             for(auto& f:s.first) f+=p.range.first;
         }
         if(!ok) on=false; // No memory left. Everything goes on drawing by itself.

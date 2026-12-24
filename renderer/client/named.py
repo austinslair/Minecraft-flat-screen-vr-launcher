@@ -213,9 +213,10 @@ run(tools/'javac','-proc:none','-cp',cp,'-d',classes,
                         if(echo && method.equals("extractLevel") && owner.equals("net/minecraft/class_702") && call.equals("method_74283")){'''),
         ('''                        if(section && method.equals("method_72050") && desc.startsWith("(Ljava/util/Map;")){
                             super.visitVarInsn(Opcodes.ALOAD,1);''','''                        if(section && method.equals("addSectionBuffersToUberBuffer")){
+                            super.visitVarInsn(Opcodes.ALOAD,0);
                             super.visitVarInsn(Opcodes.ALOAD,1);
                             super.visitVarInsn(Opcodes.ALOAD,3);'''),
-        ('"prepare","(Ljava/util/Map;)V"','"prepare","(Lnet/minecraft/class_11515;Ljava/nio/ByteBuffer;)V"')))
+        ('"prepare","(Ljava/util/Map;)V"','"prepare","(Lnet/minecraft/class_846$class_851;Lnet/minecraft/class_11515;Ljava/nio/ByteBuffer;)V"')))
 # The letters, in the few places that have them, and what the newer interface asks for.
 def device(name,*changes):
     text=(src/(name+'.java')).read_text()

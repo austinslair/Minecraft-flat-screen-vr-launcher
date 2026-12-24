@@ -14,7 +14,7 @@ import org.lwjgl.system.MemoryUtil;
  * All calls hold the lock of the game's section dispatcher.
  */
 public final class QuestHeap<T> {
-    private record Waiting<T>(ByteBuffer data,UberGpuBuffer.UploadCallback<T> done){}
+    private record Waiting<T>(int area,ByteBuffer data,UberGpuBuffer.UploadCallback<T> done){}
     // Mostly in the order they were built. A map, because a newer shape replaces one that still waits.
     private final LinkedHashMap<T,Waiting<T>> waiting=new LinkedHashMap<>();
     private final Map<T,GpuBuffer> placed=new IdentityHashMap<>();
@@ -31,7 +31,7 @@ public final class QuestHeap<T> {
         var copy=MemoryUtil.memAlloc(data.remaining());
         copy.put(0,data,data.position(),data.remaining());
         forget(key);
-        waiting.put(key,new Waiting<>(copy,done));
+        waiting.put(key,new Waiting<>(QuestBuild.area.get()[0],copy,done));
         bytes+=copy.remaining();
         return true;
     }
@@ -53,8 +53,9 @@ public final class QuestHeap<T> {
             waiting.remove(key);
             try{
                 close(placed.remove(key));
+                dev.voxyquest.runtime.Gles.sectionArea(next.area); // Neighbours share a buffer, and then draw together.
                 placed.put(key,RenderSystem.getDevice().createBuffer(()->label,usage,next.data));
-            }finally{release(next);}
+            }finally{dev.voxyquest.runtime.Gles.sectionArea(0);release(next);}
             if(next.done!=null) next.done.bufferHasBeenUploaded(key); // May remove others.
         }
     }

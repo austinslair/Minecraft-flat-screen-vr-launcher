@@ -439,7 +439,7 @@ struct Ready {
     std::vector<Terrain::Place> places;
     std::vector<Terrain::Command> commands;
     // Sections that draw from a list of packs.h, ordered by the buffers and the place in them.
-    struct Packed {int arena,block;GLuint first,n;float x,y,z;};
+    struct Packed {int arena,block;GLuint first,n;float x,y,z;int id=-1;bool filler=false;};
     std::vector<Packed> packed;
     uint64_t epoch=0;
     int left=0; // Lists that had to wait.
@@ -485,17 +485,27 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
                 if(!shown.empty()) drawMany(*current,mode,GL_UNSIGNED_INT,4,shown.data(),int(shown.size()));
                 shown.clear();
             };
+            // A small gap of sections out of view costs the GPU less than another call costs the
+            // processor. So go on over it, if what lies in it is known.
+            constexpr GLuint BRIDGE=1536;
+            GLuint end=0,gap=0;
             for(;pack<r.packed.size() && r.packed[pack].arena==p.arena;pack++){
                 const auto& s=r.packed[pack];
-                if(!view.sees(float(s.x-ox),float(s.y-oy),float(s.z-oz))) continue;
-                triangles+=s.n/3;
+                const bool hidden=s.filler || !view.sees(float(s.x-ox),float(s.y-oy),float(s.z-oz));
                 if(s.block!=block){
+                    if(hidden) continue;
                     flush();
                     block=s.block;
                     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,current->packs.blocks[block]->memory.id);
                 }
-                if(!shown.empty() && shown.back().first+shown.back().count==s.first) shown.back().count+=s.n;
-                else shown.push_back({s.n,1,s.first,0,0});
+                const bool next=!shown.empty() && s.first==end;
+                if(hidden){
+                    if(next){gap+=s.n;end+=s.n;}
+                    continue;
+                }
+                if(next && gap<=BRIDGE){shown.back().count+=gap+s.n;triangles+=(gap+s.n)/3;}
+                else{shown.push_back({s.n,1,s.first,0,0});triangles+=s.n/3;}
+                gap=0;end=s.first+s.n;
             }
             flush();
             for(int at=p.from;at<p.from+p.n;place++){
@@ -527,6 +537,7 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
     int left=0;
     auto whole=[&](const Terrain::Section& s,const jint* d){return s.sides.split && !d[3] && GLuint(d[4])==s.sides.first[Terrain::GROUPS]*6;};
     if(group && part!=1){
+        packs.search++;
         for(int i=0;i<size;i+=N){
             const jint* d=all+i;
             if(d[0]<0 || d[0]>=int(t.sections.size()) || t.sections[d[0]].arena<0) return false;
@@ -567,9 +578,9 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
             std::memcpy(eye,next.v,sizeof(eye));
             for(auto& v:eye) v=-v;
         }else{eye[0]=float(x-next.v[0]);eye[1]=float(y-next.v[1]);eye[2]=float(z-next.v[2]);}
-        if(group && s.packed && Packs::fits(s,s.made,eye,margin,far,facing,detail)){
+        if(group && s.packed && (s.checked==packs.search?s.fit:Packs::fits(s,s.made,eye,margin,far,facing,detail))){
             const int which=part==1;
-            if(s.count[which]) packed.push_back({s.arena,packs.packs[s.pack].range.block,s.first[which],s.count[which],float(where[0]),float(where[1]),float(where[2])});
+            if(s.count[which]) packed.push_back({s.arena,packs.packs[s.pack].range.block,s.first[which],s.count[which],float(where[0]),float(where[1]),float(where[2]),d[0]});
             continue;
         }
         Packs::runs(s,Packs::state(s,eye,margin,far,facing,detail),part,[&](GLuint first,GLuint n,bool simple){
@@ -600,6 +611,7 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
         // Only copies far away leave out what is under the surface, and only from above.
         auto above=[&](const Terrain::Section& s,const jint* d){return s.sides.far && y-d[6]>=16;};
         if(group){
+            packs.search++;
             for(int i=0;i<size;i+=N){
                 const jint* d=all+i;
                 auto& s=t.sections[d[0]];
@@ -655,7 +667,7 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
             for(float v:at){float out=std::max({v,-16-v,0.f});away+=out*out;}
             if(group && above(s,d) && s.packed){
                 const float eye[3]={-at[0],-at[1],-at[2]};
-                if(Packs::fitsWater(s,eye,margin,far,detail)){
+                if(s.checked==packs.search?s.fit:Packs::fitsWater(s,eye,margin,far,detail)){
                     // Close water keeps the order between lakes at different heights.
                     if(s.made.level<0){
                         if(height!=INT_MIN && height!=s.y && !spread()) return false;
@@ -706,7 +718,27 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
     r.parts.clear();r.commands.clear();r.places.clear();
     r.epoch=packs.epoch;r.left=left;r.frame=current->clock.now;
     std::sort(packed.begin(),packed.end(),[](auto& a,auto& b){return a.arena!=b.arena?a.arena<b.arena:a.block!=b.block?a.block<b.block:a.first<b.first;});
-    r.packed.assign(packed.begin(),packed.end());
+    r.packed.clear();
+    for(size_t i=0;i<packed.size();i++){
+        const auto& to=packed[i];
+        if(i && packed[i-1].arena==to.arena && packed[i-1].block==to.block && packed[i-1].first+packed[i-1].n!=to.first){
+            // The sections in between that the game did not list. Not when one of them is drawn by
+            // itself in another shape, or is gone and its place taken.
+            const auto& from=t.sections[packed[i-1].id];
+            const auto& last=t.sections[to.id];
+            const size_t before=r.packed.size();
+            if(from.pack==last.pack && last.order-from.order<=256){
+                const auto& members=packs.packs[last.pack].members;
+                for(int k=from.order+1;k<last.order;k++){
+                    const int id=members[k];
+                    const auto& s=t.sections[id];
+                    if(s.arena<0 || s.pack!=last.pack || !s.packed || (s.checked==packs.search && !s.fit)){r.packed.resize(before);break;}
+                    if(s.count[part==1]) r.packed.push_back({to.arena,to.block,s.first[part==1],s.count[part==1],0,0,0,id,true});
+                }
+            }
+        }
+        r.packed.push_back(to);
+    }
     size_t pack=0;
     for(size_t i=0;i<t.arenas.size();i++){
         auto& list=t.arenas[i]->commands;
@@ -1127,6 +1159,7 @@ JNIEXPORT jint JNICALL GPU(refill)(JNIEnv* env,jclass,jint old,jlong oldBytes,jl
     else glDeleteBuffers(1,&name);
     return id;
 }
+JNIEXPORT void JNICALL GPU(sectionArea)(JNIEnv*,jclass,jint area){if(current) current->terrain.area=uint32_t(area);}
 JNIEXPORT void JNICALL GPU(recycle)(JNIEnv*,jclass,jint id,jlong bytes){
     GLuint name=id;
     for(auto& r:current->state.ranges) if(r.buffer==name) r={};
