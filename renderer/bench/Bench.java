@@ -229,6 +229,19 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         say("tp @s 0 110 0 -90 10");
         chunks(120);
         sleep(8); // Leaves Java time to compile, and lets the start smoothing end.
+        if(Boolean.getBoolean("bench.gaps")){ // Bright ground on black. A dark dot where it is flat is a gap between blocks.
+            say("fill 0 130 -40 95 130 40 black_concrete");
+            say("fill 0 131 -40 95 131 40 sand");
+            sleep(8);
+            String[] from={"-3 140 0.3 -90 25","-3 134 5.7 -75 10","-20 150 -30 -60 35","40 145 0 -90 60","10.4 137 -45.2 0 15"};
+            for(int i=0;i<from.length;i++){say("tp @s "+from[i]);sleep(3);picture("flat"+i);}
+            say("fill 24 132 -7 95 132 40 sand"); // A step whose side is seen almost from its edge.
+            sleep(4);
+            String[] along={"-3 145 -7.6 -90 25","-3 145 -8.5 -90 25","-3 145 -10 -80 25"};
+            for(int i=0;i<along.length;i++){say("tp @s "+along[i]);sleep(3);picture("step"+i);}
+            mc.execute(mc::stop);
+            return;
+        }
         if(Boolean.getBoolean("bench.hud")){ // The hotbar's own picture must not change or vanish while it rests.
             say("gamemode survival");
             say("give @s diamond_pickaxe");
