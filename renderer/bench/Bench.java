@@ -98,6 +98,22 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         chunks(120);
         sleep(8); // Leaves Java time to compile, and lets the start smoothing end.
         if(Boolean.getBoolean("bench.lights")){ // For mods that change the light: lamps in the dark.
+            if(Boolean.getBoolean("bench.textures")){ // Every texture of the game as it reached the GPU.
+                mc.execute(()->{try{mc.getTextureManager().dumpAllSheets(Files.createDirectories(Path.of("textures")));}catch(Exception e){e.printStackTrace();}});
+                sleep(12);
+                return;
+            }
+            if(Boolean.getBoolean("bench.plants")){ // Everything with holes, near and far.
+                say("fill 2 104 -20 60 104 20 grass_block");
+                String[] plants={"cornflower","poppy","fern","short_grass","dandelion","azure_bluet","oak_sapling","allium"};
+                for(int x=5;x<56;x+=3) for(int i=0;i<plants.length;i++) say("setblock "+x+" 105 "+((i-4)*(1+x/12)*2+1)+" "+plants[i]);
+                sleep(8);
+                picture("plants");
+                say("tp @s 2 105 0 -90 20");
+                sleep(3);
+                picture("close");
+                return;
+            }
             say("time set midnight");
             say("fill 6 104 -14 40 104 14 smooth_stone");
             say("fill 30 105 -14 30 115 14 white_concrete");
