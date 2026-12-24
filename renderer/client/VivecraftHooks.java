@@ -66,7 +66,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
                 };
             }
         },ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
-        return found[0]==1;
+        return found[0]==1 || OWN_SHAPES && !madeOnce(reader);
     }
     /**
      * Until 1.19.3 the game prepares every converter for worlds of older versions when it starts.
@@ -94,6 +94,26 @@ public final class VivecraftHooks implements ClassFileTransformer {
             }
         },0);
         return found[0]?writer.toByteArray():null;
+    }
+    // Minecraft 26 keeps the shapes of chunks in a class that this app replaces, so only QuestTerrain
+    // can list them. But a mod may have put its own code into that method, as Fabric API does to hear
+    // when it ends. Then the method stays, looks at no chunk, and what it made is exchanged at once.
+    private static final boolean OWN_SHAPES=VivecraftHooks.class.getResource("/UberGpuBuffer.bin")!=null;
+    private static final String LISTED="net/minecraft/class_11532";
+    private static boolean made(String owner,String call){
+        return call.equals("<init>") && (owner.equals(LISTED) || owner.equals(LISTED+"$DrawSeparate"));
+    }
+    private static boolean madeOnce(ClassReader reader){
+        int[] found={0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
+                if(!method.equals(SECTIONS) || !desc.equals(SECTIONS_ARGS)) return null;
+                return new MethodVisitor(Opcodes.ASM9){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){if(made(owner,call)) found[0]++;}
+                };
+            }
+        },ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
+        return found[0]==1;
     }
     /** Where a world is opened or prepared, see QuestLoop.hold. */
     private static byte[] waits(byte[] bytes){
@@ -150,6 +170,8 @@ public final class VivecraftHooks implements ClassFileTransformer {
         boolean echo=world && !classic && echoes(reader);
         boolean shapes=dust || world && has(reader,"method_22977");
         boolean[] planes={false}; // Until 1.19.2 that is all a frustum keeps.
+        final boolean shared=world && OWN_SHAPES && !lists;
+        if(shared) System.err.println("VoxyClient lists the chunks inside of a mod's code");
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public void visitEnd(){
                 if(view && planes[0]) super.visitField(Opcodes.ACC_PUBLIC,"voxyMatrix","Ljava/lang/Object;",null,null);
@@ -391,6 +413,14 @@ public final class VivecraftHooks implements ClassFileTransformer {
                                 "requestFromSettings","(Z)V",false);
                             return;
                         }
+                        if(shared && field.equals("field_45616") && op==Opcodes.GETFIELD && (method.equals(SECTIONS) || method.equals("extractSectionDrawGroups"))){
+                            super.visitFieldInsn(op,owner,field,descriptor);
+                            super.visitInsn(Opcodes.POP);
+                            super.visitTypeInsn(Opcodes.NEW,"it/unimi/dsi/fastutil/objects/ObjectArrayList");
+                            super.visitInsn(Opcodes.DUP);
+                            super.visitMethodInsn(Opcodes.INVOKESPECIAL,"it/unimi/dsi/fastutil/objects/ObjectArrayList","<init>","()V",false);
+                            return;
+                        }
                         // Until 1.20.1 Vivecraft sets the game's own mark that all chunks need a search. See QuestCull.
                         if(world && method.endsWith("$alwaysUpdateCull") && op==Opcodes.PUTFIELD && owner.equals(name) && descriptor.equals("Z")){
                             super.visitInsn(Opcodes.POP);
@@ -501,6 +531,17 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             return;
                         }
                         lights=false;
+                        if(shared && method.equals(SECTIONS) && made(owner,call)){
+                            super.visitMethodInsn(op,owner,call,args,iface);
+                            super.visitInsn(Opcodes.POP);
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitFieldInsn(Opcodes.GETFIELD,name,"sectionRenderDispatcher","Lnet/minecraft/class_846;");
+                            super.visitVarInsn(Opcodes.ALOAD,0);super.visitFieldInsn(Opcodes.GETFIELD,name,"field_45616","Lit/unimi/dsi/fastutil/objects/ObjectArrayList;");
+                            super.visitVarInsn(Opcodes.ALOAD,1);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestTerrain","list",
+                                "(Lnet/minecraft/class_846;Ljava/util/List;Lorg/joml/Matrix4fc;)L"+LISTED+";",false);
+                            return;
+                        }
                         if(world && method.endsWith("$alwaysUpdateCull") && op==Opcodes.INVOKEVIRTUAL && args.equals("()V")){ // Vivecraft's.
                             super.visitLdcInsn(call);
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestCull","search","(Ljava/lang/Object;Ljava/lang/String;)V",false);

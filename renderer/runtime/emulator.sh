@@ -557,6 +557,14 @@ tap_label "Minecraft $version"
 tap_label Library
 adb exec-out screencap -p > library.png
 folder=app_voxyclient-$version
+if [[ $part == previous ]]; then
+  # Nearly every mod needs Fabric API, which adds its own code to the game's list of chunks. Once
+  # that made every block invisible. 26.2 runs the same renderer without any mod.
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/P7dR8mSH/versions/uim1dISX/fabric-api-0.170.0%2B26.3.jar -o fabric-api.jar
+  echo "b09d2387498d66f1abaf68a88ad7d26e9f59d2a3eb75e6f7c4cd25b4972ce63b  fabric-api.jar" | sha256sum -c -
+  adb push fabric-api.jar /data/local/tmp/fabric-api.jar
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p $folder/demo/mods && cat > $folder/demo/mods/fabric-api.jar' < /data/local/tmp/fabric-api.jar"
+fi
 tap_label "Play demo"
 for wait in {1..150}; do
   sleep 2
@@ -594,6 +602,7 @@ else
 fi
 grep -Fxq "Starting Minecraft $version demo" $part-history.txt
 grep -q "joined the game" $part.log
+if [[ $part == previous ]]; then grep -q "[[:space:]]- fabric-api " $part.log; fi
 if grep -E "Pipeline .*failed|Game crashed" $part-history.txt $part.log; then exit 1; fi
 adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
 python3 renderer/client/ground.py left.ppm
