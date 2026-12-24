@@ -524,9 +524,11 @@ if [[ $part == essential ]]; then
   echo "34bd861339408900bf0cdf7ef1736f440b08bb7e  music.jar" | sha1sum -c
   curl -fsSL --retry 3 https://cdn.modrinth.com/data/P7dR8mSH/versions/aBAd8A8F/fabric-api-0.141.7%2B1.21.11.jar -o music-api.jar
   echo "e5805026aba354802b6117cc69ec483650909a73  music-api.jar" | sha1sum -c
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/TsIDHtxa/versions/w7zubtb3/music-player-extended-fabric-1.2.0%2B1.21.11.jar -o music-extended.jar
+  echo "2bb4a72f5b86fbc25c5a956f5256496fe9e93667  music-extended.jar" | sha1sum -c
   mkdir -p sound/{jar,mod}
   unzip -qo music.jar 'META-INF/jars/*' -d sound/mod
-  javac --release 21 -proc:none -cp "quic/classes:sound/mod/META-INF/jars/*" -d sound/jar renderer/runtime/sound/SoundTest.java
+  javac --release 21 -proc:none -cp "quic/classes:music-extended.jar:sound/mod/META-INF/jars/*" -d sound/jar renderer/runtime/sound/SoundTest.java
   cp renderer/runtime/sound/tone.mp3 sound/jar/
   echo '{"schemaVersion":1,"id":"soundtest","version":"1.0.0","entrypoints":{"client":["SoundTest"]}}' > sound/jar/fabric.mod.json
   (cd sound/jar && zip -qr ../../soundtest.jar .)
@@ -539,7 +541,14 @@ if [[ $part == essential ]]; then
   "$tools/bin/llvm-nm" -D --undefined-only --format=just-symbols sound/natives/linux-musl-aarch64/libconnector.so | sed 's/@.*//' | grep -v '^_ITM_' | sort -u > sound/asked.txt
   echo "The decoder asks for $(wc -l < sound/asked.txt) things. Missing on the headset: $(comm -13 sound/there.txt sound/asked.txt | tr '\n' ' ')"
   test -z "$(comm -13 sound/there.txt sound/asked.txt)"
-  for mod in music music-api soundtest; do
+  unzip -p music-extended.jar dependencies/lavadsp-0.7.8.jar.packed > sound/pitch.jar
+  unzip -qo sound/pitch.jar 'natives/linux-musl-aarch64/*' -d sound
+  "$tools/bin/aarch64-linux-android29-clang++" -shared -fPIC -nostdlib++ -Wall -Werror -DVOXY_NAMES renderer/runtime/musl.cpp -o sound/names.so
+  { cat sound/there.txt; "$tools/bin/llvm-nm" -D --defined-only --format=just-symbols sound/names.so; } | sort -u > sound/all.txt
+  "$tools/bin/llvm-nm" -D --undefined-only --format=just-symbols sound/natives/linux-musl-aarch64/libtimescale.so | sed 's/@.*//' | grep -vE '^_ITM_|register_frame_info' | sort -u > sound/asked.txt
+  echo "The pitch library asks for $(wc -l < sound/asked.txt) things. Missing on the headset: $(comm -13 sound/all.txt sound/asked.txt | tr '\n' ' ')"
+  test -z "$(comm -13 sound/all.txt sound/asked.txt)"
+  for mod in music music-extended music-api soundtest; do
     adb push "$mod.jar" "/data/local/tmp/$mod.jar"
     adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/$mod.jar' < /data/local/tmp/$mod.jar"
   done
@@ -566,7 +575,7 @@ if [[ $part == essential ]]; then
     sleep 2
   done
   for wait in {1..30}; do
-    if game "cat logs/latest.log" 2>/dev/null | grep -qE "MP3 (played|WRONG)|Sound test failed|No music mod"; then break; fi
+    if game "cat logs/latest.log" 2>/dev/null | grep -qE "The end|MP3 WRONG|Sound test failed"; then break; fi
     sleep 2
   done
   game "cat logs/latest.log" > essential.log || true
@@ -585,7 +594,10 @@ if [[ $part == essential ]]; then
   grep -E "Sound test" essential.log | cut -c1-300 || true
   grep -q "Found Speakers" essential.log
   grep -q "Tone played" essential.log
-  grep -q "MP3 played" essential.log
+  grep -q "MP3 played: tone" essential.log
+  # Another pitch takes one more library.
+  grep -q "MP3 played by the mod: pitch 1.0" essential.log
+  grep -q "MP3 played by the mod: pitch 1.5" essential.log
   echo "Essential and music verified."
   exit 0
 fi
