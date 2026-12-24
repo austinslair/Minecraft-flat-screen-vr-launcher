@@ -247,7 +247,8 @@ public final class RuntimeService extends Service {
             Files.deleteIfExists(root.resolve("client-history"));
             Files.deleteIfExists(root.resolve("client-ready"));
             Files.deleteIfExists(root.resolve("client-timing"));
-            Files.deleteIfExists(root.resolve("hotspot.log"));
+            // Kept for the next export. See ExitReport.
+            if (Files.exists(root.resolve("hotspot.log"))) Files.move(root.resolve("hotspot.log"), root.resolve("hotspot-last.log"), StandardCopyOption.REPLACE_EXISTING);
             long begin=SystemClock.elapsedRealtime();
             prepare(root,ui);
             long ready=SystemClock.elapsedRealtime()-begin;

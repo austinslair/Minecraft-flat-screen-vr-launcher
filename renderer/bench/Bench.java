@@ -65,6 +65,38 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
     private static void hand(String name,Class<?>[] types,Object... values){
         try{Class.forName("org.vivecraft.client_vr.provider.InputSimulator").getMethod(name,types).invoke(null,values);}catch(ReflectiveOperationException e){e.printStackTrace();}
     }
+    private static long resident(){
+        try{return Long.parseLong(Files.readString(Path.of("/proc/self/statm")).split(" ")[1])*4/1024;}catch(java.io.IOException e){return -1;}
+    }
+    /** What Essential's wardrobe makes and throws away for each frame, again and again. Memory must stay. */
+    private void wardrobe(int rounds) throws InterruptedException {
+        var done=new java.util.concurrent.atomic.AtomicInteger();
+        for(int round=0;round<=rounds;round++){
+            if(round%(rounds/8)==0){
+                System.gc();
+                System.err.println("Bench: wardrobe "+round+" rounds, "+done+" answers, "+resident()+" MB, heap "+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576+" MB");
+            }
+            var step=new java.util.concurrent.CountDownLatch(1);
+            mc.execute(()->{
+                var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();
+                var encoder=device.createCommandEncoder();
+                for(int item=0;item<6;item++){
+                    var color=device.createTexture(()->"wardrobe",15,com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM,640,480,1,1);
+                    var depth=device.createTexture(()->"wardrobe",15,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT,640,480,1,1);
+                    encoder.clearColorAndDepthTextures(color,new org.joml.Vector4f(0,0,0,0),depth,.5);
+                    var buffer=device.createBuffer(()->"wardrobe",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,4);
+                    encoder.copyTextureToBuffer(depth,buffer,0,()->{
+                        try(var view=buffer.map(true,false)){if(view.data().order(java.nio.ByteOrder.nativeOrder()).getFloat(0)==.5f) done.incrementAndGet();}
+                        buffer.close();
+                    },0,300,200,1,1);
+                    color.close();depth.close();
+                }
+                step.countDown();
+            });
+            step.await();
+            sleep(.012);
+        }
+    }
     /** Reads depths back, as Essential does to see what the pointer is on. */
     private void depth() throws InterruptedException {
         mc.execute(()->{
@@ -116,6 +148,7 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             sleep(8);
             panel("menu");
             if(Boolean.getBoolean("bench.depth")) depth();
+            if(Integer.getInteger("bench.wardrobe",0)>0) wardrobe(Integer.getInteger("bench.wardrobe"));
             // Points and clicks like a hand does: places on a screen of 1280 by 720, one after the other.
             int shot=0;
             for(String at:System.getProperty("bench.clicks","").split(";")) if(!at.isEmpty()){

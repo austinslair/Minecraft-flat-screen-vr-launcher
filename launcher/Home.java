@@ -1946,6 +1946,10 @@ public final class Home extends Activity {
                 while((n=in.read(buf))!=-1)out.write(buf,0,n);
                 // Frame timing and headset hints, and how a mod's connection went. See ModReport.
                 crash(out);
+                File stage=newest("client-history");
+                Writer words=new OutputStreamWriter(out,"UTF-8");
+                ExitReport.write(this,stage==null?null:stage.getParentFile(),words);
+                words.flush();
                 append(out,"client-timing","Startup, seconds since Java started");
                 append(out,"window.log","Last window session");
                 append(out,"valley.log","Last VR session");
