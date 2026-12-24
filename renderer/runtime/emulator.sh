@@ -551,7 +551,7 @@ if [[ $part == essential ]]; then
   if grep -v "Essential Thread\|flite" essential.log | grep -E "Error occurred in method|UnsatisfiedLinkError|ClassCastException"; then exit 1; fi
   # The library must be the app's own. Essential's copy for desktop computers cannot run here.
   grep "QUIC test" essential.log || true
-  grep -q "QUIC test passed: .*with /data/app/.*libnetty_quiche_linux_x86_64.so" essential.log
+  grep -q "QUIC test passed: .*with .*/app_voxyclient/native/libnetty_quiche_linux_x86_64.so" essential.log
   echo "Essential verified."
   exit 0
 fi
