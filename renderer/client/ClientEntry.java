@@ -66,8 +66,42 @@ public final class ClientEntry {
             verifyEvents();
 
     }
+    /** How much of the device's memory is still free, in MB, or -1. */
+    private static long free(){
+        try(var lines=Files.lines(Path.of("/proc/meminfo"))){
+            return lines.filter(l->l.startsWith("MemAvailable:")).mapToLong(l->Long.parseLong(l.replaceAll("[^0-9]",""))/1024).findFirst().orElse(-1);
+        }catch(java.io.IOException | RuntimeException hidden){return -1;}
+    }
+    /**
+     * Android closes the whole game at once when the headset runs out of memory. Java meanwhile holds
+     * on to what it cleaned up long ago, which can be more than a gigabyte. So when little is left,
+     * clean up beside the game and give all of that back.
+     */
+    private static void guardMemory(){
+        var thread=new Thread(()->{
+            var vm=Runtime.getRuntime();
+            long least=Long.getLong("voxy.memoryLow",450);
+            for(int wait=1;;){
+                try{Thread.sleep(wait*1000L);}catch(InterruptedException stop){return;}
+                wait=1;
+                long free=free(),held=vm.totalMemory()>>20;
+                if(free<0) return;
+                if(free>=least || held<1200) continue; // It starts with 1024 and keeps those.
+                System.gc();
+                try{Thread.sleep(4000);}catch(InterruptedException stop){return;}
+                long now=vm.totalMemory()>>20;
+                // Not again and again when all of it is in use.
+                wait=held-now<200?60:20;
+                try{time("Memory low, "+free+" MB free. Java gave back "+(held-now)+" of "+held+" MB, "+free()+" MB free");}catch(java.io.IOException full){}
+            }
+        },"Memory guard");
+        thread.setDaemon(true);
+        thread.setPriority(Thread.MIN_PRIORITY);
+        thread.start();
+    }
     public static String run(String[] session){
         try {
+            guardMemory();
             var root=Path.of(System.getProperty("user.dir"));
             Path game;
             if(session==null) game=Files.createDirectories(root.resolve("demo"));

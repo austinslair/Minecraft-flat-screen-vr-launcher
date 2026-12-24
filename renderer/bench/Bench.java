@@ -149,21 +149,34 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             panel("menu");
             if(Boolean.getBoolean("bench.depth")) depth();
             if(Integer.getInteger("bench.wardrobe",0)>0) wardrobe(Integer.getInteger("bench.wardrobe"));
+            // Whether Essential can ask which keys are held, as it does whenever something scrolls.
+            if(Boolean.getBoolean("bench.keys")) mc.execute(()->{
+                try{
+                    var keys=Class.forName("gg.essential.universal.UKeyboard");
+                    StringBuilder said=new StringBuilder("Bench: keys");
+                    for(String name:new String[]{"isShiftKeyDown","isCtrlKeyDown","isAltKeyDown"}) said.append(' ').append(keys.getMethod(name).invoke(null));
+                    System.err.println(said);
+                }catch(ReflectiveOperationException e){System.err.println("Bench: keys failed, "+(e.getCause()==null?e:e.getCause()));}
+            });
             // Points and clicks like a hand does: places on a screen of 1280 by 720, one after the other.
+            // With a third number it scrolls there instead, like the stick does.
             int shot=0;
             for(String at:System.getProperty("bench.clicks","").split(";")) if(!at.isEmpty()){
                 String[] xy=at.split(",");
+                boolean scroll=xy.length>2;
                 double x=Integer.parseInt(xy[0])*854/1280.0,y=Integer.parseInt(xy[1])*480/720.0; // The size of the window, not of the menu.
                 for(int step=0;step<3;step++){ // In one go, or the simulated hands move the pointer away.
                     int now=step;
                     mc.execute(()->{
                         hand("setMousePos",new Class<?>[]{double.class,double.class},x,y);
-                        if(now==1) hand("pressMouse",new Class<?>[]{int.class},BUTTON);
+                        if(now==1 && scroll) hand("scrollMouse",new Class<?>[]{double.class,double.class},0.,Double.parseDouble(xy[2]));
+                        else if(scroll) return;
+                        else if(now==1) hand("pressMouse",new Class<?>[]{int.class},BUTTON);
                         if(now==2) hand("releaseMouse",new Class<?>[]{int.class},BUTTON);
                     });
                     sleep(.06);
                 }
-                mc.execute(()->System.err.println("Bench: clicked, now at "+mc.gui.screen().getClass().getName()+", pointer "+mc.mouseHandler.xpos()+","+mc.mouseHandler.ypos()+" of "+mc.getWindow().getScreenWidth()));
+                mc.execute(()->System.err.println("Bench: "+(scroll?"scrolled":"clicked")+", now at "+mc.gui.screen().getClass().getName()+", pointer "+mc.mouseHandler.xpos()+","+mc.mouseHandler.ypos()+" of "+mc.getWindow().getScreenWidth()));
                 sleep(2.5);
                 panel("click"+shot++);
             }

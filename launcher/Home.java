@@ -1900,14 +1900,14 @@ public final class Home extends Activity {
         String text=end<0?t.report:t.report.substring(0,end);
         out.write(("\nLast crash\n"+text.substring(0,Math.min(16384,text.length())).trim()+"\n").getBytes("UTF-8"));
     }
-    /** Why Essential did not connect, if it is there. */
+    /** Why Essential did not connect, if it is there, or a world did not open. */
     private void friends(OutputStream out) throws IOException {
         File file=newest("logs/latest.log");
         if(file==null) return;
         List<String> said;
         try(BufferedReader log=new BufferedReader(new InputStreamReader(new FileInputStream(file),"UTF-8"))){said=ModReport.read(log);}
         if(said.isEmpty()) return;
-        out.write("\nEssential's connection\n".getBytes("UTF-8"));
+        out.write("\nEssential's connection, and worlds that did not open\n".getBytes("UTF-8"));
         for(String line:said) out.write((line+"\n").getBytes("UTF-8"));
     }
     private File newest(String name){

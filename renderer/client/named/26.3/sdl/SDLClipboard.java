@@ -8,6 +8,7 @@ public final class SDLClipboard {
         String text=ClientPlatform.glfwGetClipboardString(SDLVideo.window);
         return text==null?"":text;
     }
+    public static boolean SDL_HasClipboardText(){return !SDL_GetClipboardText().isEmpty();}
     // Since 26.4. The bytes end with a zero, as for GLFW.
     public static boolean SDL_SetClipboardText(java.nio.ByteBuffer text){
         ClientPlatform.glfwSetClipboardString(SDLVideo.window,text);

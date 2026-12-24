@@ -1,6 +1,7 @@
 package org.lwjgl.sdl;
 
 import java.nio.ByteBuffer;
+import java.nio.ShortBuffer;
 
 public final class SDLKeyboard {
     // GLFW numbers the keys by what is printed on them, SDL by where they are.
@@ -61,6 +62,25 @@ public final class SDLKeyboard {
         return (short)held;
     }
     public static int SDL_GetKeyFromScancode(int scan,short held,boolean event){return keycode(scan);}
+    /** The way back, which only mods ask for. Like SDL, capitals are found too, with Shift. */
+    public static int SDL_GetScancodeFromKey(int key,ShortBuffer held){
+        boolean capital=key>='A' && key<='Z';
+        int wanted=capital?key+32:key;
+        if(held!=null && held.hasRemaining()) held.put(held.position(),(short)(capital?1:0));
+        if(wanted!=0) for(int scan=4;scan<state.capacity();scan++) if(keycode(scan)==wanted) return scan;
+        return 0;
+    }
+    public static int SDL_GetScancodeFromName(CharSequence name){
+        for(int scan=1;scan<names.length;scan++) if(names[scan]!=null && names[scan].equalsIgnoreCase(name.toString())) return scan;
+        return 0;
+    }
+    public static int SDL_GetKeyFromName(CharSequence name){
+        if(name.length()==1) return Character.toLowerCase(name.charAt(0));
+        return keycode(SDL_GetScancodeFromName(name));
+    }
+    public static boolean SDL_HasKeyboard(){return true;}
+    public static long SDL_GetKeyboardFocus(){return SDLVideo.window;}
+    public static boolean SDL_TextInputActive(long window){return typing;}
     /** For the list of controls. The game has names of its own for keys that write nothing. */
     public static String SDL_GetKeyName(int key){return key>32 && key<127?String.valueOf((char)Character.toUpperCase(key)):null;}
     public static String SDL_GetScancodeName(int scan){return scan>=0 && scan<names.length?names[scan]:null;}
