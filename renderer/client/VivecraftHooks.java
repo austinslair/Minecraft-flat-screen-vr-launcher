@@ -195,7 +195,21 @@ public final class VivecraftHooks implements ClassFileTransformer {
                 planes[0]|=seen;
                 boolean grows=order && method.equals("method_31920") && desc.equals("(I)V");
                 boolean layers=classic && world && method.equals("method_3251");
-                var out=super.visitMethod(flags,method,desc,sig,exceptions);
+                var made=super.visitMethod(flags,method,desc,sig,exceptions);
+                // Essential works out how the player stands and adds its hats and wings, for each eye.
+                // An eye that repeats earlier drawing throws that away, so there it need not start.
+                boolean worn=echo && method.endsWith("$renderExtraClientCosmeticGeometry") && desc.endsWith(")V");
+                var out=!worn?made:new MethodVisitor(Opcodes.ASM9,made){
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        var draw=new Label();
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,ECHO,"skip","()Z",false);
+                        super.visitJumpInsn(Opcodes.IFEQ,draw);
+                        super.visitInsn(Opcodes.RETURN);
+                        super.visitLabel(draw);
+                        super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                    }
+                };
                 // A kind of wood is the key for every sign on every frame. Its hash went through
                 // all of its sounds. Its name alone does as well.
                 if(wood && method.equals("hashCode") && desc.equals("()I")){

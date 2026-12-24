@@ -2,6 +2,7 @@
 // Included once by gpu.cpp. ART owns the Activity. Only the Minecraft GL
 // thread uses the OpenXR session and the JVM callback during xrWaitFrame.
 #include <dlfcn.h>
+#include <sched.h>
 #include "quest_power.h"
 namespace {
 JavaVM* art=nullptr;
@@ -14,6 +15,13 @@ long kilobytes(const char* path,const char* name){
         fclose(file);
     }
     return value;
+}
+long megahertz(int core){
+    char path[96];
+    long khz=0;
+    snprintf(path,sizeof path,"/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq",core);
+    if(FILE* file=fopen(path,"re")){if(fscanf(file,"%ld",&khz)!=1) khz=0;fclose(file);}
+    return khz/1000;
 }
 struct LiveSession : Session<LiveSession> {
     XrSwapchain eyes[2]{};
@@ -345,15 +353,16 @@ struct LiveSession : Session<LiveSession> {
         reported=now;
         auto stats=pacing.report();
         double frames=cpuFrames-reportedFrames;
+        int core=sched_getcpu();
         INFO("%d Hz, %.1f frames/s, %dx%d per eye, p95 %.1f ms, max %.1f ms, CPU %.1f ms (working %.1f, waiting for a picture %.1f, %.0f%% too long), GPU %.1f ms, levels %s/%s, "
-             "foveation %d, heat %d (%.2f), Super Resolution %s, %.0fk triangles, %.0fk with holes, %.0f terrain draws, memory %ld MB, %ld MB free",
+             "foveation %d, heat %d (%.2f), Super Resolution %s, %.0fk triangles, %.0fk with holes, %.0f terrain draws, memory %ld MB, %ld MB free, core %d at %ld MHz",
              currentHz(),stats.pairs/seconds,w,h,stats.p95,stats.maximum,
              frames>0?(cpuTotal-reportedCpu)/frames:0.,frames>0?(worked-reportedWork)/frames:0.,frames>0?(waited-reportedWait)/frames:0.,
              frames>0?missed*100/frames:0.,gpuMs,governor.cpu.high?"high":"low",governor.gpu.high?"high":"low",
              foveation.level(),heat.status(),heat.headroom(),filterActive?"on":"off",
              frames>0?(current->terrain.triangles[0]-drawn[0])/frames/1000:0.,frames>0?(current->terrain.triangles[1]-drawn[1])/frames/1000:0.,
              frames>0?(current->terrain.calls-drawCalls)/frames:0.,
-             kilobytes("/proc/self/status","VmRSS:")/1024,kilobytes("/proc/meminfo","MemAvailable:")/1024);
+             kilobytes("/proc/self/status","VmRSS:")/1024,kilobytes("/proc/meminfo","MemAvailable:")/1024,core,megahertz(core));
         drawCalls=current->terrain.calls;
         std::copy_n(current->terrain.triangles,2,drawn);
         reportedCpu=cpuTotal;reportedFrames=cpuFrames;reportedWait=waited;reportedWork=worked;missed=0;
