@@ -27,6 +27,7 @@ constexpr Rule RULES[]={
     {"Chunk Render",6},     // The same work in Sodium.
     {"IO-Worker",5},
     {"DH-",8},              // Distant Horizons.
+    {"ColoredLight",6},     // The mod of that name spreads the colours of its lights over the world.
     {"Download-",8},
 };
 inline const Rule* find(const char* name){

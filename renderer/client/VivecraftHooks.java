@@ -136,6 +136,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null) return null;
         if(name.equals("com/mojang/datafixers/DataFixerBuilder")) return converters(bytes);
+        if(name.startsWith(Lights.MOD)) return Lights.patch(loader,name.substring(Lights.MOD.length()),bytes);
         if(name.equals("net/minecraft/class_7196") || name.equals("net/minecraft/class_525")) return waits(bytes);
         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
         boolean world=name.equals("net/minecraft/class_761");
@@ -621,5 +622,95 @@ public final class VivecraftHooks implements ClassFileTransformer {
             }
         },0);
         return writer.toByteArray();
+    }
+    /** The mod Colored Light does its largest steps within one frame each. See QuestLights. */
+    static final class Lights {
+        static final String MOD="dev/coloredlight/client/";
+        private static final String TRACKER=MOD+"LightTracker",QUEST="dev/voxyquest/vivecraft/QuestLights";
+        /** Leaves another version of the mod alone, when a place is not there exactly once. */
+        static byte[] patch(ClassLoader loader,String name,byte[] bytes){
+            boolean tracker=name.equals("LightTracker"),frame=name.equals("LightFrame");
+            if(!tracker && !frame || Boolean.getBoolean("voxy.lightsAtOnce") || loader==null || loader.getResource(QUEST+".class")==null) return null;
+            var reader=new ClassReader(bytes);
+            // Where tick() keeps the player's section: it gives them to farStep(level,x,z,..).
+            var place=new java.util.ArrayList<Integer>();
+            int[] bottom={-1};
+            if(tracker) reader.accept(new ClassVisitor(Opcodes.ASM9){
+                @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                    return !method.equals("tick")?null:new MethodVisitor(Opcodes.ASM9){
+                        private final java.util.ArrayList<Integer> loads=new java.util.ArrayList<>();
+                        private boolean most;
+                        @Override public void visitVarInsn(int op,int at){
+                            if(op==Opcodes.ISTORE && most && bottom[0]<0) bottom[0]=at;
+                            most=false;
+                            if(op==Opcodes.ALOAD) loads.clear();
+                            loads.add(at);
+                        }
+                        @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                            most=owner.equals("java/lang/Math") && call.equals("max") && args.equals("(II)I");
+                            if(call.equals("farStep") && args.endsWith(";IIII)V") && loads.size()==5) place.addAll(loads);
+                        }
+                    };
+                }
+            },ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
+            if(tracker && (place.size()!=5 || bottom[0]<0)) return unknown(name,0);
+            var writer=new ClassWriter(reader,0);
+            int[] found={0};
+            reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+                @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                    var code=super.visitMethod(flags,method,desc,sig,errors);
+                    boolean tick=tracker && method.equals("tick"),scan=tracker && method.equals("scan"),far=tracker && method.equals("farLightsOf");
+                    boolean step=tracker && method.equals("farStep"),shows=frame && method.equals("update"),patch=tracker && method.equals("patch");
+                    if(!tick && !scan && !far && !step && !shows && !patch) return code;
+                    return new MethodVisitor(Opcodes.ASM9,code){
+                        @Override public void visitFieldInsn(int op,String owner,String field,String type){
+                            boolean busy=tick && op==Opcodes.GETSTATIC && field.equals("inFlight") && type.equals("Z");
+                            if(busy){
+                                found[0]++;
+                                super.visitVarInsn(Opcodes.ILOAD,place.get(1));
+                                super.visitVarInsn(Opcodes.ILOAD,place.get(2));
+                                super.visitVarInsn(Opcodes.ILOAD,bottom[0]);
+                                super.visitVarInsn(Opcodes.ALOAD,place.get(0));
+                                super.visitFieldInsn(op,owner,"generation","I");
+                            }
+                            super.visitFieldInsn(op,owner,field,type);
+                            if(busy) super.visitMethodInsn(Opcodes.INVOKESTATIC,QUEST,"busy","(IIILjava/lang/Object;IZ)Z",false);
+                        }
+                        private boolean noted;
+                        @Override public void visitLdcInsn(Object value){
+                            // The mod looks for lights far away for up to 2 ms of a tick.
+                            if(step && value.equals(2_000_000L)){found[0]++;value=500_000L;}
+                            super.visitLdcInsn(value);
+                        }
+                        @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+6,locals);}
+                        @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                            if((scan || far) && call.equals("getBlockState") && args.startsWith("(III)L")){
+                                found[0]++;
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,QUEST,"state","(L"+owner+";"+args.substring(1),false);
+                            }else if(scan && owner.equals(TRACKER) && call.equals("filterOf")){
+                                found[0]++;
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC,QUEST,"filter",args,false);
+                            }else{
+                                super.visitMethodInsn(op,owner,call,args,iface);
+                                if(patch && !noted && call.equals("normalize") && args.equals("([II)[I")){
+                                    noted=true;found[0]++;
+                                    super.visitMethodInsn(Opcodes.INVOKESTATIC,QUEST,"patched","([I)[I",false);
+                                }
+                                if(shows && owner.equals(TRACKER) && call.equals("volume")){
+                                    found[0]++;
+                                    super.visitMethodInsn(Opcodes.INVOKESTATIC,QUEST,"shown","(Ljava/lang/Object;)Ljava/lang/Object;",false);
+                                    super.visitTypeInsn(Opcodes.CHECKCAST,TRACKER+"$Volume");
+                                }
+                            }
+                        }
+                    };
+                }
+            },0);
+            return found[0]!=(tracker?6:1)?unknown(name,found[0]):writer.toByteArray();
+        }
+        private static byte[] unknown(String name,int found){
+            System.err.println("VoxyClient does not know this "+name+" of Colored Light ("+found+")");
+            return null;
+        }
     }
 }

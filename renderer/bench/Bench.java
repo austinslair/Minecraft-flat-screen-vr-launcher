@@ -129,6 +129,20 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             String[] lamps={"soul_lantern","redstone_torch","sea_lantern","shroomlight","crying_obsidian"};
             for(int i=0;i<lamps.length;i++) say("setblock 24 105 "+(-12+i*6)+" "+lamps[i]);
             say("summon cow 20 105 0 {NoAI:1b}");
+            if(Boolean.getBoolean("bench.walk")){ // Lamps that change while the light around the player moves.
+                sleep(4);
+                for(int i=0;i<12;i++){
+                    say("tp @s "+(i%2==0?40:0)+" 110 0 -90 10");
+                    sleep(.25);
+                    say("setblock 24 105 "+(-14+i)+" "+(i%3==0?"soul_lantern":"shroomlight"));
+                    sleep(.25);
+                    if(i>5) say("setblock 24 105 "+(-14+i-5)+" air");
+                    sleep(.5);
+                }
+                sleep(6);
+                picture("walk");
+                return;
+            }
             // How long until each part of the platform is drawn.
             long placed=System.nanoTime();
             var left=new java.util.concurrent.ConcurrentSkipListSet<String>();
