@@ -65,6 +65,26 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
     private static void hand(String name,Class<?>[] types,Object... values){
         try{Class.forName("org.vivecraft.client_vr.provider.InputSimulator").getMethod(name,types).invoke(null,values);}catch(ReflectiveOperationException e){e.printStackTrace();}
     }
+    /** Reads depths back, as Essential does to see what the pointer is on. */
+    private void depth() throws InterruptedException {
+        mc.execute(()->{
+            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();
+            var picture=device.createTexture(()->"depth test",15,com.mojang.renderpearl.api.GpuFormat.D32_FLOAT,16,8,1,1);
+            var buffer=device.createBuffer(()->"depth test",com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ|com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST,4*3*2+4);
+            var encoder=device.createCommandEncoder();
+            encoder.clearDepthTexture(picture,.3125123);
+            encoder.copyTextureToBuffer(picture,buffer,4,()->{
+                try(var view=buffer.map(true,false)){
+                    var got=view.data().order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
+                    boolean right=true;
+                    for(int i=1;i<7;i++) right&=got.get(i)==(float).3125123;
+                    System.err.println("Bench: depth "+(right?"right ":"WRONG ")+got.get(1)+" "+got.get(6));
+                }
+                picture.close();buffer.close();
+            },0,5,2,3,2);
+        });
+        sleep(2);
+    }
     /** What the menu's panel shows, wherever it hangs. */
     private void panel(String name) throws Exception {
         mc.execute(()->{try{
@@ -95,6 +115,7 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         if(Boolean.getBoolean("bench.menu")){ // For mods that change the menu.
             sleep(8);
             panel("menu");
+            if(Boolean.getBoolean("bench.depth")) depth();
             // Points and clicks like a hand does: places on a screen of 1280 by 720, one after the other.
             int shot=0;
             for(String at:System.getProperty("bench.clicks","").split(";")) if(!at.isEmpty()){

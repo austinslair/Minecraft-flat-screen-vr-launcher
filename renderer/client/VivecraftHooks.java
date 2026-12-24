@@ -136,6 +136,11 @@ public final class VivecraftHooks implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null) return null;
         if(name.equals("com/mojang/datafixers/DataFixerBuilder")) return converters(bytes);
+        if(name.equals(Panel.HELPER)) return Panel.patch(loader,bytes,"renderAndSubmit");
+        if(name.equals("net/minecraft/class_310")){
+            byte[] calmer=Panel.patch(loader,bytes,"renderFrame");
+            if(calmer!=null) bytes=calmer;
+        }
         if(name.startsWith(Lights.MOD)) return Lights.patch(loader,name.substring(Lights.MOD.length()),bytes);
         if(name.equals("net/minecraft/class_7196") || name.equals("net/minecraft/class_525")) return waits(bytes);
         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
@@ -622,6 +627,38 @@ public final class VivecraftHooks implements ClassFileTransformer {
             }
         },0);
         return writer.toByteArray();
+    }
+    /** Lets the menu's panel stay for a frame when it takes long to make. See QuestPanel. */
+    static final class Panel {
+        static final String HELPER=VR+"render/helpers/VRPassHelper";
+        private static final String QUEST="dev/voxyquest/vivecraft/QuestPanel",RENDERER="net/minecraft/client/renderer/GameRenderer",TOOLS=VR+"render/helpers/";
+        /** Two calls in one method, which must both be there exactly once. A mod may have wrapped one. */
+        static byte[] patch(ClassLoader loader,byte[] bytes,String where){
+            if(loader==null || loader.getResource(QUEST+".class")==null) return null;
+            var reader=new ClassReader(bytes);
+            var writer=new ClassWriter(reader,0);
+            int[] found={0,0};
+            reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+                @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                    var code=super.visitMethod(flags,method,desc,sig,errors);
+                    return !method.equals(where)?code:new MethodVisitor(Opcodes.ASM9,code){
+                        @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                            boolean first=owner.equals(RENDERER) && call.equals("extract") && args.equals("(Lnet/minecraft/client/DeltaTracker;Z)V")
+                                || owner.equals(TOOLS+"RenderHelper") && call.equals("drawMouseMenuQuad") && args.endsWith(";II)V");
+                            boolean second=owner.equals(RENDERER) && call.equals("render") && args.equals("()V")
+                                || owner.equals(TOOLS+"GuiRenderHelper") && call.equals("finish") && args.equals("()V");
+                            if(!first && !second){super.visitMethodInsn(op,owner,call,args,iface);return;}
+                            found[first?0:1]++;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,QUEST,first?op==Opcodes.INVOKESTATIC?"pointer":"extract":op==Opcodes.INVOKESTATIC?"finish":"render",
+                                op==Opcodes.INVOKESTATIC?args:"(L"+RENDERER+";"+args.substring(1),false);
+                        }
+                    };
+                }
+            },0);
+            if(found[0]==1 && found[1]==1) return writer.toByteArray();
+            System.err.println("VoxyClient makes the menu for every frame ("+where+" "+found[0]+" "+found[1]+")");
+            return null;
+        }
     }
     /** The mod Colored Light does its largest steps within one frame each. See QuestLights. */
     static final class Lights {

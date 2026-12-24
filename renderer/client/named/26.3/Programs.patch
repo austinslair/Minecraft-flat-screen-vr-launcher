@@ -82,10 +82,10 @@
 +        }
 +        return matcher.appendTail(output).toString();
 +    }
-+    private com.mojang.renderpearl.api.pipeline.ShaderSource current;
++    private com.mojang.renderpearl.api.pipeline.ShaderSource current; private final IdentityHashMap<RenderPipeline,com.mojang.renderpearl.api.pipeline.ShaderSource> sources=new IdentityHashMap<>();
 +    /** After a change of resource packs all pipelines come again, before the old ones go. */
 +    void ready(RenderPipeline p,com.mojang.renderpearl.api.pipeline.ShaderSource source){
-+        if(source!=current){current=source;cache.clear();}
++        if(current==null || p.getLocation().getNamespace().equals("minecraft")) current=source; if(sources.put(p,source)!=source) cache.remove(p); // A mod may bring shaders of its own for just one.
 +        int streams=0;
 +        for(var f:p.getVertexFormatBindings()) if(f!=null) streams++;
 +        if(streams>1 || p.getColorTargetStates().size()!=1 || p.getColorTargetStates().getFirst()==null || p.getLocation().getPath().startsWith("pipeline/oit_")) return; // Never drawn here.
@@ -122,7 +122,7 @@
          Program existing=cache.get(pipeline);
          if(existing!=null) return existing;
 -        com.mojang.renderpearl.api.pipeline.ShaderSource source=override==null?defaults:override;
-+        com.mojang.renderpearl.api.pipeline.ShaderSource source=override==null?current:override;
++        com.mojang.renderpearl.api.pipeline.ShaderSource source=override==null?sources.getOrDefault(pipeline,current):override;
          String defines=pipeline.getShaderDefines().asSourceDirectives();
          try{
 -            Variant variant=new Variant(shader(source,pipeline.getVertexShader(),ShaderType.VERTEX),

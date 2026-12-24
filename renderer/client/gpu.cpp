@@ -1294,10 +1294,105 @@ JNIEXPORT jboolean JNICALL GPU(unmap)(JNIEnv*,jclass,jint id){
     glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     return ok;
 }
+// GLES reads colours only. Draws the four bytes of each depth into a picture and reads that.
+static bool readDepth(GLuint texture,GLint level,GLuint buffer,GLintptr offset,GLint x,GLint y,GLint width,GLint height){
+    static GLuint program=0,vao=0,sampler=0;
+    static GLint place=-1;
+    GLint oldProgram=0,oldVao=0,oldActive=0,oldTexture=0,oldSampler=0,oldRead=0,oldDraw=0,view[4]={},pack=0,alignment=0,row=0;
+    glGetIntegerv(GL_CURRENT_PROGRAM,&oldProgram);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE,&oldActive);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture);glGetIntegerv(GL_SAMPLER_BINDING,&oldSampler);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&oldRead);glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&oldDraw);
+    glGetIntegerv(GL_VIEWPORT,view);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&pack);glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);glGetIntegerv(GL_PACK_ROW_LENGTH,&row);
+    const GLenum kinds[]={GL_SCISSOR_TEST,GL_DEPTH_TEST,GL_CULL_FACE,GL_BLEND,GL_STENCIL_TEST};
+    GLboolean on[5],mask[4];
+    for(int i=0;i<5;i++) on[i]=glIsEnabled(kinds[i]);
+    glGetBooleanv(GL_COLOR_WRITEMASK,mask);
+    if(!program){
+        const char* source[]={R"(#version 310 es
+void main(){gl_Position=vec4(float((gl_VertexID<<1)&2)*2.0-1.0,float(gl_VertexID&2)*2.0-1.0,0.0,1.0);})",R"(#version 310 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D depths;
+uniform ivec3 place;
+out vec4 bytes;
+void main(){
+    uint bits=floatBitsToUint(texelFetch(depths,ivec2(gl_FragCoord.xy)+place.xy,place.z).r);
+    bytes=vec4(uvec4(bits,bits>>8,bits>>16,bits>>24)&255u)/255.0;
+})"};
+        program=glCreateProgram();
+        for(int i=0;i<2;i++){
+            GLuint shader=glCreateShader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
+            glShaderSource(shader,1,&source[i],nullptr);
+            glCompileShader(shader);
+            glAttachShader(program,shader);
+            glDeleteShader(shader);
+        }
+        glLinkProgram(program);
+        GLint linked=0;
+        glGetProgramiv(program,GL_LINK_STATUS,&linked);
+        if(!linked){glDeleteProgram(program);program=0;}
+        else{
+            place=glGetUniformLocation(program,"place");
+            glGenVertexArrays(1,&vao);
+            glGenSamplers(1,&sampler);
+            glSamplerParameteri(sampler,GL_TEXTURE_MIN_FILTER,GL_NEAREST_MIPMAP_NEAREST);
+            glSamplerParameteri(sampler,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        }
+    }
+    bool ok=program!=0;
+    if(ok){
+        GLuint picture=0,target=0;
+        glGenTextures(1,&picture);
+        glBindTexture(GL_TEXTURE_2D,picture);
+        glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,width,height);
+        glGenFramebuffers(1,&target);
+        glBindFramebuffer(GL_FRAMEBUFFER,target);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,picture,0);
+        for(auto kind:kinds) glDisable(kind);
+        glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+        glViewport(0,0,width,height);
+        glUseProgram(program);
+        glUniform3i(place,x,y,level);
+        glBindVertexArray(vao);
+        glBindTexture(GL_TEXTURE_2D,texture);
+        glBindSampler(0,sampler);
+        glDrawArrays(GL_TRIANGLES,0,3);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,buffer);
+        glPixelStorei(GL_PACK_ALIGNMENT,1);
+        glPixelStorei(GL_PACK_ROW_LENGTH,0);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,reinterpret_cast<void*>(offset));
+        ok=glGetError()==GL_NO_ERROR;
+        glPixelStorei(GL_PACK_ALIGNMENT,alignment);
+        glPixelStorei(GL_PACK_ROW_LENGTH,row);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
+        glDeleteFramebuffers(1,&target);
+        glDeleteTextures(1,&picture);
+    }
+    for(int i=0;i<5;i++) if(on[i]) glEnable(kinds[i]);else glDisable(kinds[i]);
+    glColorMask(mask[0],mask[1],mask[2],mask[3]);
+    glViewport(view[0],view[1],view[2],view[3]);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,oldRead);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw);
+    glBindSampler(0,oldSampler);glBindTexture(GL_TEXTURE_2D,oldTexture);
+    glActiveTexture(oldActive);
+    glBindVertexArray(oldVao);
+    glUseProgram(oldProgram);
+    return ok;
+}
 JNIEXPORT jboolean JNICALL GPU(readback)(JNIEnv*,jclass,jint texture,jint level,jint buffer,jlong offset,
                                          jint x,jint y,jint width,jint height){
     Context::drain();
     if(current) current->settle();
+    if(current){
+        GLint bound=0,depth=0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&bound);
+        glBindTexture(GL_TEXTURE_2D,texture);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D,level,GL_TEXTURE_DEPTH_SIZE,&depth);
+        glBindTexture(GL_TEXTURE_2D,bound);
+        if(depth) return readDepth(texture,level,buffer,offset,x,y,width,height);
+    }
     GLint pack=0,alignment=0,row=0;
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&pack);
     glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);

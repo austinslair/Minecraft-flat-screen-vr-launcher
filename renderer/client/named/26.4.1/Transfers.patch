@@ -33,7 +33,7 @@
 +    public void copyTextureToBuffer(GpuTexture t,GpuBuffer dst,long offset,int level,int x,int y,int w,int h){
          gl.check();
 -        Objects.requireNonNull(done);
-         if(t.getFormat()!=GpuFormat.RGBA8_UNORM || level<0 || level>=t.getMipLevels() ||
+         if(t.getFormat()!=GpuFormat.RGBA8_UNORM && t.getFormat()!=GpuFormat.D32_FLOAT || level<0 || level>=t.getMipLevels() ||
              w<1 || h<1 || x<0 || y<0 || x>t.getWidth(level)-w || y>t.getHeight(level)-h ||
              offset<0 || offset>dst.size()-4L*w*h)
 @@ -379,22 +379,9 @@
