@@ -518,6 +518,31 @@ if [[ $part == essential ]]; then
   echo '{"schemaVersion":1,"id":"quictest","version":"1.0.0","entrypoints":{"client":["QuicTest"]}}' > quic/jar/fabric.mod.json
   (cd quic/jar && zip -qr ../quictest.jar .)
   adb push quic/quictest.jar /data/local/tmp/quictest.jar
+  # A real mod that plays music, with the player and the decoders that most of them share. Another
+  # one uses them to play a tone and an MP3 file.
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/Ln1bQgka/versions/8agtwXSd/simple-music-player-1.21.1-1.21.11-fabric-1.21.4-1.1.3.jar -o music.jar
+  echo "34bd861339408900bf0cdf7ef1736f440b08bb7e  music.jar" | sha1sum -c
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/P7dR8mSH/versions/aBAd8A8F/fabric-api-0.141.7%2B1.21.11.jar -o music-api.jar
+  echo "e5805026aba354802b6117cc69ec483650909a73  music-api.jar" | sha1sum -c
+  mkdir -p sound/{jar,mod}
+  unzip -qo music.jar 'META-INF/jars/*' -d sound/mod
+  javac --release 21 -proc:none -cp "quic/classes:sound/mod/META-INF/jars/*" -d sound/jar renderer/runtime/sound/SoundTest.java
+  cp renderer/runtime/sound/tone.mp3 sound/jar/
+  echo '{"schemaVersion":1,"id":"soundtest","version":"1.0.0","entrypoints":{"client":["SoundTest"]}}' > sound/jar/fabric.mod.json
+  (cd sound/jar && zip -qr ../../soundtest.jar .)
+  # This runs on a PC's processor. For the headset's, look whether Android has all that the decoder asks for.
+  unzip -qo sound/mod/META-INF/jars/lavaplayer-natives-*.jar 'natives/linux-musl-aarch64/*' -d sound
+  tools="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+  "$tools/bin/aarch64-linux-android29-clang++" -O2 -std=c++17 -Wall -Werror -shared -fPIC -nostdlib++ renderer/runtime/musl.cpp -Wl,--no-as-needed -lm -ldl -o sound/adapter.so
+  "$tools/bin/aarch64-linux-android29-clang++" -shared -fPIC -static-libstdc++ renderer/runtime/sound.cpp -laaudio -Wl,--no-undefined -o sound/jsound.so
+  { for from in sound/adapter.so "$tools"/sysroot/usr/lib/aarch64-linux-android/29/lib{c,m,dl}.so; do "$tools/bin/llvm-nm" -D --defined-only --format=just-symbols "$from"; done; } | sed 's/@.*//' | sort -u > sound/there.txt
+  "$tools/bin/llvm-nm" -D --undefined-only --format=just-symbols sound/natives/linux-musl-aarch64/libconnector.so | sed 's/@.*//' | grep -v '^_ITM_' | sort -u > sound/asked.txt
+  echo "The decoder asks for $(wc -l < sound/asked.txt) things. Missing on the headset: $(comm -13 sound/there.txt sound/asked.txt | tr '\n' ' ')"
+  test -z "$(comm -13 sound/there.txt sound/asked.txt)"
+  for mod in music music-api soundtest; do
+    adb push "$mod.jar" "/data/local/tmp/$mod.jar"
+    adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/$mod.jar' < /data/local/tmp/$mod.jar"
+  done
   adb push essential.jar /data/local/tmp/essential.jar
   adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/essential.jar' < /data/local/tmp/essential.jar"
   adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > app_voxyclient/demo/mods/quictest.jar' < /data/local/tmp/quictest.jar"
@@ -540,6 +565,10 @@ if [[ $part == essential ]]; then
     if game "cat logs/latest.log" 2>/dev/null | grep -q "QUIC test [pf]"; then break; fi
     sleep 2
   done
+  for wait in {1..30}; do
+    if game "cat logs/latest.log" 2>/dev/null | grep -qE "MP3 (played|WRONG)|Sound test failed|No music mod"; then break; fi
+    sleep 2
+  done
   game "cat logs/latest.log" > essential.log || true
   game "cat window.log" || true
   grep -E "[Ee]xception|[[:space:]]at .*essential" essential.log | cut -c1-210 | head -40 || true
@@ -553,7 +582,11 @@ if [[ $part == essential ]]; then
   grep -E "QUIC test|Essential uses QUIC|Essential's server" essential.log || true
   grep -q "Explicitly enabled QUIC for SPS" essential.log
   grep -q "QUIC test passed: .*with .*/app_voxyclient/native/libnetty_quiche_linux_x86_64.so" essential.log
-  echo "Essential verified."
+  grep -E "Sound test" essential.log | cut -c1-300 || true
+  grep -q "Found Speakers" essential.log
+  grep -q "Tone played" essential.log
+  grep -q "MP3 played" essential.log
+  echo "Essential and music verified."
   exit 0
 fi
 # An older version, which keeps the OpenGL renderer of the game itself, or one of the

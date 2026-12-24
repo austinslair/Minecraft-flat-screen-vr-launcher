@@ -39,6 +39,13 @@ string launch(const string& root,const string& home,const string& natives,std::v
     dlopen((natives+"/libc++_shared.so").c_str(),RTLD_NOW|RTLD_LOCAL);
     if(!open("libjli.so")) return dlerror();
 #endif
+#ifdef __ANDROID__
+    // For mods that play music, see sound.cpp and musl.cpp. Java looks for its library only here.
+    const string sound=lib+"libjsound.so";
+    unlink(sound.c_str());
+    if(symlink((natives+"/libjsound.so").c_str(),sound.c_str())!=0) std::fprintf(stderr,"No sound for Java\n");
+    dlopen((natives+"/libc-musl-android.so").c_str(),RTLD_NOW|RTLD_LOCAL);
+#endif
     void* jvm=open("server/libjvm.so");
     if(!jvm) return dlerror();
 #ifdef __ANDROID__

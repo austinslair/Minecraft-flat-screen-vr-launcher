@@ -97,6 +97,12 @@ jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ \
     renderer/runtime/host.cpp -ldl -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxyhost.so"
+"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
+    -O2 -std=c++17 -Wall -Werror -shared -fPIC -static-libstdc++ \
+    renderer/runtime/sound.cpp -laaudio -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libjsound.so"
+"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
+    -O2 -std=c++17 -Wall -Werror -shared -fPIC -nostdlib++ renderer/runtime/musl.cpp \
+    -Wl,--no-as-needed -lm -ldl -Wl,--no-undefined,-z,max-page-size=16384,-soname,"libc.musl-$TARGET.so.1" -o "$lib/libc-musl-android.so"
 ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 "$ndk/bin/llvm-strip" "$ndk/sysroot/usr/lib/$TARGET-linux-android/libc++_shared.so" -o "$lib/libc++_shared.so"
 wait "$versions"

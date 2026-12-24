@@ -72,7 +72,7 @@ public final class RuntimeService extends Service {
         if(names==null || names.length==0) throw new IOException("Missing native bundle");
         boolean ready=Files.exists(marker) && Long.toString(revision).equals(new String(Files.readAllBytes(marker),"UTF-8"));
         for(String name:names){
-            if(!name.matches("lib[a-zA-Z0-9_+]+[.]so")) throw new IOException("Invalid client library");
+            if(!name.matches("lib[a-zA-Z0-9_+-]+[.]so")) throw new IOException("Invalid client library");
             if(!Files.isRegularFile(dir.resolve(name))) ready=false;
         }
         if(ready) return dir;
