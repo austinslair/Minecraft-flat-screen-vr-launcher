@@ -467,6 +467,10 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"changed","(L"+LONGS+";"+args.substring(1),false);
                             return;
                         }
+                        if(game && method.equals("method_1574") && owner.equals("net/minecraft/class_638") && call.equals("method_2941") && args.equals("(III)V")){
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"surroundings","(Lnet/minecraft/class_638;III)V",false);
+                            return;
+                        }
                         if(game && method.equals("method_1574") && owner.equals("net/minecraft/class_702") && call.equals("method_3057")){
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,TICKS,"particles","(Lnet/minecraft/class_702;)V",false);
                             return;

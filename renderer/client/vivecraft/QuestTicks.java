@@ -137,6 +137,18 @@ public final class QuestTicks {
         if(!OFF && particlesDrawn && particleTime>700_000L && QuestLoop.smooth()) particlesDue=engine;
         else move(engine);
     }
+    // Bubbles, falling leaves and the like: 1,300 blocks around the player are asked for them.
+    private static class_638 surroundingsOf;
+    private static int sx,sy,sz;
+    public static void surroundings(class_638 level,int x,int y,int z){
+        if(OFF || !QuestLoop.smooth()){level.method_2941(x,y,z);return;}
+        surroundingsOf=level;sx=x;sy=y;sz=z;
+    }
+    private static void surroundings(){
+        var level=surroundingsOf;
+        surroundingsOf=null;
+        if(level!=null && class_310.method_1551().field_1687==level) level.method_2941(sx,sy,sz);
+    }
     private static void move(class_702 engine){
         particlesDue=null;
         long start=System.nanoTime();
@@ -157,10 +169,14 @@ public final class QuestTicks {
     }
     /** Before the next tick everything has to be done. */
     public static void tick(){
+        surroundings();
         catchUp(Long.MAX_VALUE);
+        QuestLoop.ticked();
         lastItems=items;items=0;
     }
     public static void catchUp(long budget){
+        // In a frame of its own when something else waits as well.
+        if(surroundingsOf!=null && budget!=Long.MAX_VALUE && particlesDue==null && waiting.isEmpty()){surroundings();return;}
         if(particlesDue!=null) move(particlesDue);
         if(waiting.isEmpty()) return;
         long start=System.nanoTime();

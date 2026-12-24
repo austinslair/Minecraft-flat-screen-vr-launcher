@@ -48,15 +48,19 @@ public final class QuestLoop {
     }
     public static Object nextUpload(java.util.Queue<?> queue){
         if(!budgeting) return queue.poll();
-        if(uploaded>=64 || (uploaded>0 && System.nanoTime()-uploadStart>=share(900_000L))) return null;
+        if(uploaded>=64 || (uploaded>0 && System.nanoTime()-uploadStart>=uploadTime())) return null;
         Object task=queue.poll();
         if(task!=null && uploaded++==0) uploadStart=System.nanoTime();
         return task;
     }
+    // Twenty frames a second hold a whole step of the game. What can wait does little in those.
+    private static int tickFrame=-1;
+    public static void ticked(){tickFrame=frames;}
+    private static long uploadTime(){return share(tickFrame==frames?300_000L:900_000L);}
     /** For versions that hand everything over in one call. See named/QuestHeap.java. */
     public static boolean mayUpload(){
         if(!budgeting) return true;
-        if(uploaded>=64 || uploaded>0 && System.nanoTime()-uploadStart>=share(900_000L)) return false;
+        if(uploaded>=64 || uploaded>0 && System.nanoTime()-uploadStart>=uploadTime()) return false;
         if(uploaded++==0) uploadStart=System.nanoTime();
         return true;
     }
@@ -69,6 +73,7 @@ public final class QuestLoop {
         var text=new StringBuilder("Render distance ").append(mc.field_1690.method_38521()).append(", ").append(Gles.drawPath());
         for(var gc:java.lang.management.ManagementFactory.getGarbageCollectorMXBeans())
             text.append(", ").append(gc.getName()).append(' ').append(gc.getCollectionCount()).append("x ").append(gc.getCollectionTime()).append(" ms");
+        text.append(", compiled for ").append(java.lang.management.ManagementFactory.getCompilationMXBean().getTotalCompilationTime()).append(" ms");
         var vm=Runtime.getRuntime();
         text.append(", heap ").append((vm.totalMemory()-vm.freeMemory())>>20).append(" of ").append(vm.maxMemory()>>20).append(" MB");
         boolean vr=FRAME.valid();
@@ -116,6 +121,40 @@ public final class QuestLoop {
         thread.setDaemon(true);
         thread.start();
     }
+    // A single frame that takes far too long is over before anybody can look. So note what the
+    // game's thread was doing just then, for the first few of a session.
+    private static boolean guarded;
+    private static void guard(){
+        if(guarded || !smoothing || !FRAME.valid()) return;
+        guarded=true;
+        Thread seen=renderer;
+        var thread=new Thread(()->{
+            long last=0;
+            int notes=0,looks=0;
+            try{
+                while(notes<30){
+                    Thread.sleep(15);
+                    long began=frameStart,late=(System.nanoTime()-began)/1_000_000;
+                    if(!smoothing || late<70 || began==last && late<70+looks*100L) continue;
+                    var stack=seen.getStackTrace();
+                    if(frameStart!=began) continue;
+                    if(began!=last){last=began;looks=0;}
+                    if(++looks>4) continue;
+                    notes++;
+                    var text=new StringBuilder("A frame took over "+late+" ms, "+(began-joined)/1_000_000_000L+" s after joining:");
+                    int n=0;
+                    for(var at:stack){
+                        if(n++==22) break;
+                        text.append(n==1?" ":" < ").append(name(at));
+                    }
+                    java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),text+"\n",
+                        java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
+                }
+            }catch(InterruptedException | java.io.IOException | RuntimeException stop){}
+        },"Guard");
+        thread.setDaemon(true);
+        thread.start();
+    }
     private static String name(StackTraceElement at){return at.getClassName().substring(at.getClassName().lastIndexOf('.')+1)+"."+at.getMethodName();}
     private static void list(StringBuilder out,java.util.Map<String,Integer> counts,int looks,int most){
         counts.entrySet().stream().filter(e->e.getValue()<looks*.98).sorted((a,b)->b.getValue()-a.getValue()).limit(most)
@@ -124,7 +163,8 @@ public final class QuestLoop {
     // A new chunk brings light for its 24 sections. Minecraft applied ten or more chunks in
     // one frame, and copied its whole light map after every frame that had any.
     private static int frames;
-    private static long lit,frameStart,frameTime,joined;
+    private static long lit,frameTime,joined;
+    private static volatile long frameStart;
     private static java.lang.ref.WeakReference<Object> world=new java.lang.ref.WeakReference<>(null);
     private static volatile boolean smoothing;
     /**
@@ -157,12 +197,12 @@ public final class QuestLoop {
         return queue.poll();
     }
     public static int light(net.minecraft.class_3568 engine){
-        // At most 33 ms late.
+        // At most 33 ms late, or 53 when the game made a step.
         long now=System.nanoTime();
         // But after a big change every frame does its part, or a hole stays dark for a minute.
         boolean behind=false;
         for(var w:waitingLight.values()) behind|=w.size>0;
-        if(smoothing && !behind && now-lit<25_000_000L) return 0;
+        if(smoothing && !behind && now-lit<(tickFrame==frames?45_000_000L:25_000_000L)) return 0;
         lit=now;
         lighting=smoothing;
         try{return engine.method_15516();}finally{lighting=false;}
@@ -462,10 +502,11 @@ public final class QuestLoop {
         describe(game,now);
         tell((net.minecraft.class_310)mc);
         watch();
+        guard();
         loaded(mc);
         long started=System.nanoTime();
-        paintMoving();
-        if(postponed!=null) postponed.accept(share(1_800_000L));
+        // One of these a frame. There are at least two before the game's next step at 60 frames a second.
+        if(!paintMoving() && postponed!=null) postponed.accept(share(1_800_000L));
         room(0);spend(System.nanoTime()-started);
         try{
             if(!frame(false)){
@@ -530,10 +571,11 @@ public final class QuestLoop {
         if(smoothing && FRAME.valid()) moving=all;
         else paint.invokeExact(all);
     }
-    private static void paintMoving() throws Throwable {
+    private static boolean paintMoving() throws Throwable {
         Object all=moving;
         moving=null;
         if(all!=null) paint.invokeExact(all);
+        return all!=null;
     }
     // Java may use more memory for a far view. A near one keeps the headset's memory free.
     private static boolean far;
