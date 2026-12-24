@@ -38,10 +38,17 @@ signed=
 if [[ -n "${VQ_KEYSTORE_B64:-}" && "$TARGET" == aarch64 ]]; then
     # A pasted secret often ends in a line break.
     export VQ_STORE_PASSWORD="$(printf %s "${VQ_STORE_PASSWORD:-}" | tr -d "[:space:]")"
-    if printf %s "$VQ_KEYSTORE_B64" | tr -d "[:space:]" | base64 -d > check.jks 2>/dev/null &&
-       "$tools/apksigner" sign --ks check.jks --ks-pass env:VQ_STORE_PASSWORD --out "$apk" aligned.apk 2>/dev/null; then signed=yes
-    # The app itself is fine, and publish.sh signs it again and checks the key.
-    else echo '::warning::VQ_KEYSTORE_B64 or VQ_STORE_PASSWORD does not hold the right text. This APK has a temporary key and cannot update an installed VoxyQuest.'; fi
+    # The app itself is fine without them, and publish.sh signs it again and checks the key.
+    # Say what is wrong, but nothing of what the secrets hold.
+    wrong=
+    if ! printf %s "$VQ_KEYSTORE_B64" | tr -d "[:space:]" | base64 -d > check.jks 2>/dev/null; then wrong='VQ_KEYSTORE_B64 holds something else than the text of its file'
+    elif [[ $(stat -c %s check.jks) -lt 1000 ]]; then wrong='VQ_KEYSTORE_B64 is too short, so a part of the text is missing'
+    elif [[ -z "$VQ_STORE_PASSWORD" ]]; then wrong='VQ_STORE_PASSWORD is missing or empty'
+    elif ! said=$("$tools/apksigner" sign --ks check.jks --ks-pass env:VQ_STORE_PASSWORD --out "$apk" aligned.apk 2>&1); then
+        if grep -qi "password" <<< "$said"; then wrong='VQ_STORE_PASSWORD is not the password of this key'
+        else wrong='VQ_KEYSTORE_B64 is damaged or not complete'; fi
+    else signed=yes; fi
+    [[ -z "$wrong" ]] || echo "::warning::Not signed: $wrong. This APK has a temporary key and cannot update an installed VoxyQuest."
     rm -f check.jks
 fi
 if [[ -z "$signed" ]]; then
