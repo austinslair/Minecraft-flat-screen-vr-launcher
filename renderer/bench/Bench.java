@@ -61,10 +61,47 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         });
         System.err.println("Bench: "+last[0]+" chunks");
     }
+    /** What the menu's panel shows, wherever it hangs. */
+    private void panel(String name) throws Exception {
+        mc.execute(()->{try{
+            var target=(com.mojang.blaze3d.pipeline.RenderTarget)Class.forName("org.vivecraft.client_vr.gameplay.screenhandlers.GuiHandler").getField("GUI_FRAMEBUFFER").get(null);
+            net.minecraft.client.Screenshot.takeScreenshot(target,image->{try(image){image.writeToFile(Path.of(name+".png"));}catch(java.io.IOException e){e.printStackTrace();}});
+        }catch(ReflectiveOperationException e){e.printStackTrace();}});
+        sleep(1);
+    }
+    /** Presses the button with these words, like a player. */
+    private void press(String words){mc.execute(()->press(mc.gui.screen(),words));}
+    private boolean press(net.minecraft.client.gui.components.events.ContainerEventHandler from,String words){
+        for(var child:from.children()){
+            if(child instanceof net.minecraft.client.gui.components.AbstractWidget w && w.active && w.getMessage().getString().equalsIgnoreCase(words)
+                && !(w instanceof net.minecraft.client.gui.components.events.ContainerEventHandler)){
+                var at=new net.minecraft.client.input.MouseButtonEvent(w.getX()+w.getWidth()/2.0,w.getY()+w.getHeight()/2.0,new net.minecraft.client.input.MouseButtonInfo(1,0));
+                mc.gui.screen().mouseClicked(at,false);mc.gui.screen().mouseReleased(at);
+                System.err.println("Bench: pressed "+words);
+                return true;
+            }
+            if(child instanceof net.minecraft.client.gui.components.events.ContainerEventHandler more && press(more,words)) return true;
+        }
+        return false;
+    }
     private void play() throws Throwable {
         until("the menu",240,()->Files.exists(Path.of("client-ready")));
         phase("menu");
         sleep(2);
+        if(Boolean.getBoolean("bench.friends")){ // Minecraft's own friends list, with a server that only pretends.
+            press("Friends");sleep(1.5);
+            panel("friends-ask");
+            press("Turn on");sleep(3);
+            press("Enter Profile Name");
+            panel("friends");
+            mc.execute(()->{for(char c:"NewFriend".toCharArray()) mc.gui.screen().charTyped(new net.minecraft.client.input.CharacterEvent(c));});
+            sleep(1);
+            panel("friends-typed");
+            press("Send friend request");sleep(65);
+            panel("friends-later");
+            mc.execute(mc::stop);
+            return;
+        }
         phase("join");
         mc.execute(()->{
             if(MODE.equals("setup"))
