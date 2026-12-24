@@ -543,8 +543,9 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             return;
                         }
                         if(state && call.equals("<init>") && provider(owner)) owner=PROVIDER;
-                        if(game && owner.equals("net/minecraft/class_1060") && call.equals("method_4622") && args.equals("()V")){
-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"textures","(Lnet/minecraft/class_1060;)V",false);
+                        if(game && owner.equals("net/minecraft/class_1060") && (call.equals("method_76322") || call.equals("method_4622")) && args.equals("()V")){
+                            super.visitLdcInsn(call);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"textures","(Ljava/lang/Object;Ljava/lang/String;)V",false);
                             return;
                         }
                         // Since 26.2 the game draws its loading screens with this, and not a whole tick.
