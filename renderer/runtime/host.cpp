@@ -111,7 +111,12 @@ string launch(const string& root,const string& home,const string& natives,std::v
     // Minecraft, Fabric and mods load thousands of classes. Skip verifying each one,
     // because mods already run with full access to the game.
     string startup[]={"-XX:CICompilerCount=3","-XX:+UnlockDiagnosticVMOptions","-XX:-BytecodeVerificationRemote",
-        "-XX:+WhiteBoxAPI"}; // See Warmup.java.
+        "-XX:+WhiteBoxAPI", // See Warmup.java.
+        // For a minute or two compiling takes all the cores that are left, and a third of it is
+        // code that is compiled again because a guess about it was wrong. So look at code for
+        // longer first, and guess less. That takes a fifth less time.
+        "-XX:-UseTypeSpeculation","-XX:TypeProfileLevel=0","-XX:-UseProfiledLoopPredicate",
+        "-XX:Tier4InvocationThreshold=15000","-XX:Tier4MinInvocationThreshold=2000","-XX:Tier4CompileThreshold=40000"};
     for(auto& option:startup) flags.push_back({option.data(),nullptr});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;

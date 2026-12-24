@@ -44,7 +44,8 @@ start() {
     EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$bench/natives" timeout "${BENCH_MOST:-400}" ${BENCH_BEFORE:-} "$jdk/bin/java" \
         -Xms1g -Xmx2560m -XX:SoftMaxHeapSize=1536m -XX:ActiveProcessorCount=4 -Djava.awt.headless=true -Duser.dir="$bench" -Duser.home="$bench" \
         -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational -XX:+ExplicitGCInvokesConcurrent -XX:ConcGCThreads=2 -XX:-ShenandoahPacing -XX:-UseNUMA \
-        -XX:MetaspaceSize=192m -XX:ShenandoahInitFreeThreshold=30 -XX:CICompilerCount=3 -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI -Xlog:disable -Xlog:all=error:stderr \
+        -XX:MetaspaceSize=192m -XX:ShenandoahInitFreeThreshold=30 -XX:CICompilerCount=3 -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI \
+        -XX:-UseTypeSpeculation -XX:TypeProfileLevel=0 -XX:-UseProfiledLoopPredicate -XX:Tier4InvocationThreshold=15000 -XX:Tier4MinInvocationThreshold=2000 -XX:Tier4CompileThreshold=40000 -Xlog:disable -Xlog:all=error:stderr \
         --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED -javaagent:"$bench/bootstrap.jar" -Djava.library.path="$bench/natives" \
         -Dorg.lwjgl.librarypath="$bench/natives" -Dorg.lwjgl.system.allocator=system -Dvoxy.quest=true -Dbench.mode="$1" ${BENCH_JAVA:-} \
         -cp bootstrap.jar:client.jar:classes dev.voxyquest.bench.Start > run.log 2>&1

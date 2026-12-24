@@ -44,7 +44,7 @@ struct LiveSession : Session<LiveSession> {
         if(!begin && !boostUntil) return;
         auto hint=begin?XR_PERF_SETTINGS_LEVEL_BOOST_EXT:XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
         auto result=setLevel(session,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,hint);
-        boostUntil=(begin && result==XR_SUCCESS)?displayTime+12000000000LL:0;
+        boostUntil=(begin && result==XR_SUCCESS)?displayTime+30000000000LL:0;
         INFO("World CPU hint %d result %d",int(hint),result);
     }
     bool pending=false,called=false,loadingFailed=false;
@@ -275,7 +275,8 @@ struct LiveSession : Session<LiveSession> {
         pending=true;
         trackedFrame=false;
         displayTime=state.predictedDisplayTime;
-        if(boostUntil && displayTime>=boostUntil) worldBoost(false);
+        // Java has the most to compile just after joining. A warm headset gets less of it.
+        if(boostUntil && (displayTime>=boostUntil || heat.status()>0)) worldBoost(false);
         bool ok=true,pair=false;
         if(state.shouldRender){
             XrViewLocateInfo query{XR_TYPE_VIEW_LOCATE_INFO};
