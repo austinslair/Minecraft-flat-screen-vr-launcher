@@ -17,7 +17,7 @@ if [[ "$abi" != linux ]]; then
     target=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-29)
 fi
 # It has its own zlib. The other libraries only serve rare formats.
-cmake -S . -B build -G Ninja "${target[@]}" -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release \
+cmake -S . -B build -G Ninja "${target[@]}" -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-undefined,-z,max-page-size=16384,-s" \
     -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON > cmake.log
 cmake --build build --target freetype --parallel 3 > make.log || { tail -30 make.log; exit 1; }
