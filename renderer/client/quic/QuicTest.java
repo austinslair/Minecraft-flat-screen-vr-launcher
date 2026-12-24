@@ -12,11 +12,16 @@ import java.util.concurrent.*;
 public final class QuicTest implements net.fabricmc.api.ClientModInitializer {
     @Override public void onInitializeClient(){
         var thread=new Thread(()->{
-            try{run();}catch(Throwable error){System.err.println("QUIC test failed: "+error);error.printStackTrace();}
+            try{run();}catch(Throwable error){
+                var trace=new StringWriter();
+                error.printStackTrace(new PrintWriter(trace));
+                say("QUIC test failed: "+trace);
+            }
         },"QUIC test");
         thread.setDaemon(true);
         thread.start();
     }
+    private static void say(String words){org.slf4j.LoggerFactory.getLogger("QUIC test").error(words);}
     public static void main(String[] args) throws Exception {run();System.exit(0);}
     private static final class End implements QuicListener {
         final CountDownLatch open=new CountDownLatch(1);
@@ -57,7 +62,7 @@ public final class QuicTest implements net.fabricmc.api.ClientModInitializer {
         try(var maps=new BufferedReader(new FileReader("/proc/self/maps"))){
             for(String line;(line=maps.readLine())!=null;) if(line.contains("netty_quiche")){library=line.substring(line.indexOf('/'));break;}
         }
-        System.err.printf("QUIC test passed: 4 MB there and back in %.0f ms, %d and %d packets, with %s%n",time,host.packets,friend.packets,library);
+        say(String.format("QUIC test passed: 4 MB there and back in %.0f ms, %d and %d packets, with %s",time,host.packets,friend.packets,library));
         friend.backend.close();
         host.backend.close();
     }

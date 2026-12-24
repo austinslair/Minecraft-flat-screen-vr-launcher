@@ -511,11 +511,11 @@ if [[ $part == essential ]]; then
   mkdir -p quic/{jar,stub/net/fabricmc/api,stub/org/slf4j,classes}
   unzip -qo essential.jar 'essential-*.jar' -x 'essential-loader*' -d quic
   echo 'package net.fabricmc.api;public interface ClientModInitializer{void onInitializeClient();}' > quic/stub/net/fabricmc/api/ClientModInitializer.java
-  echo 'package org.slf4j;public interface Logger{}' > quic/stub/org/slf4j/Logger.java
+  echo 'package org.slf4j;public interface Logger{void error(String words);}' > quic/stub/org/slf4j/Logger.java
   echo 'package org.slf4j;public class LoggerFactory{public static Logger getLogger(String name){return null;}}' > quic/stub/org/slf4j/LoggerFactory.java
   javac --release 21 -proc:none -d quic/classes $(find quic/stub -name '*.java')
   javac --release 21 -proc:none -cp "quic/classes:$(ls quic/essential-*.jar)" -d quic/jar renderer/client/quic/QuicTest.java
-  echo '{"schemaVersion":1,"id":"quictest","version":"1.0.0","entrypoints":{"client":["QuicTest"]},"depends":{"essential":"*"}}' > quic/jar/fabric.mod.json
+  echo '{"schemaVersion":1,"id":"quictest","version":"1.0.0","entrypoints":{"client":["QuicTest"]}}' > quic/jar/fabric.mod.json
   (cd quic/jar && zip -qr ../quictest.jar .)
   adb push quic/quictest.jar /data/local/tmp/quictest.jar
   adb push essential.jar /data/local/tmp/essential.jar
