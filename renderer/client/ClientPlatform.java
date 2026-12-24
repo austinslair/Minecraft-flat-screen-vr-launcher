@@ -35,6 +35,7 @@ public final class ClientPlatform implements ClassFileTransformer {
         if(Boolean.parseBoolean(names.getProperty("classic"))) System.setProperty(CLASSIC,"true");
         Preload.vm=vm;
         Warmup.begin();
+        vm.addTransformer(new FilePicker());
         vm.addTransformer(new VivecraftHooks());
         if(!Boolean.getBoolean(CLASSIC)) vm.addTransformer(new ModHooks());
         vm.addTransformer(new ClientPlatform(names.getProperty("window")));
@@ -299,8 +300,12 @@ public final class ClientPlatform implements ClassFileTransformer {
         return writer.toByteArray();
     }
     public static Process exec(Runtime system,String[] command) throws java.io.IOException {
-        if(command.length!=2 || !command[0].equals("xdg-open") || !command[1].matches("(?i)https?://.+")) return system.exec(command);
-        Gles.browse(command[1]);
+        boolean link=command.length==2 && command[0].equals("xdg-open");
+        if(link && command[1].startsWith("file:")){
+            try{if(!FilePicker.into(new java.io.File(java.net.URI.create(command[1])))) return system.exec(command);}
+            catch(IllegalArgumentException odd){return system.exec(command);}
+        }else if(!link || !command[1].matches("(?i)https?://.+")) return system.exec(command);
+        else Gles.browse(command[1]);
         return new Process(){ // One that has already ended well.
             @Override public java.io.OutputStream getOutputStream(){return java.io.OutputStream.nullOutputStream();}
             @Override public java.io.InputStream getInputStream(){return java.io.InputStream.nullInputStream();}

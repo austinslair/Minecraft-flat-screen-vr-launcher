@@ -149,6 +149,28 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             panel("menu");
             if(Boolean.getBoolean("bench.depth")) depth();
             if(Integer.getInteger("bench.wardrobe",0)>0) wardrobe(Integer.getInteger("bench.wardrobe"));
+            // A mod that asks for a file on the game's own thread. The answer takes four seconds, and the picture has to go on.
+            if(Boolean.getBoolean("bench.files")){
+                Path folder=Path.of("file-requests").toAbsolutePath();
+                mc.execute(()->{
+                    long start=System.nanoTime();
+                    String path=org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Pick","",null,null,false);
+                    System.err.printf("Bench: picked %s after %.1f s. The frames are in frames.csv.%n",path,(System.nanoTime()-start)/1e9);
+                });
+                for(int i=0;i<100;i++){
+                    sleep(.1);
+                    String ask=null;
+                    if(Files.isDirectory(folder)) try(var all=Files.list(folder)){ask=all.map(Path::toString).filter(n->n.endsWith(".ask")).findFirst().orElse(null);}
+                    if(ask==null) continue;
+                    Files.writeString(Path.of(ask.replace(".ask",".open")),"");
+                    sleep(4);
+                    Files.writeString(Path.of(ask.replace(".ask",".half")),"count=1\nfile0=/some/song.mp3\n");
+                    Files.move(Path.of(ask.replace(".ask",".half")),Path.of(ask.replace(".ask",".done")));
+                    break;
+                }
+                sleep(2);
+                panel("files");
+            }
             // Whether Essential can ask which keys are held, as it does whenever something scrolls.
             if(Boolean.getBoolean("bench.keys")) mc.execute(()->{
                 try{

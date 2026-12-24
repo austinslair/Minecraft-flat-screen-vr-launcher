@@ -35,6 +35,9 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
             <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" android:minWidth="360dp" android:minHeight="280dp"/>
         </activity>
+        <activity android:name="dev.voxyquest.runtime.FilePick" android:exported="false"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"/>
         <activity android:name="dev.voxyquest.runtime.ClientActivity$Immersive" android:process=":openjdk"
             android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:screenOrientation="landscape"

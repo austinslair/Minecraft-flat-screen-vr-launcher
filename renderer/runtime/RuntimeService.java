@@ -48,7 +48,7 @@ public final class RuntimeService extends Service {
     }
     private static String link(String address){
         Messenger ui=screen;
-        if(ui==null || address==null || address.length()>8000 || !address.matches("(?i)https?://.+")) return null;
+        if(ui==null || address==null || address.length()>8000 || !address.matches("(?i)https?://.+") && !FilePick.asks(app,address)) return null;
         Message message=Message.obtain(null,4);
         Bundle data=new Bundle();
         data.putString("link",address);

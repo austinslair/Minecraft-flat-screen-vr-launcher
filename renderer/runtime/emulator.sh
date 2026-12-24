@@ -548,7 +548,11 @@ if [[ $part == essential ]]; then
   "$tools/bin/llvm-nm" -D --undefined-only --format=just-symbols sound/natives/linux-musl-aarch64/libtimescale.so | sed 's/@.*//' | grep -vE '^_ITM_|register_frame_info' | sort -u > sound/asked.txt
   echo "The pitch library asks for $(wc -l < sound/asked.txt) things. Missing on the headset: $(comm -13 sound/all.txt sound/asked.txt | tr '\n' ' ')"
   test -z "$(comm -13 sound/all.txt sound/asked.txt)"
-  for mod in music music-extended music-api soundtest; do
+  mkdir -p files/jar
+  javac --release 21 -proc:none -cp quic/classes -d files/jar renderer/runtime/files/FileTest.java
+  echo '{"schemaVersion":1,"id":"filetest","version":"1.0.0","entrypoints":{"client":["FileTest"]}}' > files/jar/fabric.mod.json
+  (cd files/jar && zip -qr ../../filetest.jar .)
+  for mod in music music-extended music-api soundtest filetest; do
     adb push "$mod.jar" "/data/local/tmp/$mod.jar"
     adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/$mod.jar' < /data/local/tmp/$mod.jar"
   done
@@ -578,8 +582,26 @@ if [[ $part == essential ]]; then
     if game "cat logs/latest.log" 2>/dev/null | grep -qE "The end|MP3 WRONG|Sound test failed"; then break; fi
     sleep 2
   done
+  # A mod asks for a file as on a desktop computer, in two ways. Android's window has to open, and
+  # what is tapped there has to reach the mod.
+  adb push renderer/runtime/sound/tone.mp3 "/sdcard/Download/voxytone.mp3"
+  for way in swing tiny; do
+    game "echo $way > file-test"
+    for wait in {1..20}; do
+      sleep 2; snapshot
+      if grep -q 'text="voxytone' screen.xml; then break; fi
+    done
+    adb exec-out screencap -p > "essential-files-$way.png"
+    grep -q 'text="voxytone' screen.xml || { grep -o 'text="[^"]\+"' screen.xml | head -40; break; }
+    tap_label "$(grep -o 'text="voxytone[^"]*"' screen.xml | head -1 | cut -d'"' -f2)"
+    for wait in {1..20}; do
+      if game "cat logs/latest.log" 2>/dev/null | grep -q "File test $way"; then break; fi
+      sleep 2
+    done
+  done
   game "cat logs/latest.log" > essential.log || true
   game "cat window.log" || true
+  grep -E "(Sound|File) test|VoxyClient files|no window for files" essential.log | cut -c1-300 || true
   grep -E "[Ee]xception|[[:space:]]at .*essential" essential.log | cut -c1-210 | head -40 || true
   grep -qE "Reloading ResourceManager: .*[ ,]essential(,|$)" essential.log
   game "cat client-timing" | grep "Minecraft menu ready"
@@ -591,14 +613,16 @@ if [[ $part == essential ]]; then
   grep -E "QUIC test|Essential uses QUIC|Essential's server" essential.log || true
   grep -q "Explicitly enabled QUIC for SPS" essential.log
   grep -q "QUIC test passed: .*with .*/app_voxyclient/native/libnetty_quiche_linux_x86_64.so" essential.log
-  grep -E "Sound test" essential.log | cut -c1-300 || true
   grep -q "Found Speakers" essential.log
   grep -q "Tone played" essential.log
   grep -q "MP3 played: tone" essential.log
   # Another pitch takes one more library.
   grep -q "MP3 played by the mod: pitch 1.0" essential.log
   grep -q "MP3 played by the mod: pitch 1.5" essential.log
-  echo "Essential and music verified."
+  size=$(stat -c %s renderer/runtime/sound/tone.mp3)
+  grep -q "File test swing: voxytone.mp3, $size bytes" essential.log
+  grep -q "File test tiny: voxytone.mp3, $size bytes" essential.log
+  echo "Essential, music and files verified."
   exit 0
 fi
 # An older version, which keeps the OpenGL renderer of the game itself, or one of the

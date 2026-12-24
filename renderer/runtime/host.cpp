@@ -45,7 +45,7 @@ string launch(const string& root,const string& home,const string& natives,std::v
     unlink(sound.c_str());
     if(symlink((natives+"/libjsound.so").c_str(),sound.c_str())!=0) std::fprintf(stderr,"No sound for Java\n");
     dlopen((natives+"/libc-musl-android.so").c_str(),RTLD_NOW|RTLD_LOCAL);
-    dlopen((natives+"/libvoxynames.so").c_str(),RTLD_NOW|RTLD_GLOBAL);
+    if(!dlopen((natives+"/libvoxynames.so").c_str(),RTLD_NOW|RTLD_GLOBAL)) std::fprintf(stderr,"%s\n",dlerror());
 #endif
     void* jvm=open("server/libjvm.so");
     if(!jvm) return dlerror();

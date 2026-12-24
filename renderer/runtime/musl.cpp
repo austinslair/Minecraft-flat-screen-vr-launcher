@@ -9,7 +9,7 @@
 #define SHARED extern "C" __attribute__((visibility("default")))
 #ifdef VOXY_NAMES
 // A second library with what Android calls differently, for decoders that ask for libc.so, which is
-// Android's own then. The host opens this one for all others to see. So it has nothing else in it.
+// Android's own then. It is linked with "-z global", so that all others see it, and has nothing else in it.
 #include <cassert>
 #include <cerrno>
 SHARED int* __errno_location(){return __errno();}

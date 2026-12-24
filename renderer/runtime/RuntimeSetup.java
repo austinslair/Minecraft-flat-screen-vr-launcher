@@ -77,7 +77,12 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     private final Messenger progress = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         if(message.what==2){mouseLocked(message.arg1!=0);return true;}
         if(message.what==4){
-            try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(message.getData().getString("link"))));}
+            String link=message.getData().getString("link");
+            if(FilePick.asks(this,link)){
+                startActivity(new Intent(this,FilePick.class).putExtra("ask",link.substring(FilePick.SCHEME.length())));
+                return true;
+            }
+            try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(link)));}
             catch(RuntimeException nothing){android.widget.Toast.makeText(this,"No browser can open this link",android.widget.Toast.LENGTH_LONG).show();}
             return true;
         }

@@ -115,7 +115,7 @@ def source(name,*changes,where=gen):
 classes=dst/'classes'
 cp=f'{dst}/client.jar:{dst}/libraries/*:{vr}/loader/*'
 run(tools/'javac','-proc:none','-cp',cp,'-d',classes,
-    *(source(n+'.java') for n in ('ClientEntry','Preload','Warmup','Workers','GlBridge','SectionDraws')),
+    *(source(n+'.java') for n in ('ClientEntry','Preload','FilePicker','FileDialog','Warmup','Workers','GlBridge','SectionDraws')),
     source('Echo.java',('PARTS=2','PARTS=3')), # Solid and see-through particles are drawn at different times.
     source('Gles.java',('return (GpuDevice)Class.forName(','return new GpuDevice((com.mojang.blaze3d.systems.GpuDeviceBackend)Class.forName('),
         ('.newInstance(shaders);\n','.newInstance(shaders));\n')),

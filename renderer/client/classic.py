@@ -31,7 +31,7 @@ classes=dst/'classes'
 agent='--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED'
 # The modern device does not exist yet, so leave out everything that names it.
 run('javac',agent,'-proc:none','-cp',f'{dst}/libraries/*','-d',classes,
-    *(src/(n+'.java') for n in ('ClientEntry','ClientPlatform','Preload','Warmup','Workers','VivecraftHooks','ModHooks')),src/'classic/Classic.java',
+    *(src/(n+'.java') for n in ('ClientEntry','ClientPlatform','Preload','FilePicker','FileDialog','Warmup','Workers','VivecraftHooks','ModHooks')),src/'classic/Classic.java',
     source('Gles.java',('import com.mojang.blaze3d.systems.GpuDevice;\n',''),(cut('Gles.java','    public static GpuDevice device(','    public static void imageVerified('),'')),
     source('GlBridge.java',(cut('GlBridge.java','    // Sodium reaches into','    public static int id(Object'),'')))
 run(sys.executable,src/'vivecraft/resolve.py',dst,version)

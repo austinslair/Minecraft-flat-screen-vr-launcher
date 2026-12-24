@@ -67,7 +67,7 @@ test -s "$lib/libjnidispatch.so"
 curl -fsSL --retry 3 "$base/LICENSE" -o "$dst/assets/licenses/JNA.txt"
 cp /usr/share/common-licenses/Apache-2.0 "$dst/assets/licenses/Apache-2.0.txt"
 sed -i '1iPremain-Class: dev.voxyquest.runtime.ClientPlatform' "$dst/client.mf"
-javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,Preload,Warmup,Workers,VivecraftHooks,ModHooks,GlBridge,Gles,SectionDraws,Echo}.java
+javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,Preload,FilePicker,FileDialog,Warmup,Workers,VivecraftHooks,ModHooks,GlBridge,Gles,SectionDraws,Echo}.java
 javac --release 21 -proc:none -cp "$dst/classes:$dst/client.jar:$dst/libraries/*" -d "$dst/classes/device" renderer/client/{VoxyDevice,Transfers,Programs,Pass}.java
 (
     vr="$dst/vivecraft"
@@ -105,7 +105,7 @@ jar cfm "$dst/assets/bootstrap.jar" "$dst/client.mf" -C "$dst/classes" dev -C "$
     -Wl,--no-as-needed -lm -ldl -Wl,--no-undefined,-z,max-page-size=16384,-soname,"libc.musl-$TARGET.so.1" -o "$lib/libc-musl-android.so"
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-linux-android29-clang++" \
     -O2 -std=c++17 -Wall -Werror -shared -fPIC -nostdlib++ -DVOXY_NAMES renderer/runtime/musl.cpp \
-    -Wl,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxynames.so"
+    -Wl,-z,global,--no-undefined,-z,max-page-size=16384 -o "$lib/libvoxynames.so"
 ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 "$ndk/bin/llvm-strip" "$ndk/sysroot/usr/lib/$TARGET-linux-android/libc++_shared.so" -o "$lib/libc++_shared.so"
 wait "$versions"
