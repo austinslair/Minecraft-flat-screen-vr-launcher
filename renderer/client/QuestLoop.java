@@ -78,6 +78,7 @@ public final class QuestLoop {
         text.append(", compiled for ").append(java.lang.management.ManagementFactory.getCompilationMXBean().getTotalCompilationTime()).append(" ms");
         var vm=Runtime.getRuntime();
         text.append(", heap ").append((vm.totalMemory()-vm.freeMemory())>>20).append(" of ").append(vm.maxMemory()>>20).append(" MB");
+        text.append(costs());
         boolean vr=FRAME.valid();
         java.util.concurrent.CompletableFuture.runAsync(()->{
             try{
@@ -87,6 +88,27 @@ public final class QuestLoop {
                     java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
             }catch(java.io.IOException ignored){}
         });
+    }
+    // What the frames cost since the last time, by what else they had to do. Uneven ones are what
+    // makes the frame rate go up and down.
+    private static final long[] costSum=new long[3],costWorst=new long[3];
+    private static final int[] costCount=new int[3],costLate=new int[3],costLater=new int[3];
+    private static void sort(long time){
+        if(!smoothing) return;
+        int kind=tickFrame==frames?1:uploaded>0?2:0;
+        costCount[kind]++;costSum[kind]+=time;costWorst[kind]=Math.max(costWorst[kind],time);
+        if(time>8_333_333L) costLate[kind]++;
+        if(time>11_111_111L) costLater[kind]++;
+    }
+    private static String costs(){
+        var text=new StringBuilder();
+        String[] names={"plain frames","frames with a step","frames with new chunks"};
+        for(int i=0;i<3;i++){
+            if(costCount[i]>0) text.append(String.format(java.util.Locale.ROOT,", %d %s %.1f ms, worst %.0f, too long for 120 Hz %d%%, for 90 Hz %d%%",
+                costCount[i],names[i],costSum[i]/1e6/costCount[i],costWorst[i]/1e6,costLate[i]*100/costCount[i],costLater[i]*100/costCount[i]));
+            costCount[i]=costLate[i]=costLater[i]=0;costSum[i]=costWorst[i]=0;
+        }
+        return text.toString();
     }
     // A headset is much slower than the machines that test this, and in other places. So once in a
     // VR session, look 25 times a second for 40 seconds at what the game's thread is doing.
@@ -666,7 +688,8 @@ public final class QuestLoop {
     }
     public static long[] render(int width,int height,float[] poses,float[] controls) throws Throwable {
         keepState(false);
-        try{return renderPair(width,height,poses,controls);}finally{keepState(true);}
+        long begin=System.nanoTime();
+        try{return renderPair(width,height,poses,controls);}finally{keepState(true);sort(System.nanoTime()-begin);}
     }
     private static long[] renderPair(int width,int height,float[] poses,float[] controls) throws Throwable {
         if(!VRState.VR_INITIALIZED && !(loaded || pictures((net.minecraft.class_310)client) && loaded(client))){

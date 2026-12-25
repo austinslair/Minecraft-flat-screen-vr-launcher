@@ -33,6 +33,22 @@ public final class QuestLights {
         System.err.println("VoxyClient leaves Colored Light as it is: "+error);
     }
 
+    // Its step came in the same frame as the game's own, and made that one longer still.
+    private static MethodHandle tick;
+    private static boolean ticking;
+    public static boolean later(Object game){
+        if(broken || ticking) return false;
+        try{if(tick==null) tick=handle("tick").asType(MethodType.methodType(void.class,Object.class));}
+        catch(Throwable error){fail(error);return false;}
+        return QuestTicks.later(()->{
+            ticking=true;
+            try{tick.invokeExact(game);}
+            catch(RuntimeException | Error error){throw error;}
+            catch(Throwable error){throw new IllegalStateException(error);}
+            finally{ticking=false;}
+        });
+    }
+
     // Looking at blocks. The mod asked for each block on its own, and then what light it lets
     // through. A part of a chunk has few kinds of blocks, so ask once for each kind.
     private static final int KINDS=256;

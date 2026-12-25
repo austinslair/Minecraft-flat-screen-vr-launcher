@@ -1748,6 +1748,8 @@ public final class Home extends Activity {
         int saved=prefs.getInt("lines",480),on=saved==0?2:saved==720?1:0;
         setting(body,"Window sharpness","Fast gives the most FPS. Sharp draws every pixel of the window. VR is not affected.",
             Ui.choice(this,new String[]{"Fast","Balanced","Sharp"},on,i->{prefs.edit().putInt("lines",lines[i]).apply();update();}));
+        setting(body,"VR frame rate","90 is steadier when 120 goes up and down, and keeps the headset cooler. It counts from the next start.",
+            Ui.choice(this,new String[]{"120","90"},prefs.getInt("rate",120)==90?1:0,i->{prefs.edit().putInt("rate",i==1?90:120).apply();update();}));
         boolean mic=microphone();
         setting(body,"Voice chat microphone",mic?"Allowed. Voice chat mods can hear you while you play.":"Voice chat mods need this to hear you. Nothing is recorded by the launcher.",
             Ui.button(this,"mic",mic?"Allowed":"Allow microphone",mic?Ui.RAISED:Ui.ACCENT,mic?Ui.BRIGHT:Ui.ACCENT_INK,()->{

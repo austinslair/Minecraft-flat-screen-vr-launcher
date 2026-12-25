@@ -264,6 +264,19 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             mc.execute(mc::stop);
             return;
         }
+        if(Boolean.getBoolean("bench.herd")){ // Forty animals and monsters that walk about, for as long as it takes.
+            say("fill 4 104 -20 44 104 20 grass_block");
+            say("fill 4 105 -20 44 106 20 glass outline");
+            String[] all={"cow","sheep","pig","zombie","villager"};
+            for(int i=0;i<40;i++) say("summon "+all[i%5]+" "+(8+i%8*4)+" 105 "+(-12+i/8*5));
+            sleep(5);
+            phase("herd");
+            sleep(Integer.getInteger("bench.seconds",20));
+            picture("herd");
+            phase("end");
+            mc.execute(mc::stop);
+            return;
+        }
         if(Boolean.getBoolean("bench.hud")){ // The hotbar's own picture must not change or vanish while it rests.
             say("gamemode survival");
             say("give @s diamond_pickaxe");

@@ -466,7 +466,7 @@ struct LiveSession : Session<LiveSession> {
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
                 begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 CHECK(xrBeginSession(session,&begin));
-                active=true;governor.reset();preferGameplay();prefer120();
+                active=true;governor.reset();preferGameplay();preferRate();
                 filterRetry=0;filterFailures=0;
                 pacing.resetSession();reported=std::chrono::steady_clock::now();
             }else if(state==XR_SESSION_STATE_STOPPING && active){

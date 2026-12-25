@@ -592,7 +592,12 @@ if [[ $part == essential ]]; then
       if grep -q 'text="voxytone' screen.xml; then break; fi
     done
     adb exec-out screencap -p > "essential-files-$way.png"
-    grep -q 'text="voxytone' screen.xml || { grep -o 'text="[^"]\+"' screen.xml | head -40; break; }
+    if ! grep -q 'text="voxytone' screen.xml; then
+      grep -o 'text="[^"]\+"' screen.xml | head -40 || true
+      game "ls -la file-requests; cat file-requests/*.ask" || true
+      adb shell dumpsys activity activities | grep -E "ResumedActivity|Hist #" | head -8 || true
+      break
+    fi
     tap_label "$(grep -o 'text="voxytone[^"]*"' screen.xml | head -1 | cut -d'"' -f2)"
     for wait in {1..20}; do
       if game "cat logs/latest.log" 2>/dev/null | grep -q "File test $way"; then break; fi

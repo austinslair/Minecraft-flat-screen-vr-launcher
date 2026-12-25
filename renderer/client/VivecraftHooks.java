@@ -727,6 +727,17 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitFieldInsn(op,owner,field,type);
                             if(busy) super.visitMethodInsn(Opcodes.INVOKESTATIC,QUEST,"busy","(IIILjava/lang/Object;IZ)Z",false);
                         }
+                        @Override public void visitCode(){
+                            super.visitCode();
+                            if(!tick || !desc.equals("(Lnet/minecraft/client/Minecraft;)V")) return;
+                            var now=new Label();
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,QUEST,"later","(Ljava/lang/Object;)Z",false);
+                            super.visitJumpInsn(Opcodes.IFEQ,now);
+                            super.visitInsn(Opcodes.RETURN);
+                            super.visitLabel(now);
+                            super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                        }
                         private boolean noted;
                         @Override public void visitLdcInsn(Object value){
                             // The mod looks for lights far away for up to 2 ms of a tick.

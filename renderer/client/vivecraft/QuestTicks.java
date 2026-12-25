@@ -123,11 +123,25 @@ public final class QuestTicks {
     private static class_638 waitingIn;
     private static class_702 particlesDue;
     private static boolean itemsDrawn,particlesDrawn,catchingUp;
-    private static int items,lastItems;
+    private static int items,lastItems,mobs,lastMobs;
+    private static final int HERD=6;
+    private static final boolean ALL_MOBS=Boolean.getBoolean("voxy.mobsAtOnce");
+    private static int turns,lastTurns=1; // Frames between two steps that had time for this.
+    private static boolean herd; // Some of those that wait are mobs.
+    private static long herdTime,herdSpent; // What all of them took the last time, and so far.
     private static long particleTime;
     /** True when this entity gets its tick in a later frame. */
     public static boolean later(class_638 level,class_1297 entity){
-        if(OFF || catchingUp || entity.getClass()!=class_1542.class && entity.getClass()!=class_1303.class) return false;
+        if(OFF || catchingUp) return false;
+        // Animals and monsters as well. Each does much more in its step than an item.
+        boolean mob=entity instanceof class_1308;
+        if(!mob && entity.getClass()!=class_1542.class && entity.getClass()!=class_1303.class) return false;
+        if(mob){
+            mobs++;
+            if(ALL_MOBS || !itemsDrawn || lastMobs<HERD || !QuestLoop.smooth() || entity.method_5765() || !entity.method_5685().isEmpty()) return false;
+            waitingIn=level;waiting.add(entity);late.add(entity);herd=true;
+            return true;
+        }
         items++;
         if(!itemsDrawn || lastItems<CROWD || !QuestLoop.smooth() || !entity.method_5685().isEmpty()) return false;
         waitingIn=level;waiting.add(entity);late.add(entity);
@@ -167,29 +181,55 @@ public final class QuestTicks {
         particlesDrawn=true;
         return particlesDue!=null?partial+1:partial;
     }
+    // The step of a mod that does not have to happen in the same frame. It gets one of its own.
+    private static Runnable step;
+    public static boolean later(Runnable own){
+        if(OFF || !QuestLoop.smooth()) return false;
+        step=own;
+        return true;
+    }
+    private static boolean step(){
+        var own=step;
+        step=null;
+        if(own!=null) own.run();
+        return own!=null;
+    }
     /** Before the next tick everything has to be done. */
     public static void tick(){
+        step();
         surroundings();
         catchUp(Long.MAX_VALUE);
         QuestLoop.ticked();
         lastItems=items;items=0;
+        lastMobs=mobs;mobs=0;
+        if(herdSpent>0) herdTime=herdSpent;
+        herdSpent=0;
+        lastTurns=turns;turns=0;
     }
     public static void catchUp(long budget){
+        if(budget!=Long.MAX_VALUE && step()) return;
+        turns++;
         // In a frame of its own when something else waits as well.
         if(surroundingsOf!=null && budget!=Long.MAX_VALUE && particlesDue==null && waiting.isEmpty()){surroundings();return;}
         if(particlesDue!=null) move(particlesDue);
         if(waiting.isEmpty()) return;
         long start=System.nanoTime();
+        // The same share for each frame until the next step, so that all of them take about as long.
+        if(herd && budget!=Long.MAX_VALUE) budget=Math.min(budget,Math.max(300_000L,herdTime/Math.max(1,Math.min(6,lastTurns))));
+        int check=herd?1:15;
         if(class_310.method_1551().field_1687!=waitingIn) waiting.clear();
         catchingUp=true;
         try{
             for(class_1297 next;(next=waiting.poll())!=null;){
                 late.remove(next);
                 if(!next.method_31481() && !next.method_5765()) waitingIn.method_18472(waitingIn::method_18646,next);
-                if((waiting.size()&15)==0 && System.nanoTime()-start>budget) return;
+                if((waiting.size()&check)==0 && System.nanoTime()-start>budget) return;
             }
-            late.clear();waitingIn=null;
-        }finally{catchingUp=false;}
+            late.clear();waitingIn=null;herd=false;
+        }finally{
+            catchingUp=false;
+            if(herd || check==1) herdSpent+=System.nanoTime()-start;
+        }
     }
 
     // Only boats, shulkers and a few others stop anything. Mostly there are none, and still

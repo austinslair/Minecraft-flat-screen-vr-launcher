@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdlib>
 #include <android/native_activity.h>
 #include <android/log.h>
 #include <android/input.h>
@@ -85,14 +86,17 @@ template<class Content> struct Session {
         return readRate && readRate(session,&hz)==XR_SUCCESS ? int(std::round(hz)) : 0;
     }
 
-    void prefer120() {
+    void preferRate() {
         uint32_t n=0;
         if (!listRates || !requestRate || listRates(session,0,&n,nullptr)!=XR_SUCCESS || !n) return;
         std::vector<float> rates(n);
         if (listRates(session,n,&n,rates.data())!=XR_SUCCESS) return;
-        for (float hz:rates) if (std::abs(hz-120.f)<.1f) {
+        // The player can choose a lower one, which is easier to hold. See ClientActivity.
+        const char* chosen=std::getenv("VOXY_VR_RATE");
+        float wanted=chosen && std::atoi(chosen)==90 ? 90.f : 120.f;
+        for (float hz:rates) if (std::abs(hz-wanted)<.1f) {
             XrResult result=requestRate(session,hz);
-            INFO("120 Hz request result %d",result);
+            INFO("%.0f Hz request result %d",wanted,result);
             return;
         }
     }
@@ -257,7 +261,7 @@ template<class Content> struct Session {
                     XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
                     begin.primaryViewConfigurationType = stereo;
                     CHECK(xrBeginSession(session, &begin));
-                    prefer120();
+                    preferRate();
                     scene.reset();
                     active = true;
                     start = std::chrono::steady_clock::now();

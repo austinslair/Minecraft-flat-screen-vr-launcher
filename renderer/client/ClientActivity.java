@@ -193,6 +193,9 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             // Loads the headset runtime again on this Android thread if an earlier VR
             // session unloaded it. The game thread may not be able to.
+            try{ // The player's choice, see session.h. This is not the launcher's process.
+                android.system.Os.setenv("VOXY_VR_RATE",String.valueOf(getSharedPreferences("home",MODE_MULTI_PROCESS).getInt("rate",120)),true);
+            }catch(android.system.ErrnoException | RuntimeException usual){}
             try{XrProbe.startLoader(getApplicationContext());enter();entered=true;}catch(UnsatisfiedLinkError missing){setResult(2);finish();}
         }
         @Override public void onWindowFocusChanged(boolean focused){
