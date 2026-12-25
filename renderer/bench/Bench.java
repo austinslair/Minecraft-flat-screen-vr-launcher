@@ -17,6 +17,7 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             try{play();}catch(Throwable e){e.printStackTrace();code=1;}
             // -XX:StartFlightRecording in BENCH_JAVA shows where the time went.
             try{for(var r:jdk.jfr.FlightRecorder.getFlightRecorder().getRecordings()) r.dump(Path.of("profile.jfr"));}catch(Exception e){e.printStackTrace();}
+            if(Boolean.getBoolean("bench.quit")) return; // The game has to end by itself.
             Runtime.getRuntime().halt(code);
         },"Bench");
         player.setDaemon(true);
@@ -140,6 +141,56 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         }
         return false;
     }
+    /** In place of Android's window for files. */
+    private void answer(Path folder,String file,int after) throws Exception {
+        for(int i=0;i<100;i++){
+            sleep(.1);
+            String ask=null;
+            if(Files.isDirectory(folder)) try(var all=Files.list(folder)){ask=all.map(Path::toString).filter(n->n.endsWith(".ask")).findFirst().orElse(null);}
+            if(ask==null) continue;
+            Files.writeString(Path.of(ask.replace(".ask",".open")),"");
+            sleep(after);
+            Files.writeString(Path.of(ask.replace(".ask",".half")),"count=1\nfile0="+file+"\n");
+            Files.move(Path.of(ask.replace(".ask",".half")),Path.of(ask.replace(".ask",".done")));
+            return;
+        }
+        System.err.println("Bench: no mod asked for a file");
+    }
+    private void clicks() throws Exception {
+        // Points and clicks like a hand does: places on a screen of 1280 by 720, one after the other.
+        // With a third number it scrolls there instead, like the stick does.
+        // type:words types them, and file:path picks that file in the window that a mod has asked for.
+        int shot=0;
+        for(String at:System.getProperty("bench.clicks","").split(";")) if(!at.isEmpty()){
+            if(at.startsWith("type:")){
+                mc.execute(()->{for(char c:at.substring(5).toCharArray()) mc.gui.screen().charTyped(new net.minecraft.client.input.CharacterEvent(c));});
+                sleep(.5);
+                continue;
+            }
+            if(at.startsWith("file:")){
+                answer(Path.of("file-requests").toAbsolutePath(),at.substring(5),1);
+                sleep(2);panel("click"+shot++);
+                continue;
+            }
+            String[] xy=at.split(",");
+            boolean scroll=xy.length>2;
+            double x=Integer.parseInt(xy[0])*854/1280.0,y=Integer.parseInt(xy[1])*480/720.0; // The size of the window, not of the menu.
+            for(int step=0;step<3;step++){ // In one go, or the simulated hands move the pointer away.
+                int now=step;
+                mc.execute(()->{
+                    hand("setMousePos",new Class<?>[]{double.class,double.class},x,y);
+                    if(now==1 && scroll) hand("scrollMouse",new Class<?>[]{double.class,double.class},0.,Double.parseDouble(xy[2]));
+                    else if(scroll) return;
+                    else if(now==1) hand("pressMouse",new Class<?>[]{int.class},BUTTON);
+                    if(now==2) hand("releaseMouse",new Class<?>[]{int.class},BUTTON);
+                });
+                sleep(.06);
+            }
+            mc.execute(()->System.err.println("Bench: "+(scroll?"scrolled":"clicked")+", now at "+mc.gui.screen().getClass().getName()+", pointer "+mc.mouseHandler.xpos()+","+mc.mouseHandler.ypos()+" of "+mc.getWindow().getScreenWidth()));
+            sleep(2.5);
+            panel("click"+shot++);
+        }
+    }
     private void play() throws Throwable {
         until("the menu",240,()->Files.exists(Path.of("client-ready")));
         phase("menu");
@@ -157,17 +208,7 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
                     String path=org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Pick","",null,null,false);
                     System.err.printf("Bench: picked %s after %.1f s. The frames are in frames.csv.%n",path,(System.nanoTime()-start)/1e9);
                 });
-                for(int i=0;i<100;i++){
-                    sleep(.1);
-                    String ask=null;
-                    if(Files.isDirectory(folder)) try(var all=Files.list(folder)){ask=all.map(Path::toString).filter(n->n.endsWith(".ask")).findFirst().orElse(null);}
-                    if(ask==null) continue;
-                    Files.writeString(Path.of(ask.replace(".ask",".open")),"");
-                    sleep(4);
-                    Files.writeString(Path.of(ask.replace(".ask",".half")),"count=1\nfile0=/some/song.mp3\n");
-                    Files.move(Path.of(ask.replace(".ask",".half")),Path.of(ask.replace(".ask",".done")));
-                    break;
-                }
+                answer(folder,"/some/song.mp3",4);
                 sleep(2);
                 panel("files");
             }
@@ -180,28 +221,7 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
                     System.err.println(said);
                 }catch(ReflectiveOperationException e){System.err.println("Bench: keys failed, "+(e.getCause()==null?e:e.getCause()));}
             });
-            // Points and clicks like a hand does: places on a screen of 1280 by 720, one after the other.
-            // With a third number it scrolls there instead, like the stick does.
-            int shot=0;
-            for(String at:System.getProperty("bench.clicks","").split(";")) if(!at.isEmpty()){
-                String[] xy=at.split(",");
-                boolean scroll=xy.length>2;
-                double x=Integer.parseInt(xy[0])*854/1280.0,y=Integer.parseInt(xy[1])*480/720.0; // The size of the window, not of the menu.
-                for(int step=0;step<3;step++){ // In one go, or the simulated hands move the pointer away.
-                    int now=step;
-                    mc.execute(()->{
-                        hand("setMousePos",new Class<?>[]{double.class,double.class},x,y);
-                        if(now==1 && scroll) hand("scrollMouse",new Class<?>[]{double.class,double.class},0.,Double.parseDouble(xy[2]));
-                        else if(scroll) return;
-                        else if(now==1) hand("pressMouse",new Class<?>[]{int.class},BUTTON);
-                        if(now==2) hand("releaseMouse",new Class<?>[]{int.class},BUTTON);
-                    });
-                    sleep(.06);
-                }
-                mc.execute(()->System.err.println("Bench: "+(scroll?"scrolled":"clicked")+", now at "+mc.gui.screen().getClass().getName()+", pointer "+mc.mouseHandler.xpos()+","+mc.mouseHandler.ypos()+" of "+mc.getWindow().getScreenWidth()));
-                sleep(2.5);
-                panel("click"+shot++);
-            }
+            clicks();
             mc.execute(mc::stop);
             return;
         }
@@ -229,6 +249,15 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         });
         until("the world",200,()->mc.level!=null && mc.player!=null && mc.gui.screen()==null);
         phase("arrive");
+        if(Boolean.getBoolean("bench.pause")){ // For mods that change the pause menu.
+            sleep(3);
+            mc.execute(()->mc.pauseGame(false));
+            sleep(2.5);
+            panel("pause");
+            clicks();
+            mc.execute(mc::stop);
+            return;
+        }
         for(String rule:new String[]{"advance_time","advance_weather","spawn_mobs","send_command_feedback"}) say("gamerule "+rule+" false");
         say("time set noon");
         say("weather clear");

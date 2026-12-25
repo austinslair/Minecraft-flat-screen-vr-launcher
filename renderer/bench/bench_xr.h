@@ -18,7 +18,8 @@ int64_t benchClock(clockid_t which){
     return int64_t(t.tv_sec)*1000000000+t.tv_nsec;
 }
 int benchSize(){static int size=std::getenv("BENCH_EYE")?std::atoi(std::getenv("BENCH_EYE")):640;return size;}
-void benchPicture(){
+const bool benchFlat=std::getenv("BENCH_FLAT")!=nullptr; // The game in a window, without VR.
+void benchPicture(GLuint from=0,int width=0,int height=0){
     FILE* ask=std::fopen("picture","r"); // Holds the name to save to.
     if(!ask) return;
     char name[200]{};
@@ -27,13 +28,13 @@ void benchPicture(){
     std::remove("picture");
     FILE* out=ok?std::fopen(name,"wb"):nullptr;
     if(!out) return;
-    const int size=benchSize();
-    std::vector<unsigned char> rgba(size_t(size)*size*4);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,benchTargets[0]);
+    if(!from){from=benchTargets[0];width=height=benchSize();}
+    std::vector<unsigned char> rgba(size_t(width)*height*4);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,from);
     glPixelStorei(GL_PACK_ALIGNMENT,4);
-    glReadPixels(0,0,size,size,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
-    std::fprintf(out,"P6 %d %d 255\n",size,size);
-    for(int y=size-1;y>=0;y--) for(int x=0;x<size;x++) std::fwrite(&rgba[(size_t(y)*size+x)*4],1,3,out);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
+    std::fprintf(out,"P6 %d %d 255\n",width,height);
+    for(int y=height-1;y>=0;y--) for(int x=0;x<width;x++) std::fwrite(&rgba[(size_t(y)*width+x)*4],1,3,out);
     std::fclose(out);
 }
 }
@@ -44,6 +45,27 @@ JNIEXPORT void JNICALL GPU(exitVr)(JNIEnv*,jclass){}
 static int64_t benchStart=0,benchCpu=0;
 static bool benchPending=false;
 static jclass benchLoop=nullptr;
+static void benchRow(){
+    if(!benchLog) benchLog=std::fopen("frames.csv","w");
+    if(benchLog) std::fprintf(benchLog,"%lld,%lld,%lld,%llu,%llu\n",(long long)benchStart,(long long)(benchClock(CLOCK_MONOTONIC)-benchStart),(long long)(benchClock(CLOCK_THREAD_CPUTIME_ID)-benchCpu),
+        (unsigned long long)current->terrain.calls,(unsigned long long)current->terrain.triangles[0]);
+    current->terrain.calls=current->terrain.triangles[0]=0;
+}
+// Waits for the next beat of a display at 120 Hz.
+static void benchBeat(){
+    constexpr int64_t beat=8333333;
+    static int64_t next=0;
+    static const bool paced=!std::getenv("BENCH_UNPACED");
+    if(!paced) return;
+    int64_t now=benchClock(CLOCK_MONOTONIC);
+    if(!next) next=now;
+    else if(next<now) next+=(now-next+beat-1)/beat*beat;
+    if(next>now){
+        timespec until{time_t(next/1000000000),long(next%1000000000)};
+        clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&until,nullptr);
+    }
+    next+=beat;
+}
 static void benchFinish(JNIEnv* env,jlongArray ids){
     benchPending=false;
     const int size=benchSize();
@@ -60,10 +82,7 @@ static void benchFinish(JNIEnv* env,jlongArray ids){
     current->state={};
     current->endFrame();
     if(traceFrame) traceFrame();
-    if(!benchLog) benchLog=std::fopen("frames.csv","w");
-    if(benchLog) std::fprintf(benchLog,"%lld,%lld,%lld,%llu,%llu\n",(long long)benchStart,(long long)(benchClock(CLOCK_MONOTONIC)-benchStart),(long long)(benchClock(CLOCK_THREAD_CPUTIME_ID)-benchCpu),
-        (unsigned long long)current->terrain.calls,(unsigned long long)current->terrain.triangles[0]);
-    current->terrain.calls=current->terrain.triangles[0]=0;
+    benchRow();
 }
 static bool benchFrame(JNIEnv* env){
     if(!current) return false;
@@ -73,19 +92,9 @@ static bool benchFrame(JNIEnv* env){
         current->caps.multiIndirect=[](GLenum,GLenum,const void*,GLsizei,GLsizei){};
     }
     simulating=true;
-    constexpr int64_t beat=8333333;
-    static int64_t next=0,number=0;
-    static const bool paced=!std::getenv("BENCH_UNPACED");
-    int64_t now=benchClock(CLOCK_MONOTONIC);
-    if(paced){
-        if(!next) next=now;
-        else if(next<now) next+=(now-next+beat-1)/beat*beat;
-        if(next>now){
-            timespec until{time_t(next/1000000000),long(next%1000000000)};
-            clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&until,nullptr);
-        }
-        next+=beat;
-    }
+    if(benchFlat) return false;
+    static int64_t number=0;
+    benchBeat();
     if(!benchCopy.colorProgram && !benchCopy.init(env,false,true)) return false;
     const int size=benchSize();
     if(!benchImages[0]) for(int i=0;i<2;i++){
@@ -158,6 +167,26 @@ JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv* env,jclass loop){
     static jmethodID pair=env->GetStaticMethodID(benchLoop,"loadingPair","()[J");
     auto ids=static_cast<jlongArray>(env->CallStaticObjectMethod(benchLoop,pair));
     benchFinish(env,ids);
+    return true;
+}
+}
+namespace {
+bool benchWindowFrame(GLuint texture,int width,int height){
+    if(!benchFlat || !simulating) return false;
+    if(benchStart){glFlush();benchRow();}
+    if(FILE* ask=std::fopen("picture","r")){
+        std::fclose(ask);
+        GLuint from=0;
+        glGenFramebuffers(1,&from);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,from);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+        benchPicture(from,width,height);
+        glDeleteFramebuffers(1,&from);
+    }
+    current->state={};
+    current->endFrame();
+    benchBeat();
+    benchStart=benchClock(CLOCK_MONOTONIC);benchCpu=benchClock(CLOCK_THREAD_CPUTIME_ID);
     return true;
 }
 }

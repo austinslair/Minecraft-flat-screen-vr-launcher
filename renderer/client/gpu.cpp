@@ -36,6 +36,9 @@ std::atomic_int swapInterval{1};
 ANativeWindow* replacement=nullptr;
 ANativeWindow* output=nullptr;
 FlatPower flatPower;
+#ifdef VOXY_BENCH
+bool benchWindowFrame(GLuint texture,int width,int height); // See bench_xr.h.
+#endif
 std::mutex inputLock;
 std::deque<jint> events;
 struct VertexStream {
@@ -922,6 +925,9 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
             replacement=nullptr;
         }
     }
+#ifdef VOXY_BENCH
+    if(current && benchWindowFrame(GLuint(texture),w,h)) return true;
+#endif
     if(current && (current->detached || simulating)){flatPower.pause();return true;}
     if(flatHidden){
         flatPower.pause();

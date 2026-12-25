@@ -17,7 +17,7 @@
 -                               net.minecraft.client.renderer.chunk.RenderRegionCache region){
 +    public static void rebuild(net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection chunk,
 +                               net.minecraft.client.renderer.chunk.RenderSectionRegion region){
-         if(client!=null && FRAME.valid()){
+         if(client!=null && (SPREAD || FRAME.valid())){
              if(rebuilt){
 -                chunk.rebuildSectionAsync(region);
 +                chunk.compileAsync(region);
@@ -29,7 +29,7 @@
 +        chunk.compileSync(region);
      }
      public static void upload(net.minecraft.client.renderer.chunk.SectionRenderDispatcher chunks){
-         budgeting=client!=null && FRAME.valid();
+         budgeting=client!=null && (SPREAD || FRAME.valid());
 -        try{chunks.uploadGlobalGeomBuffersToGPU();}
 +        try{chunks.uploadTerrainBuffersToGpu();}
          finally{budgeting=false;}

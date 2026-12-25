@@ -36,8 +36,15 @@
             <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" android:minWidth="360dp" android:minHeight="280dp"/>
         </activity>
         <activity android:name="dev.voxyquest.runtime.FilePick" android:exported="false"
-            android:theme="@android:style/Theme.Material.Dialog.NoActionBar"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"/>
+            android:taskAffinity="dev.voxyquest.files" android:excludeFromRecents="true" android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
+            <layout android:defaultWidth="1024dp" android:defaultHeight="640dp" android:minWidth="360dp" android:minHeight="280dp"/>
+            <!-- A window of its own that the headset shows in front of VR. -->
+            <intent-filter>
+                <action android:name="dev.voxyquest.FILES"/>
+                <category android:name="com.oculus.intent.category.2D"/>
+            </intent-filter>
+        </activity>
         <activity android:name="dev.voxyquest.runtime.ClientActivity$Immersive" android:process=":openjdk"
             android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:screenOrientation="landscape"

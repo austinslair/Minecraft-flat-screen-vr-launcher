@@ -37,6 +37,7 @@ public final class FilePicker implements java.lang.instrument.ClassFileTransform
             Path instance=Path.of(System.getProperty("voxy.game",System.getProperty("user.dir"))).toAbsolutePath();
             Path folder=Files.createDirectories(Path.of(System.getProperty("user.dir"),"file-requests").toAbsolutePath());
             try(var old=Files.newDirectoryStream(folder)){for(Path file:old) if(System.currentTimeMillis()-Files.getLastModifiedTime(file).toMillis()>3_600_000) Files.deleteIfExists(file);}
+            log("a mod wants "+kind);
             String id=Long.toHexString(System.nanoTime());
             ask=folder.resolve(id+".ask");answer=folder.resolve(id+".done");
             Path seen=folder.resolve(id+".open"),result=answer;
@@ -55,20 +56,31 @@ public final class FilePicker implements java.lang.instrument.ClassFileTransform
             long begin=System.nanoTime();
             // The player can take as long as they like. Without the window there is nothing to wait for.
             pause(()->Files.exists(result) || System.nanoTime()-begin>15_000_000_000L && !Files.exists(seen));
-            if(!Files.exists(answer)){System.err.println("VoxyClient found no window for files");return null;}
+            Path note=folder.resolve(id+".note");
+            String how=Files.exists(note)?Files.readString(note).trim().replace('\n',';'):"nobody answered";
+            boolean open=Files.exists(seen);
+            log(how+(open?", opened":", did NOT open")+", "+(System.nanoTime()-begin)/1_000_000_000L+" s");
+            Files.deleteIfExists(note);
+            if(!Files.exists(answer)) return null;
             var said=new Properties();
             try(var in=Files.newBufferedReader(answer)){said.load(in);}
             int count=Integer.parseInt(said.getProperty("count","0"));
             var paths=new String[count];
             for(int i=0;i<count;i++) paths[i]=said.getProperty("file"+i);
+            log(count==0?"nothing picked":count+" picked");
             return count==0?null:paths;
         }catch(java.io.IOException | RuntimeException failed){
-            System.err.println("VoxyClient files: "+failed);
+            log("failed, "+failed);
             return null;
         }finally{
             try{if(ask!=null) Files.deleteIfExists(ask);if(answer!=null) Files.deleteIfExists(answer);}catch(java.io.IOException later){}
             synchronized(turn){busy=false;}
         }
+    }
+    /** No names of files. This is in the exported log. */
+    private static void log(String words){
+        System.err.println("VoxyClient files: "+words);
+        try{ClientEntry.time("File window: "+words.replaceAll("/\\S+","…"));}catch(java.io.IOException full){}
     }
     private static String name(String start){
         if(start==null || start.isEmpty() || start.endsWith("/")) return "";

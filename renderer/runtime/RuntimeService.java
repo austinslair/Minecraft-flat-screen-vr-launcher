@@ -48,7 +48,18 @@ public final class RuntimeService extends Service {
     }
     private static String link(String address){
         Messenger ui=screen;
-        if(ui==null || address==null || address.length()>8000 || !address.matches("(?i)https?://.+") && !FilePick.asks(app,address)) return null;
+        if(ui==null || address==null || address.length()>8000) return null;
+        boolean file=FilePick.asks(app,address);
+        if(!file && !address.matches("(?i)https?://.+")) return null;
+        // The launcher's window is asleep behind VR, and so is what it opens. From VR itself the headset
+        // shows a new window in front, if it has a task of its own.
+        android.app.Activity vr=ClientActivity.Immersive.shown;
+        if(vr!=null) try{
+            vr.startActivity(file?FilePick.apart(vr,address):new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if(file) FilePick.note(address,"asked for in VR");
+            return null;
+        }catch(RuntimeException refused){if(file) FilePick.note(address,"VR may not open it, "+refused.getClass().getSimpleName());}
+        else if(file) FilePick.note(address,"asked for in the window");
         Message message=Message.obtain(null,4);
         Bundle data=new Bundle();
         data.putString("link",address);

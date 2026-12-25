@@ -16,6 +16,7 @@ public final class QuestProvider extends MCVR {
     private static final float[] idle=new float[16];
     private static float[] sample=idle;
     private TouchInput touch;
+    private ModKeys modKeys;
     public static QuestProvider current(){return MCVR.get() instanceof QuestProvider p?p:null;}
     public static void controls(float[] values){sample=values;}
     public static void clearControls(){
@@ -32,6 +33,7 @@ public final class QuestProvider extends MCVR {
         if(!initialized){
             populateInputActions();
             touch=new TouchInput(getInputActions());
+            modKeys=new ModKeys(this,mc);
         }
         initialized=initSuccess=true;
         readPose();
@@ -61,8 +63,10 @@ public final class QuestProvider extends MCVR {
     @Override public float getIPD(){return FRAME.ipd();}
     @Override public VRRenderer createVRRenderer(){return new QuestRenderer(this);}
     @Override public void processInputs(){
-        if(touch!=null) touch.poll(sample,mc.field_1755!=null,dh,ignorePressesNextFrame);
+        var screen=mc.field_1755;
+        if(touch!=null) touch.poll(sample,screen!=null,dh,ignorePressesNextFrame);
         ignorePressesNextFrame=false;
+        if(modKeys!=null) modKeys.poll(mc,screen);
     }
     public ControllerType getOriginControllerType(long id){
         return TouchInput.hand((int)id,dh.vrSettings.reverseHands);

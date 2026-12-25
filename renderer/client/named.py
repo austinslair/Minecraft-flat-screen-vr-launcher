@@ -268,7 +268,7 @@ print('Compiled Voxy GLES for',version,flush=True)
 def own(name): return shutil.copy(src/'named'/(name+'.java'),gen)
 fast=source('vivecraft/QuestTicks.java')
 run(tools/'javac','-proc:none','-cp',f'{classes}:{classes}/device:{vr}/vivecraft.jar:{cp}','-d',vr/'classes',fast,
-    *(source('vivecraft/'+n+'.java') for n in ('QuestStartup','QuestEyes','QuestGraphics','QuestFrame','QuestProvider','QuestItems','QuestCull','TouchInput','QuestRenderer')),
+    *(source('vivecraft/'+n+'.java') for n in ('QuestStartup','QuestEyes','QuestGraphics','QuestFrame','QuestProvider','QuestItems','QuestCull','TouchInput','ModKeys','QuestRenderer')),
     own('QuestBuild'),
     # Minecraft wraps the device, the encoder and the passes now.
     source('vivecraft/QuestEcho.java',('RenderSystem.getDevice().createCommandEncoder() instanceof Echo.Keeper notes && notes.ready(0)','Echo.keeper.ready(0)'),

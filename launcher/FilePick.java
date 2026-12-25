@@ -27,6 +27,16 @@ public final class FilePick extends Activity {
             return ask.getName().matches("[0-9a-f]+[.]ask") && inside(app,ask) && ask.isFile();
         }catch(IOException odd){return false;}
     }
+    /** One that stands on its own, for the headset to show it over VR. */
+    static Intent apart(Context app,String link){
+        return new Intent(app,FilePick.class).putExtra("ask",link.substring(SCHEME.length())).addCategory("com.oculus.intent.category.2D")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+    }
+    /** For the exported log. The game's side adds it there. */
+    static void note(String link,String words){
+        try(Writer out=new OutputStreamWriter(new FileOutputStream(link.substring(SCHEME.length()).replaceAll("[.]ask$",".note"),true),"UTF-8")){out.write(words+"\n");}
+        catch(IOException silent){}
+    }
     private static boolean inside(Context app,File file) throws IOException {
         return file.getCanonicalPath().startsWith(app.getDataDir().getCanonicalPath()+File.separator);
     }
@@ -56,6 +66,7 @@ public final class FilePick extends Activity {
             new FileOutputStream(sibling(".open")).close();
             startActivityForResult(window(),1);
         }catch(IOException | RuntimeException none){
+            note(SCHEME+ask.getPath(),"no app for files, "+none.getClass().getSimpleName());
             Toast.makeText(this,"No file picker available.",Toast.LENGTH_LONG).show();
             finish();
         }
@@ -84,6 +95,10 @@ public final class FilePick extends Activity {
         try(Writer out=new OutputStreamWriter(new FileOutputStream(half),"UTF-8")){said.store(out,null);}
         catch(IOException full){return;}
         half.renameTo(sibling(".done"));
+    }
+    /** Alone in its task, an empty window would stay behind. */
+    @Override public void finish(){
+        if(isTaskRoot()) finishAndRemoveTask();else super.finish();
     }
     @Override protected void onDestroy(){
         super.onDestroy();

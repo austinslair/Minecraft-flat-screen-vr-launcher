@@ -175,7 +175,8 @@ string launch(const string& root,const string& home,const string& natives,std::v
     }
     if(env->ExceptionCheck()) env->ExceptionDescribe();
     stage("OpenJDK shutdown");
-    vm->DestroyJavaVM();
+    // This waits for every thread of every mod. See ClientEntry.leftovers.
+    if(result.find(", with threads left")==string::npos) vm->DestroyJavaVM();
     return result;
 }
 }

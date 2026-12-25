@@ -6,6 +6,7 @@
 #   run.sh run <name>       measures, and leaves the results in $BENCH/results/<name>
 # BENCH is the working directory. BENCH_NOOP=1 leaves out all drawing, so that only the
 # work of Java, this renderer and the front of the driver is left.
+# BENCH_FLAT=1 plays in a window instead of VR.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 bench="${BENCH:?Set BENCH to a working directory}"

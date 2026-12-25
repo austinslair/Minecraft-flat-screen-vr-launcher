@@ -65,7 +65,7 @@ vr=dst/'vivecraft'
 fast=dst/'QuestTicks.java'
 fast.write_text(ticks((src/'vivecraft/QuestTicks.java').read_text(),version))
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{dst}/libraries/*','-d',vr/'classes',
-    *(src/'vivecraft'/(name+'.java') for name in ('QuestStartup','QuestEyes','QuestGraphics','QuestFrame','QuestProvider','QuestItems','QuestCull','QuestBuild','QuestTerrain','TouchInput','QuestRenderer')+(('QuestEcho',) if version=='1.21.10' else ())),fast,src/'older/SectionValues.java',src/'QuestLoop.java',
+    *(src/'vivecraft'/(name+'.java') for name in ('QuestStartup','QuestEyes','QuestGraphics','QuestFrame','QuestProvider','QuestItems','QuestCull','QuestBuild','QuestTerrain','TouchInput','ModKeys','QuestRenderer')+(('QuestEcho',) if version=='1.21.10' else ())),fast,src/'older/SectionValues.java',src/'QuestLoop.java',
     *(src/'older'/(name+'.java') for name in (('QuestShapes','Shapes') if version=='1.21.8' else ())))
 print('Compiled Vivecraft bindings',version,flush=True)
 import shutil

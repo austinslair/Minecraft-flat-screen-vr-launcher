@@ -15,6 +15,37 @@ public final class ClientEntry {
         System.err.println("VoxyClient "+value);
         time(value);
     }
+    /**
+     * A mod's thread may go on after the game has ended, like one that plays music. Java waits for
+     * it, and after 15 seconds Minecraft takes that for a crash. So do what is left to do without
+     * them. host.cpp knows the answer, and the app then ends this process.
+     */
+    private static String leftovers(){
+        try{
+            String names="";
+            for(int i=0;i<20;i++){
+                names=Thread.getAllStackTraces().keySet().stream().filter(t->!t.isDaemon() && t!=Thread.currentThread() && !t.getName().equals("DestroyJavaVM"))
+                    .map(t->t.getName().replaceAll("[^\\w .-]","").replaceAll("(.{40}).+","$1")).sorted().distinct().limit(8).collect(java.util.stream.Collectors.joining(", "));
+                if(names.isEmpty()) return "";
+                Thread.sleep(100);
+            }
+            time("Still running after the game: "+names);
+            Preload.vm.redefineModule(Object.class.getModule(),java.util.Set.of(),java.util.Map.of(),
+                java.util.Map.of("java.lang",java.util.Set.of(ClientEntry.class.getModule())),java.util.Set.of(),java.util.Map.of());
+            var hooks=Class.forName("java.lang.ApplicationShutdownHooks").getDeclaredMethod("runHooks");
+            hooks.setAccessible(true);
+            var last=new Thread(()->{try{hooks.invoke(null);}catch(ReflectiveOperationException failed){failed.printStackTrace();}},"Last things");
+            last.setDaemon(true);
+            last.start();
+            last.join(8000);
+            time("Ended without them"+(last.isAlive()?", and one task was not done":""));
+            return LEFT;
+        }catch(Exception | LinkageError failed){
+            failed.printStackTrace();
+            return "";
+        }
+    }
+    private static final String LEFT=", with threads left";
     // Seconds since Java started. Fabric loads a second copy of this class, so
     // the start time lives in a system property.
     public static void time(String value) throws java.io.IOException {
@@ -204,7 +235,7 @@ public final class ClientEntry {
             stage("Starting Minecraft "+version+(demo?" demo":" instance"));
             main.invoke(null,(Object)args.toArray(String[]::new));
             stage("Minecraft client returned");
-            return "Minecraft client returned";
+            return "Minecraft client returned"+leftovers();
         } catch(Throwable failure){
             if(session==null) failure.printStackTrace();
             Throwable cause=failure;

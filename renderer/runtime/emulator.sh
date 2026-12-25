@@ -16,6 +16,12 @@ for i in {1..150}; do
 done
 adb shell input keyevent 82
 adb install build/client/VoxyQuest-Alpha.apk
+# The emulator draws with the processor. One part looks at the usual sharpness, the others play with "Fast".
+if [[ $part != game && $part != launcher ]]; then
+  echo '<map><int name="lines" value="720" /></map>' > home.xml
+  adb push home.xml /data/local/tmp/home.xml
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p shared_prefs && cat > shared_prefs/home.xml' < /data/local/tmp/home.xml"
+fi
 adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
 snapshot() {
   for attempt in 1 2 3 4; do
@@ -66,6 +72,40 @@ look() {
   adb exec-out "run-as dev.voxyquest.voxygles cat $folder/left.ppm" > left.ppm
   adb exec-out "run-as dev.voxyquest.voxygles cat $folder/right.ppm" > right.ppm
   python3 renderer/client/eyes.py left.ppm right.ppm "$3"
+}
+# A mod asks for a file as on a desktop computer, in two ways. Android's window has to open, and
+# what is tapped there has to reach the mod. $1 names the pictures.
+pick_files() {
+  adb push renderer/runtime/sound/tone.mp3 "/sdcard/Download/voxytone.mp3"
+  for way in swing tiny; do
+    game "echo $way > file-test"
+    for wait in {1..20}; do
+      sleep 2; snapshot
+      if grep -q 'text="voxytone' screen.xml; then break; fi
+    done
+    adb exec-out screencap -p > "$1-files-$way.png"
+    if ! grep -q 'text="voxytone' screen.xml; then
+      grep -o 'text="[^"]\+"' screen.xml | head -40 || true
+      game "ls -la file-requests; cat file-requests/*.ask" || true
+      adb shell dumpsys activity activities | grep -E "ResumedActivity|Hist #" | head -8 || true
+      break
+    fi
+    tap_label "$(grep -o 'text="voxytone[^"]*"' screen.xml | head -1 | cut -d'"' -f2)"
+    for wait in {1..20}; do
+      if game "cat logs/latest.log" 2>/dev/null | grep -q "File test $way"; then break; fi
+      sleep 2
+    done
+  done
+}
+file_mod() {
+  mkdir -p files/jar files/api/net/fabricmc/api files/api/org/slf4j
+  echo 'package net.fabricmc.api; public interface ClientModInitializer { void onInitializeClient(); }' > files/api/net/fabricmc/api/ClientModInitializer.java
+  echo 'package org.slf4j; public interface Logger { void error(String words); }' > files/api/org/slf4j/Logger.java
+  echo 'package org.slf4j; public class LoggerFactory { public static Logger getLogger(String name) { return null; } }' > files/api/org/slf4j/LoggerFactory.java
+  javac --release 21 -proc:none -d files/classes files/api/net/fabricmc/api/*.java files/api/org/slf4j/*.java
+  javac --release 21 -proc:none -cp files/classes -d files/jar renderer/runtime/files/FileTest.java
+  echo '{"schemaVersion":1,"id":"filetest","version":"1.0.0","entrypoints":{"client":["FileTest"]}}' > files/jar/fabric.mod.json
+  (cd files/jar && zip -qr ../../filetest.jar .)
 }
 # Put a word on Android's clipboard. The game must be able to paste it later.
 copy_word() {
@@ -549,10 +589,7 @@ if [[ $part == essential ]]; then
   "$tools/bin/llvm-nm" -D --undefined-only --format=just-symbols sound/natives/linux-musl-aarch64/libtimescale.so | sed 's/@.*//' | grep -vE '^_ITM_|register_frame_info' | sort -u > sound/asked.txt
   echo "The pitch library asks for $(wc -l < sound/asked.txt) things. Missing on the headset: $(comm -13 sound/all.txt sound/asked.txt | tr '\n' ' ')"
   test -z "$(comm -13 sound/all.txt sound/asked.txt)"
-  mkdir -p files/jar
-  javac --release 21 -proc:none -cp quic/classes -d files/jar renderer/runtime/files/FileTest.java
-  echo '{"schemaVersion":1,"id":"filetest","version":"1.0.0","entrypoints":{"client":["FileTest"]}}' > files/jar/fabric.mod.json
-  (cd files/jar && zip -qr ../../filetest.jar .)
+  file_mod
   for mod in music music-extended music-api soundtest filetest; do
     adb push "$mod.jar" "/data/local/tmp/$mod.jar"
     adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/$mod.jar' < /data/local/tmp/$mod.jar"
@@ -583,28 +620,7 @@ if [[ $part == essential ]]; then
     if game "cat logs/latest.log" 2>/dev/null | grep -qE "The end|MP3 WRONG|Sound test failed"; then break; fi
     sleep 2
   done
-  # A mod asks for a file as on a desktop computer, in two ways. Android's window has to open, and
-  # what is tapped there has to reach the mod.
-  adb push renderer/runtime/sound/tone.mp3 "/sdcard/Download/voxytone.mp3"
-  for way in swing tiny; do
-    game "echo $way > file-test"
-    for wait in {1..20}; do
-      sleep 2; snapshot
-      if grep -q 'text="voxytone' screen.xml; then break; fi
-    done
-    adb exec-out screencap -p > "essential-files-$way.png"
-    if ! grep -q 'text="voxytone' screen.xml; then
-      grep -o 'text="[^"]\+"' screen.xml | head -40 || true
-      game "ls -la file-requests; cat file-requests/*.ask" || true
-      adb shell dumpsys activity activities | grep -E "ResumedActivity|Hist #" | head -8 || true
-      break
-    fi
-    tap_label "$(grep -o 'text="voxytone[^"]*"' screen.xml | head -1 | cut -d'"' -f2)"
-    for wait in {1..20}; do
-      if game "cat logs/latest.log" 2>/dev/null | grep -q "File test $way"; then break; fi
-      sleep 2
-    done
-  done
+  pick_files essential
   game "cat logs/latest.log" > essential.log || true
   game "cat window.log" || true
   grep -E "(Sound|File) test|VoxyClient files|no window for files" essential.log | cut -c1-300 || true
@@ -667,6 +683,10 @@ if [[ $part == previous ]]; then
   (cd testfont && zip -qr ../testfont.jar .)
   adb push testfont.jar /data/local/tmp/testfont.jar
   adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > $folder/demo/mods/testfont.jar' < /data/local/tmp/testfont.jar"
+  # The files of a mod, this time with Java 25.
+  file_mod
+  adb push filetest.jar /data/local/tmp/filetest.jar
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > $folder/demo/mods/filetest.jar' < /data/local/tmp/filetest.jar"
 fi
 tap_label "Play demo"
 for wait in {1..150}; do
@@ -680,6 +700,16 @@ read -r px py < <(python3 renderer/client/tap.py)
 adb shell input tap "$px" "$py"
 sleep 6
 adb exec-out screencap -p > $part-menu.png
+if [[ $part == previous ]]; then
+  pick_files previous
+  size=$(stat -c %s renderer/runtime/sound/tone.mp3)
+  game "cat client-timing" | grep "File window" || true
+  game "cat logs/latest.log" > files.log
+  grep "File test" files.log | cut -c1-300 || true
+  grep -q "File test swing: voxytone.mp3, $size bytes" files.log
+  grep -q "File test tiny: voxytone.mp3, $size bytes" files.log
+  snapshot
+fi
 read -r px py < <(python3 renderer/client/tap.py world)
 adb shell input tap "$px" "$py"
 for wait in {1..150}; do

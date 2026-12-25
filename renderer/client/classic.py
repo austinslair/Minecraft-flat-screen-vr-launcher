@@ -72,7 +72,7 @@ if sections:
         text=text.replace(word,value)
     sections[0].write_text(text)
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
-    *(src/'vivecraft'/(n+'.java') for n in ('QuestStartup','QuestFrame','QuestProvider','TouchInput')),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
+    *(src/'vivecraft'/(n+'.java') for n in ('QuestStartup','QuestFrame','QuestProvider','TouchInput','ModKeys')),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
     eyes,fast,*sections,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);'),
         # Before 1.20 this call took arguments.
         *([('return engine.method_15516();','return 0;'),('(engine,most,sky,edges)->0;','net.minecraft.class_3568::method_15516;')] if version in('1.18.2','1.19.2','1.19.4') else [])))

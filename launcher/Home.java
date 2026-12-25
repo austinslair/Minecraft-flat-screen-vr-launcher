@@ -1744,10 +1744,10 @@ public final class Home extends Activity {
         Ui.add(body,Ui.text(this,"Settings",wide?26:22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
         heading(body,"Game");
         setting(body,"Start in",Mods.flies(version)?"VR opens once Minecraft has loaded. You can switch in the game too.":"Minecraft "+version+" has no Vivecraft yet, so it opens in a window.",modeChoice());
-        int[] lines={480,720,0};
-        int saved=prefs.getInt("lines",480),on=saved==0?2:saved==720?1:0;
-        setting(body,"Window sharpness","Fast gives the most FPS. Sharp draws every pixel of the window. VR is not affected.",
-            Ui.choice(this,new String[]{"Fast","Balanced","Sharp"},on,i->{prefs.edit().putInt("lines",lines[i]).apply();update();}));
+        int[] lines={720,1200,1440};
+        int saved=prefs.getInt("lines",1200),on=saved>1200?2:saved==0 || saved==1200?1:0; // 480 and 0 are from older versions.
+        setting(body,"Window sharpness","720, 1200 or 1440 lines. Fast keeps the headset cooler. VR is not affected.",
+            Ui.choice(this,new String[]{"Fast","Sharp","Best"},on,i->{prefs.edit().putInt("lines",lines[i]).apply();update();}));
         setting(body,"VR frame rate","90 is steadier when 120 goes up and down, and keeps the headset cooler. It counts from the next start.",
             Ui.choice(this,new String[]{"120","90"},prefs.getInt("rate",120)==90?1:0,i->{prefs.edit().putInt("rate",i==1?90:120).apply();update();}));
         boolean mic=microphone();

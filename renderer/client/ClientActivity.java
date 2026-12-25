@@ -188,8 +188,11 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         private native void enter();
         private native void leave();
         private boolean entered;
+        /** While VR is on. A window that opens from here is seen in front of it. */
+        static volatile Immersive shown;
         @Override public void onCreate(android.os.Bundle state){
             super.onCreate(state);
+            shown=this;
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             // Loads the headset runtime again on this Android thread if an earlier VR
             // session unloaded it. The game thread may not be able to.
@@ -203,6 +206,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             if(focused) RuntimeService.remember(RuntimeService.clipboard(this));
         }
         @Override protected void onDestroy(){
+            if(shown==this) shown=null;
             if(entered) leave();
             super.onDestroy();
             new Thread(()->XrProbe.capture("Loader messages after leaving VR"),"openxr-log").start();
@@ -320,14 +324,16 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         getWindow().setAttributes(wanted);
     }
     // The game always has the shape of the window, so there are no borders.
-    // Minecraft doubles its interface at 640x480, so no shape goes below that.
-    // A 16:9 window keeps the usual 854x480 pixels, and so its frame rate.
+    // Minecraft doubles its interface at 640x480, so no shape goes below that. The graphics chip
+    // draws two pictures of 1374x1440 for VR, so a single one of 1200 lines is easy for it.
+    // Its menus grow in steps of 240 lines, so every choice is a multiple of that.
     private int gameWidth=854,gameHeight=480;
     private void fitWindow(int w,int h){
         if(w<1 || h<1 || immersive) return;
-        int lines=getSharedPreferences("home",MODE_PRIVATE).getInt("lines",480);
-        double scale=Math.max(480.0/h,640.0/w);
-        if(lines!=480) scale=Math.max(scale,Math.min(1,lines==0?1:Math.max(lines/(double)h,lines*4/3.0/w)));
+        int lines=getSharedPreferences("home",MODE_PRIVATE).getInt("lines",1200);
+        if(lines<720) lines=lines==0?1200:720; // From before there were more.
+        double scale=Math.max(lines/(double)h,lines*4/3.0/w);
+        scale=Math.min(scale,Math.sqrt(4.2e6/w/h)); // As much as VR, for a window of an odd shape.
         scale=Math.min(scale,Math.min(4095.0/w,4095.0/h)); // An event holds 12 bits.
         // Round up. One missing line would halve the size of every menu.
         gameWidth=Math.min(4095,(int)Math.ceil(w*scale-1e-6));

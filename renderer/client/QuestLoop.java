@@ -25,6 +25,7 @@ public final class QuestLoop {
     // Render thread only. Both eyes share one allowance. Direct drains from
     // shutdown and level teardown bypass it and the render queue is untouched.
     private static boolean budgeting;
+    private static final boolean SPREAD=!Boolean.getBoolean("voxy.flatAtOnce"); // In a window too.
     private static int uploaded;
     private static long uploadStart;
     // Keep the first nearby edit responsive. Route bursts of synchronous
@@ -32,7 +33,7 @@ public final class QuestLoop {
     private static boolean rebuilt;
     public static void rebuild(net.minecraft.class_846 builder,net.minecraft.class_846.class_851 chunk,
                                net.minecraft.class_6850 region){
-        if(client!=null && FRAME.valid()){
+        if(client!=null && (SPREAD || FRAME.valid())){
             if(rebuilt){
                 chunk.method_22777(region);
                 return;
@@ -42,7 +43,7 @@ public final class QuestLoop {
         builder.method_3627(chunk,region);
     }
     public static void upload(net.minecraft.class_846 chunks){
-        budgeting=client!=null && FRAME.valid();
+        budgeting=client!=null && (SPREAD || FRAME.valid());
         try{chunks.method_22761();}
         finally{budgeting=false;}
     }
@@ -93,6 +94,7 @@ public final class QuestLoop {
     // makes the frame rate go up and down.
     private static final long[] costSum=new long[3],costWorst=new long[3];
     private static final int[] costCount=new int[3],costLate=new int[3],costLater=new int[3];
+    private static final java.lang.management.ThreadMXBean OWN_TIME=java.lang.management.ManagementFactory.getThreadMXBean();
     private static void sort(long time){
         if(!smoothing) return;
         int kind=tickFrame==frames?1:uploaded>0?2:0;
@@ -544,7 +546,12 @@ public final class QuestLoop {
                 }
                 VRState.VR_ENABLED=false;
                 boolean playing=loaded; // Loading also restores the saved setting.
+                // In a window what can wait is spread over the frames as well.
+                uploaded=0;rebuilt=false;
+                // Without the time that it waits for the display or for the game's frame limit.
+                long begin=OWN_TIME.getCurrentThreadCpuTime();
                 invoke();
+                sort(OWN_TIME.getCurrentThreadCpuTime()-begin);
                 // The title screen button and the hotkey write this field directly.
                 if(VRState.VR_ENABLED){
                     VRState.VR_ENABLED=false;
@@ -633,7 +640,7 @@ public final class QuestLoop {
     public static void textures(Object all,String method) throws Throwable {
         if(paint==null) paint=java.lang.invoke.MethodHandles.lookup().unreflect(all.getClass().getMethod(method)).asType(java.lang.invoke.MethodType.methodType(void.class,Object.class));
         paintMoving(); // Two of them in one frame.
-        if(smoothing && FRAME.valid()) moving=all;
+        if(smoothing && (SPREAD || FRAME.valid())) moving=all;
         else paint.invokeExact(all);
     }
     private static boolean paintMoving() throws Throwable {
