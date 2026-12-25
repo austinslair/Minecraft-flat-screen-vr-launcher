@@ -12,8 +12,17 @@
 // Android's own then. It is linked with "-z global", so that all others see it, and has nothing else in it.
 #include <cassert>
 #include <cerrno>
+#include <dlfcn.h>
 SHARED int* __errno_location(){return __errno();}
 SHARED void __assert_fail(const char* what,const char* file,int line,const char* function){__assert2(file,line,function,what);}
+// In musl these belong to libc.so as well. Android has them in libm.so, which nobody opens for such a decoder.
+template<class F> static F* math(const char* name){
+    static void* library=dlopen("libm.so",RTLD_NOW|RTLD_LOCAL);
+    return reinterpret_cast<F*>(dlsym(library,name));
+}
+#define ONE(name) SHARED double name(double x){static auto real=math<double(double)>(#name);return real(x);}
+ONE(sin) ONE(cos) ONE(exp) ONE(sqrt)
+SHARED double pow(double x,double y){static auto real=math<double(double,double)>("pow");return real(x,y);}
 #else
 // Both only matter for errors thrown in C++, and those are found without them.
 SHARED void __register_frame_info(const void*,void*){}

@@ -79,8 +79,11 @@ public final class FilePicker implements java.lang.instrument.ClassFileTransform
     private static volatile ClassLoader game;
     private static void browse(String link){
         if(game==null){Gles.browse(link);return;}
-        try{Class.forName("dev.voxyquest.runtime.Gles",true,game).getMethod("browse",String.class).invoke(null,link);}
-        catch(ReflectiveOperationException failed){throw new IllegalStateException(failed);}
+        try{
+            var browse=Class.forName("dev.voxyquest.runtime.Gles",true,game).getDeclaredMethod("browse",String.class);
+            browse.setAccessible(true);
+            browse.invoke(null,link);
+        }catch(ReflectiveOperationException failed){throw new IllegalStateException(failed);}
     }
     /** In the headset the game's own thread goes on drawing meanwhile, see QuestLoop.hold. */
     private static void pause(BooleanSupplier done){

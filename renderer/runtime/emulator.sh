@@ -543,8 +543,9 @@ if [[ $part == essential ]]; then
   test -z "$(comm -13 sound/there.txt sound/asked.txt)"
   unzip -p music-extended.jar dependencies/lavadsp-0.7.8.jar.packed > sound/pitch.jar
   unzip -qo sound/pitch.jar 'natives/linux-musl-aarch64/*' -d sound
-  "$tools/bin/aarch64-linux-android29-clang++" -shared -fPIC -nostdlib++ -Wall -Werror -DVOXY_NAMES renderer/runtime/musl.cpp -o sound/names.so
-  { cat sound/there.txt; "$tools/bin/llvm-nm" -D --defined-only --format=just-symbols sound/names.so; } | sort -u > sound/all.txt
+  "$tools/bin/aarch64-linux-android29-clang++" -shared -fPIC -nostdlib++ -fno-builtin -fno-threadsafe-statics -Wall -Werror -DVOXY_NAMES renderer/runtime/musl.cpp -o sound/names.so
+  # It only asks for libc.so, so what is in libm.so does not count.
+  { "$tools/bin/llvm-nm" -D --defined-only --format=just-symbols "$tools/sysroot/usr/lib/aarch64-linux-android/29/libc.so" | sed 's/@.*//'; "$tools/bin/llvm-nm" -D --defined-only --format=just-symbols sound/names.so; } | sort -u > sound/all.txt
   "$tools/bin/llvm-nm" -D --undefined-only --format=just-symbols sound/natives/linux-musl-aarch64/libtimescale.so | sed 's/@.*//' | grep -vE '^_ITM_|register_frame_info' | sort -u > sound/asked.txt
   echo "The pitch library asks for $(wc -l < sound/asked.txt) things. Missing on the headset: $(comm -13 sound/all.txt sound/asked.txt | tr '\n' ' ')"
   test -z "$(comm -13 sound/all.txt sound/asked.txt)"
