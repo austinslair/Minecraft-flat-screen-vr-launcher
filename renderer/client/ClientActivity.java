@@ -150,6 +150,12 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             android.widget.Toast.makeText(this,step,android.widget.Toast.LENGTH_LONG).show();
         if(step.startsWith("Setup ") || step.contains("Terrain rendering started") || step.equals("Ready for OpenXR"))
             reportStage(step);
+        if(step.contains("Terrain rendering started")){ // No window can show more frames than this.
+            android.view.Display display=getWindowManager().getDefaultDisplay();
+            StringBuilder rates=new StringBuilder("Display shows "+Math.round(display.getRefreshRate())+" frames a second. It can do");
+            for(android.view.Display.Mode mode:display.getSupportedModes()) rates.append(' ').append(Math.round(mode.getRefreshRate()));
+            reportStage(rates.toString());
+        }
         if(autoVr && step.startsWith("Setup ")){
             autoVr=false;
             launchVr();

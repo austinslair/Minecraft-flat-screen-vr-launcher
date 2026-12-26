@@ -559,7 +559,7 @@ extern "C" JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass){
     }
     JNIEnv* androidEnv=nullptr;
     if(art->GetEnv(reinterpret_cast<void**>(&androidEnv),JNI_VERSION_1_6)!=JNI_OK &&
-       art->AttachCurrentThread(&androidEnv,nullptr)!=JNI_OK) return false;
+       attachNamed(art,&androidEnv)!=JNI_OK) return false;
     jobject next=nullptr;
     ANativeWindow* window=nullptr;
     {

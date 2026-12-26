@@ -16,6 +16,7 @@
 #include <limits>
 
 #include <android/native_window_jni.h>
+#include "attach.h"
 #include "flat_power.h"
 #ifdef VOXY_XR
 #include "../quest/session.h"
@@ -808,7 +809,7 @@ JNIEXPORT jboolean JNICALL GPU(fetchSound)(JNIEnv* game,jclass,jstring name){
     game->ReleaseStringUTFChars(name,value);
     JNIEnv* env=nullptr;
     bool attach=audioVm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)==JNI_EDETACHED;
-    if(attach && audioVm->AttachCurrentThread(&env,nullptr)!=JNI_OK) return false;
+    if(attach && attachNamed(audioVm,&env)!=JNI_OK) return false;
     if(!env) return false;
     auto digest=env->NewStringUTF(hash.c_str());
     bool ok=digest && env->CallStaticBooleanMethod(serviceClass,soundMethod,digest);
@@ -821,7 +822,7 @@ JNIEXPORT void JNICALL GPU(lockMouse)(JNIEnv*,jclass,jboolean locked){
     if(!audioVm || !mouseMethod) return;
     JNIEnv* env=nullptr;
     bool attach=audioVm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)==JNI_EDETACHED;
-    if(attach && audioVm->AttachCurrentThread(&env,nullptr)!=JNI_OK) return;
+    if(attach && attachNamed(audioVm,&env)!=JNI_OK) return;
     if(!env) return;
     env->CallStaticVoidMethod(serviceClass,mouseMethod,locked);
     if(env->ExceptionCheck()) env->ExceptionClear();
@@ -843,7 +844,7 @@ static jstring ask(JNIEnv* game,jmethodID method,jstring copy){
     bool found=false;
     JNIEnv* env=nullptr;
     bool attach=audioVm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)==JNI_EDETACHED;
-    if(attach && audioVm->AttachCurrentThread(&env,nullptr)!=JNI_OK) return nullptr;
+    if(attach && attachNamed(audioVm,&env)!=JNI_OK) return nullptr;
     if(!env) return nullptr;
     auto sent=copy?env->NewString(reinterpret_cast<const jchar*>(text.data()),static_cast<jsize>(text.size())):nullptr;
     auto answer=env->ExceptionCheck()?nullptr:static_cast<jstring>(env->CallStaticObjectMethod(serviceClass,method,sent));
@@ -968,7 +969,7 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
         eglSwapInterval(display,interval);
         current->interval=interval;
     }
-    flatPower.finish(output,width,height);
+    flatPower.finish(output,width,height,interval>0);
     if(!eglSwapBuffers(display,surface)){flatPower.pause();return windowLost();}
     missed=0;
     current->endFrame();

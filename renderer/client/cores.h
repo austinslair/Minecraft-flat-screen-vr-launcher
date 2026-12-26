@@ -45,6 +45,9 @@ class Cores {
         return 0;
     }
     void run(){
+        // It got the name and the priority of the game's thread.
+        pthread_setname_np(pthread_self(),"Cores");
+        setpriority(PRIO_PROCESS,int(syscall(SYS_gettid)),5);
         cpu_set_t all,rest;
         CPU_ZERO(&all);
         if(sched_getaffinity(0,sizeof(all),&all)) return;

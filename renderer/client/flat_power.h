@@ -41,6 +41,7 @@ class FlatPower {
     }
     double started=0;
     bool busy=true;
+    double given=0;
     double sinceWait=0,sinceSpan=0;
     int sinceFrames=0;
     static double ms(Clock::duration d){return std::chrono::duration<double,std::milli>(d).count();}
@@ -127,7 +128,7 @@ public:
     /** The frame is drawn. What follows until begin is the window's share. */
     void enter(){entered=Clock::now();}
     /** Right before a frame goes to the window. */
-    void finish(ANativeWindow* window,int width,int height){
+    void finish(ANativeWindow* window,int width,int height,bool synced=true){
         if(!ready) open();
         char line[520];
         if(window!=asked){
@@ -165,19 +166,19 @@ public:
             const int count=cores.total()?cores.total():sched_getaffinity(0,sizeof(allowed),&allowed)?0:CPU_COUNT(&allowed);
             const double waits=queue();
             const long gets=faults();
-            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f, waiting for a core %.1f (%d kept free%s). Slowest %.1f ms, core %d of %d at %ld MHz, priority %d, %ld fetches of memory, %s",
-                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,(waits-queued)/frames,cores.spared(),cores.alone()?", staying there":"",worst,core,count,clock(core),
+            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f (handing over %.1f, VSync %s), waiting for a core %.1f (%d kept free%s). Slowest %.1f ms, core %d of %d at %ld MHz, priority %d, %ld fetches of memory, %s",
+                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,given/frames,synced?"on":"off",(waits-queued)/frames,cores.spared(),cores.alone()?", staying there":"",worst,core,count,clock(core),
                 getpriority(PRIO_PROCESS,gettid()),gets-fetched,scene.c_str());
             queued=waits;fetched=gets;
             if(auto text=cores.busiest();!text.empty()) note(("Busiest threads, ms per second: "+text).c_str());
             note(line);
-            worst=span=cpu=idle=outside=0;frames=0;
+            worst=span=cpu=idle=outside=given=0;frames=0;
         }
     }
     /** Right after it. What follows until finish is the work of the next frame. */
     void begin(){
         auto now=Clock::now();
-        if(running) outside+=ms(now-resumedAt);
+        if(running){outside+=ms(now-resumedAt);given+=ms(now-resumedAt);}
         resumed=now;
         started=spent();
         if(!running) shown=resumed;
