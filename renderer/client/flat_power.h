@@ -15,6 +15,7 @@
 #include <sys/resource.h>
 #include <dlfcn.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <android/log.h>
 #include "cores.h"
 namespace {
@@ -68,15 +69,31 @@ class FlatPower {
     // waited for memory that had been put away.
     double queued=0;
     long fetched=0;
-    static double queue(){
-        char path[64];
-        double run=0,wait=0;
-        std::snprintf(path,sizeof(path),"/proc/self/task/%d/schedstat",gettid());
-        if(auto file=std::fopen(path,"r")){
-            if(std::fscanf(file,"%lf %lf",&run,&wait)!=2) wait=0;
-            std::fclose(file);
+    int stat=-1;
+    double queue(){
+        if(stat<0){
+            char path[64];
+            std::snprintf(path,sizeof(path),"/proc/self/task/%d/schedstat",gettid());
+            stat=::open(path,O_RDONLY|O_CLOEXEC);
+            if(stat<0) return 0;
         }
+        char text[96]{};
+        double run=0,wait=0;
+        if(pread(stat,text,sizeof(text)-1,0)<=0 || std::sscanf(text,"%lf %lf",&run,&wait)!=2) return 0;
         return wait/1e6;
+    }
+    // On which cores that was: the wait of each frame counts for the core it ended on.
+    double lastWait=0,coreWait[16]{};
+    int coreFrames[16]{};
+    std::string places(){
+        std::string text;
+        for(int i=0;i<16;i++) if(coreFrames[i]*20>=frames){
+            char part[48];
+            std::snprintf(part,sizeof(part),"%score %d %.1f ms in %d%% of the frames",text.empty()?"":", ",i,coreWait[i]/coreFrames[i],coreFrames[i]*100/std::max(1,frames));
+            text+=part;
+        }
+        std::fill(coreWait,coreWait+16,0);std::fill(coreFrames,coreFrames+16,0);
+        return text;
     }
     static long faults(){rusage use{};getrusage(RUSAGE_THREAD,&use);return use.ru_majflt;}
     static long clock(int core){
@@ -152,6 +169,12 @@ public:
         span+=whole;
         worst=std::max(worst,whole);
         sinceFrames++;
+        {
+            const double all=queue();
+            const int at=sched_getcpu()&15;
+            if(lastWait>0){coreWait[at]+=all-lastWait;coreFrames[at]++;}
+            lastWait=all;
+        }
         if((sinceSpan+=whole)>=500){
             const double waits=queue();
             if(sinceWait>0) cores.judge(waits-sinceWait,sinceFrames);
@@ -172,6 +195,7 @@ public:
             queued=waits;fetched=gets;
             if(auto text=cores.busiest();!text.empty()) note(("Busiest threads, ms per second: "+text).c_str());
             note(line);
+            note(("Waiting by core: "+places()).c_str());
             worst=span=cpu=idle=outside=given=0;frames=0;
         }
     }

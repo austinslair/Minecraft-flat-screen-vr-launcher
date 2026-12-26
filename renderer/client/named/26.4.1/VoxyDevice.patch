@@ -89,7 +89,7 @@
      record Ready(RenderPipeline pipeline) implements BackendRenderPipeline {
          public boolean isClosed(){return false;}
          public void close(){}
-@@ -380,49 +400,38 @@
+@@ -380,49 +400,44 @@
      static final class Front extends com.mojang.renderpearl.frontend.FrontendGpuDevice {
          private final VoxyDevice device;
          private final Encoder encoder;
@@ -132,8 +132,14 @@
 -        }
 -        Front2(Pass pass,VoxyDevice device,RenderPassDescriptor want,Runnable done){
 -            super(pass,device,want.colorAttachments(),want.depthAttachment()!=null,done,area(want));
++        /** Several times a frame. A stream did the same for ten times the work. */
++        private static java.util.List<GpuTextureView> views(java.util.List<RenderPassDescriptor.Attachment> from){
++            var out=new GpuTextureView[from.size()];
++            for(int k=0;k<out.length;k++) out[k]=from.get(k).textureView();
++            return java.util.List.of(out);
++        }
 +        Front2(Pass pass,Front device,RenderPassDescriptor want,Runnable done){
-+            super(pass,device,want.layout(),done,want.renderArea(),want.attachments().stream().map(RenderPassDescriptor.Attachment::textureView).toList());
++            super(pass,device,want.layout(),done,want.renderArea(),views(want.attachments()));
              this.pass=pass;
          }
          @Override public void replay(int part,float[] move){pass.replay(part,move);}

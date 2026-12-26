@@ -3,6 +3,9 @@
 // still waited for a core half of the time. While somebody plays in a window, all other threads
 // of the game leave the two fastest cores alone. VR has priorities of its own.
 //
+// Only Java's compiler may use the second one. On four cores with everything else it got a quarter
+// of the time it wanted, and the game ran in slow code for minutes.
+//
 // The headset still moved the game's thread to the crowded cores now and then. Whether it should
 // stay on the two depends on what the system itself does there, which nobody can see from here. So
 // try both for a while, and take the one with less waiting.
@@ -48,7 +51,7 @@ class Cores {
         // It got the name and the priority of the game's thread.
         pthread_setname_np(pthread_self(),"Cores");
         setpriority(PRIO_PROCESS,int(syscall(SYS_gettid)),5);
-        cpu_set_t all,rest;
+        cpu_set_t all,rest,compilers;
         CPU_ZERO(&all);
         if(sched_getaffinity(0,sizeof(all),&all)) return;
         std::vector<std::pair<long,int>> order;
@@ -59,6 +62,8 @@ class Cores {
         CPU_ZERO(&quiet);
         const int spare=order.size()<6?1:2;
         for(int i=0;i<spare;i++) {CPU_CLR(order[i].second,&rest);CPU_SET(order[i].second,&quiet);}
+        compilers=rest;
+        if(spare>1) CPU_SET(order[1].second,&compilers);
         std::map<int,std::string> seen;
         bool now=false;
         for(int round=0;;round++){
@@ -66,7 +71,7 @@ class Cores {
             if(const bool want=wanted;want || now){
                 if(want!=now || round%40==0) seen.clear(); // Android may have moved them all.
                 now=want;
-                place(!now,now?rest:all,seen);
+                place(!now,now?rest:all,now?compilers:all,seen);
                 kept=now?spare:0;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
@@ -121,7 +126,7 @@ class Cores {
         most=text;
     }
     // Threads come and go. The driver's helpers carry the name of the thread that made them.
-    void place(bool free,const cpu_set_t& where,std::map<int,std::string>& seen){
+    void place(bool free,const cpu_set_t& where,const cpu_set_t& compilers,std::map<int,std::string>& seen){
         DIR* dir=opendir("/proc/self/task");
         if(!dir) return;
         std::map<int,std::string> found;
@@ -136,7 +141,10 @@ class Cores {
             std::fclose(file);
             found[id]=name;
             if(auto old=seen.find(id);old!=seen.end() && old->second==name) continue;
-            if(id!=drawer && (free || (id!=getpid() && std::strcmp(name,"Render thread")))) sched_setaffinity(id,sizeof(where),&where);
+            if(id!=drawer && (free || (id!=getpid() && std::strcmp(name,"Render thread")))) {
+                const bool compiler=!std::strncmp(name,"C1 Comp",7) || !std::strncmp(name,"C2 Comp",7);
+                sched_setaffinity(id,sizeof(where),compiler?&compilers:&where);
+            }
         }
         closedir(dir);
         seen.swap(found);
