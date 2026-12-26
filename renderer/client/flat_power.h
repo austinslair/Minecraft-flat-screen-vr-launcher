@@ -41,6 +41,8 @@ class FlatPower {
     }
     double started=0;
     bool busy=true;
+    double sinceWait=0,sinceSpan=0;
+    int sinceFrames=0;
     static double ms(Clock::duration d){return std::chrono::duration<double,std::milli>(d).count();}
     // This thread, and those that compile the game's code. A new screen runs slowly until they are done.
     static std::vector<int32_t> threads(){
@@ -148,18 +150,26 @@ public:
         shown=now;
         span+=whole;
         worst=std::max(worst,whole);
+        sinceFrames++;
+        if((sinceSpan+=whole)>=500){
+            const double waits=queue();
+            if(sinceWait>0) cores.judge(waits-sinceWait,sinceFrames);
+            sinceWait=waits;sinceSpan=0;sinceFrames=0;
+            if(!cores.said.empty()){note(cores.said.c_str());cores.said.clear();}
+        }
         if(++frames && span>=10000){
             int core=sched_getcpu();
             first(); // Coming back from VR may have changed it.
             cpu_set_t allowed;
             CPU_ZERO(&allowed);
-            const int count=sched_getaffinity(0,sizeof(allowed),&allowed)?0:CPU_COUNT(&allowed);
+            const int count=cores.total()?cores.total():sched_getaffinity(0,sizeof(allowed),&allowed)?0:CPU_COUNT(&allowed);
             const double waits=queue();
             const long gets=faults();
-            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f, waiting for a core %.1f (%d kept free). Slowest %.1f ms, core %d of %d at %ld MHz, priority %d, %ld fetches of memory, %s",
-                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,(waits-queued)/frames,cores.spared(),worst,core,count,clock(core),
+            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f, waiting for a core %.1f (%d kept free%s). Slowest %.1f ms, core %d of %d at %ld MHz, priority %d, %ld fetches of memory, %s",
+                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,(waits-queued)/frames,cores.spared(),cores.alone()?", staying there":"",worst,core,count,clock(core),
                 getpriority(PRIO_PROCESS,gettid()),gets-fetched,scene.c_str());
             queued=waits;fetched=gets;
+            if(auto text=cores.busiest();!text.empty()) note(("Busiest threads, ms per second: "+text).c_str());
             note(line);
             worst=span=cpu=idle=outside=0;frames=0;
         }
