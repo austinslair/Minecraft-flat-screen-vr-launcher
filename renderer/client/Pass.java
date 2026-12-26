@@ -126,6 +126,9 @@ final class Pass implements RenderPass, Echo.Player {
         return true;
     }
     private static boolean traded;
+    // Asked for with every change of pipeline, and a name is put together anew each time.
+    private static final Map<RenderPipeline,Boolean> TERRAIN=new IdentityHashMap<>();
+    private static boolean isTerrain(RenderPipeline p){return TERRAIN.computeIfAbsent(p,q->q.getLocation().toString().endsWith("/solid_terrain"));}
     private static VoxyDevice.Texture target(GpuTextureView v){
         if(v.isClosed()) throw new IllegalArgumentException("Invalid pass target");
         return (VoxyDevice.Texture)v.texture();
@@ -162,7 +165,7 @@ final class Pass implements RenderPass, Echo.Player {
     public void setPipeline(RenderPipeline p){
         check();
         pipeline=p;
-        if(!terrainPass && terrainFrames<60) terrainPass=p.getLocation().toString().endsWith("/solid_terrain");
+        if(!terrainPass && terrainFrames<60) terrainPass=isTerrain(p);
     }
     public void bindTexture(String name,GpuTextureView v,fzf sampler){
         check();

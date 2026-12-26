@@ -27,7 +27,7 @@
          check();
 +        var p=((VoxyDevice.Ready)made).pipeline();
          pipeline=p;
-         if(!terrainPass && terrainFrames<60) terrainPass=p.getLocation().toString().endsWith("/solid_terrain");
+         if(!terrainPass && terrainFrames<60) terrainPass=isTerrain(p);
      }
 @@ -249,7 +252,7 @@
          configure(id,pipeline);
