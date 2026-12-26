@@ -18,12 +18,18 @@ if [[ "$TARGET" == aarch64 ]]; then
     modern=(1.21.8 1.21.10)
     classic=(1.18.2 1.19.2 1.19.4 1.20.1 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5)
 fi
+# Several versions bring the same file at the same time. Each writes its own copy and puts it there in one go.
+share() {
+    cp "$1" "$2/.${1##*/}.$BASHPID"
+    mv -f "$2/.${1##*/}.$BASHPID" "$2/${1##*/}"
+}
+export -f share
 profile() {
     ready="$VOXY_READY/$2"
     mkdir -p "$3/assets/$2"
     if [[ -f "$ready/done" ]]; then
         cp "$ready"/*.{jar,txt} "$3/assets/$2/"
-        if [[ -f "$ready/runtime25.xz" ]]; then cp "$ready/runtime25.xz" "$3/assets/"; fi
+        if [[ -f "$ready/runtime25.xz" ]]; then share "$ready/runtime25.xz" "$3/assets"; fi
         echo "Kept profile $2"
         return
     fi
@@ -35,7 +41,7 @@ profile() {
     mkdir -p "$ready"
     cp "$3/assets/$2"/* "$ready/"
     # All versions from 26 on share it.
-    if [[ -f "build/gles-$2/assets/runtime25.xz" ]]; then cp "build/gles-$2/assets/runtime25.xz" "$ready/"; cp "$ready/runtime25.xz" "$3/assets/"; fi
+    if [[ -f "build/gles-$2/assets/runtime25.xz" ]]; then cp "build/gles-$2/assets/runtime25.xz" "$ready/"; share "$ready/runtime25.xz" "$3/assets"; fi
     touch "$ready/done"
 }
 export -f profile

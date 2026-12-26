@@ -345,13 +345,17 @@ for i in {1..64}; do
         snapshot
         adb exec-out screencap -p > world.png
         # Paste into the chat what the launcher copied.
+        # The emulator draws about one frame a second, so give each step a few of them.
         adb shell input keyevent 48
-        sleep 2
+        sleep 6
         adb shell input keycombination 113 50
-        sleep 2
+        sleep 6
         adb exec-out screencap -p > paste.png
         adb shell input keyevent 66
-        sleep 3
+        for wait in {1..15}; do
+          if game "cat logs/latest.log" | grep -q 'CHAT.*frompaste'; then break; fi
+          sleep 2
+        done
         game "cat logs/latest.log" | grep 'CHAT.*frompaste'
         # Reshape the running game, as dragging a window corner does.
         adb shell wm size 760x800
