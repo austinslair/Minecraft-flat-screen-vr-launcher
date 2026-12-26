@@ -248,6 +248,16 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             else mc.createWorldOpenFlows().openWorld(WORLD,()->{});
         });
         until("the world",200,()->mc.level!=null && mc.player!=null && mc.gui.screen()==null);
+        if(System.getProperty("bench.window")!=null){ // The same view with other numbers of lines: 480,1200
+            sleep(12);
+            for(String lines:System.getProperty("bench.window").split(",")){
+                int h=Integer.parseInt(lines);
+                mc.execute(()->org.lwjgl.glfw.GLFW.glfwSetWindowSize(mc.getWindow().handle(),(h*8+4)/5,h));
+                sleep(5);
+                picture("window"+h);
+            }
+            return;
+        }
         phase("arrive");
         if(Boolean.getBoolean("bench.pause")){ // For mods that change the pause menu.
             sleep(3);
