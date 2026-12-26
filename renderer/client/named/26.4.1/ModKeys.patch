@@ -1,0 +1,9 @@
+--- a/ModKeys.java
++++ b/ModKeys.java
+@@ -122,4 +122,4 @@
+     }
+-    private static boolean shown(net.minecraft.client.gui.components.AbstractWidget widget){return widget.visible;}
+-    private static void show(net.minecraft.client.gui.components.AbstractWidget widget,boolean on){widget.visible=on;}
++    private static boolean shown(net.minecraft.client.gui.components.AbstractWidget widget){return widget.isVisible();}
++    private static void show(net.minecraft.client.gui.components.AbstractWidget widget,boolean on){widget.setVisible(on);}
+ }

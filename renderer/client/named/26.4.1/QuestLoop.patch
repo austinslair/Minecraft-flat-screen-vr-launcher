@@ -23,20 +23,20 @@
                  boolean old=advance;
                  inLoadingTick=true;
                  advance=delta;
-@@ -443,11 +445,11 @@
+@@ -443,5 +445,5 @@
                      QuestProvider.clearControls();
                      FRAME.invalidate();
                  }
 -                VRState.VR_ENABLED=false;
 +                if(VR) VRState.VR_ENABLED=false;
                  boolean playing=loaded; // Loading also restores the saved setting.
-                 invoke();
+@@ -453,5 +455,5 @@
+                 sort(OWN_TIME.getCurrentThreadCpuTime()-begin);
                  // The title screen button and the hotkey write this field directly.
 -                if(VRState.VR_ENABLED){
 +                if(VR && VRState.VR_ENABLED){
                      VRState.VR_ENABLED=false;
                      if(playing) Gles.requestVr(true);
-                 }
 @@ -494,6 +496,7 @@
          try{return loadingPairs();}finally{keepState(true);}
      }

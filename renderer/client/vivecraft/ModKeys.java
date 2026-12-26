@@ -89,10 +89,10 @@ final class ModKeys {
         return GuiRadial.createButton(words,press,0,x,y+(int)(parts*(parts<14?5.5f:5f)));
     }
     private void open(class_310 game,class_437 screen){
-        for(var old:list) old.field_22764=false;
+        for(var old:list) show(old,false);
         list.clear();
-        if(hidden.isEmpty()) for(var child:screen.method_25396()) if(child instanceof class_339 widget && widget.field_22764){
-            widget.field_22764=false;
+        if(hidden.isEmpty()) for(var child:screen.method_25396()) if(child instanceof class_339 widget && shown(widget)){
+            show(widget,false);
             hidden.add(widget);
         }
         var keys=keys(game);
@@ -115,9 +115,11 @@ final class ModKeys {
         list.add(button);
     }
     private void close(){
-        for(var line:list) line.field_22764=false;
-        for(var widget:hidden) widget.field_22764=true;
+        for(var line:list) show(line,false);
+        for(var widget:hidden) show(widget,true);
         list.clear();hidden.clear();
         page=0;
     }
+    private static boolean shown(class_339 widget){return widget.field_22764;}
+    private static void show(class_339 widget,boolean on){widget.field_22764=on;}
 }

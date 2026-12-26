@@ -113,12 +113,13 @@ public final class QuestLoop {
         return text.toString();
     }
     // A headset is much slower than the machines that test this, and in other places. So once in a
-    // VR session, look 25 times a second for 40 seconds at what the game's thread is doing.
+    // session, look 25 times a second for 40 seconds at what the game's thread is doing.
     private static boolean watched;
     private static void watch(){
-        if(watched || !smoothing || !FRAME.valid() || System.nanoTime()-joined<Integer.getInteger("voxy.watchAfter",35)*1_000_000_000L) return;
+        if(watched || !smoothing || System.nanoTime()-joined<Integer.getInteger("voxy.watchAfter",35)*1_000_000_000L) return;
         watched=true;
         Thread seen=renderer;
+        var log=java.nio.file.Path.of(FRAME.valid()?"openxr.log":"window.log"); // Both are in the exported log.
         var thread=new Thread(()->{
             var own=new java.util.HashMap<String,Integer>();
             var all=new java.util.HashMap<String,Integer>();
@@ -129,7 +130,7 @@ public final class QuestLoop {
                     if(!smoothing) continue;
                     var stack=seen.getStackTrace();
                     if(stack.length==0) continue;
-                    if(stack[0].getMethodName().equals("xrFrame")){idle++;continue;} // Waiting for the next frame, or handing one over.
+                    if(stack[0].getMethodName().matches("xrFrame|present|park|sleep.*")){idle++;continue;} // Waiting for the next frame, or handing one over.
                     looks++;
                     own.merge(name(stack[0]),1,Integer::sum);
                     var once=new java.util.HashSet<String>();
@@ -140,10 +141,10 @@ public final class QuestLoop {
                 list(text,own,looks,30);
                 text.append("With all it calls:\n");
                 list(text,all,looks,90);
-                java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),text,
+                java.nio.file.Files.writeString(log,text,
                     java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
             }catch(Throwable stop){System.err.println("VoxyClient watch: "+stop);
-                try{java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),"The look at the game's thread ended with "+stop+"\n",
+                try{java.nio.file.Files.writeString(log,"The look at the game's thread ended with "+stop+"\n",
                     java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);}catch(java.io.IOException ignored){}
             }
         },"Watch");
@@ -154,9 +155,10 @@ public final class QuestLoop {
     // game's thread was doing just then, for the first few of a session.
     private static boolean guarded;
     private static void guard(){
-        if(guarded || !smoothing || !FRAME.valid()) return;
+        if(guarded || !smoothing) return;
         guarded=true;
         Thread seen=renderer;
+        var log=java.nio.file.Path.of(FRAME.valid()?"openxr.log":"window.log"); // Both are in the exported log.
         var thread=new Thread(()->{
             long last=0;
             int notes=0,looks=0;
@@ -176,7 +178,7 @@ public final class QuestLoop {
                         if(n++==22) break;
                         text.append(n==1?" ":" < ").append(name(at));
                     }
-                    java.nio.file.Files.writeString(java.nio.file.Path.of("openxr.log"),text+"\n",
+                    java.nio.file.Files.writeString(log,text+"\n",
                         java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
                 }
             }catch(InterruptedException | java.io.IOException | RuntimeException stop){}
