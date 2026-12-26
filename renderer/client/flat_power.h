@@ -12,6 +12,7 @@
 #include <vector>
 #include <dirent.h>
 #include <sched.h>
+#include <sys/resource.h>
 #include <dlfcn.h>
 #include <unistd.h>
 #include <android/log.h>
@@ -54,6 +55,24 @@ class FlatPower {
         closedir(dir);
         return ids;
     }
+    // VR gets the headset's own priority for this thread, a window does not. Without any, it waited
+    // for a free core for longer than it worked. By its number, for its name may not have arrived.
+    static void first(){setpriority(PRIO_PROCESS,gettid(),-10);}
+    // How long this thread was ready to go on while others had the cores, in ms, and how often it
+    // waited for memory that had been put away.
+    double queued=0;
+    long fetched=0;
+    static double queue(){
+        char path[64];
+        double run=0,wait=0;
+        std::snprintf(path,sizeof(path),"/proc/self/task/%d/schedstat",gettid());
+        if(auto file=std::fopen(path,"r")){
+            if(std::fscanf(file,"%lf %lf",&run,&wait)!=2) wait=0;
+            std::fclose(file);
+        }
+        return wait/1e6;
+    }
+    static long faults(){rusage use{};getrusage(RUSAGE_THREAD,&use);return use.ru_majflt;}
     static long clock(int core){
         char path[96];
         long khz=0;
@@ -66,6 +85,8 @@ class FlatPower {
     }
     void open(){
         ready=true;
+        first();
+        queued=queue();fetched=faults();
         library=dlopen("libandroid.so",RTLD_NOW);
         if(!library) return;
         setRate=reinterpret_cast<decltype(setRate)>(dlsym(library,"ANativeWindow_setFrameRate"));
@@ -96,7 +117,7 @@ public:
     /** Right before a frame goes to the window. */
     void finish(ANativeWindow* window,int width,int height){
         if(!ready) open();
-        char line[400];
+        char line[520];
         if(window!=asked){
             asked=window;
             int rate=setRate?setRate(window,120.f,0):-1;
@@ -119,8 +140,16 @@ public:
         worst=std::max(worst,whole);
         if(++frames && span>=10000){
             int core=sched_getcpu();
-            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f. Slowest %.1f ms, core %d at %ld MHz, %s",
-                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,worst,core,clock(core),scene.c_str());
+            first(); // Coming back from VR may have changed it.
+            cpu_set_t allowed;
+            CPU_ZERO(&allowed);
+            const int cores=sched_getaffinity(0,sizeof(allowed),&allowed)?0:CPU_COUNT(&allowed);
+            const double waits=queue();
+            const long gets=faults();
+            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f, waiting for a core %.1f. Slowest %.1f ms, core %d of %d at %ld MHz, priority %d, %ld fetches of memory, %s",
+                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,(waits-queued)/frames,worst,core,cores,clock(core),
+                getpriority(PRIO_PROCESS,gettid()),gets-fetched,scene.c_str());
+            queued=waits;fetched=gets;
             note(line);
             worst=span=cpu=idle=outside=0;frames=0;
         }

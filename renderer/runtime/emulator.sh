@@ -366,6 +366,9 @@ for i in {1..64}; do
         adb logcat -d -s VoxyWindow:I | grep -q 'Mouse lock true'
         game "cat window.log"
         game "cat window.log" | grep -q "frame limit .*playing"
+        # The game's thread has to come before those that load chunks and compile.
+        game "cat window.log" | grep -q "priority -10, .*playing"
+        adb shell "run-as dev.voxyquest.voxygles sh -c 'for t in /proc/\$(pidof dev.voxyquest.voxygles:openjdk)/task/*; do echo \$(cat \$t/comm; cut -d\" \" -f19 \$t/stat); done'" | sort | uniq -c | sort -rn | head -40 || true
         adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
         look 0 0 vr-world.png
         look -40 0 vr-world-down.png

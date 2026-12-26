@@ -7,7 +7,11 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <cerrno>
+#include <algorithm>
 #include <dirent.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <sys/resource.h>
 #include <thread>
 
@@ -30,6 +34,18 @@ constexpr Rule RULES[]={
     {"ColoredLight",6},     // The mod of that name spreads the colours of its lights over the world.
     {"Download-",8},
 };
+// Not every system lets an app put a thread in front. Then all the others step back as far.
+inline int behind(){
+    static const int by=[]{
+        const int self=int(syscall(SYS_gettid)),own=getpriority(PRIO_PROCESS,self);
+        errno=0;
+        const bool may=!setpriority(PRIO_PROCESS,self,RULES[0].nice) && getpriority(PRIO_PROCESS,self)==RULES[0].nice;
+        setpriority(PRIO_PROCESS,self,own);
+        return may?0:-RULES[0].nice;
+    }();
+    return by;
+}
+inline void put(int id,int nice){setpriority(PRIO_PROCESS,id,std::min(19,nice+behind()));}
 inline const Rule* find(const char* name){
     for(auto& rule:RULES) if(!std::strncmp(name,rule.prefix,std::strlen(rule.prefix))) return &rule;
     return nullptr;
@@ -51,10 +67,10 @@ inline void scan(std::map<int,std::string>& seen){
         now[id]=name;
         auto old=seen.find(id);
         if(old!=seen.end() && old->second==name) continue;
-        if(auto* rule=find(name)) setpriority(PRIO_PROCESS,id,rule->nice);
+        if(auto* rule=find(name)) put(id,rule->nice);
         // A thread starts with the priority of the one that made it. Network, sound and mod
         // threads made by the render thread would compete with it. Android has its own RenderThread.
-        else if(std::strcmp(name,"RenderThread") && getpriority(PRIO_PROCESS,id)==RULES[0].nice) setpriority(PRIO_PROCESS,id,0);
+        else if(!behind() && std::strcmp(name,"RenderThread") && getpriority(PRIO_PROCESS,id)==RULES[0].nice) setpriority(PRIO_PROCESS,id,0);
     }
     closedir(dir);
     seen.swap(now);
