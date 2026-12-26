@@ -198,6 +198,7 @@ public final class ClientEntry {
                 time("Mods: "+String.join(", ",jars.map(p->p.getFileName().toString()).filter(n->n.endsWith(".jar")).sorted().limit(80).toList())
                     +(resting.isEmpty()?"":". Resting: "+String.join(", ",resting)));
             }
+            if(Boolean.getBoolean("voxy.quick")) time("Quick compiler, for playing in a window");
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
             stage(Files.isRegularFile(vivecraft)?"Starting Fabric Loader with Vivecraft 1.3.19":"Starting Fabric Loader");
             var main=Class.forName("net.fabricmc.loader.impl.launch.knot.KnotClient").getMethod("main",String[].class);

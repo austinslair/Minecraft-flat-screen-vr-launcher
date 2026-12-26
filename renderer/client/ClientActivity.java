@@ -547,6 +547,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         overlay.setVisibility(android.view.View.GONE);
         cover.setVisibility(android.view.View.VISIBLE);
         request.getData().putString("voxyVersion",version);
+        request.getData().putBoolean("window",!autoVr); // See host.cpp.
         if(session!=null){
             request.getData().putStringArray("instanceSession",session);
             session=null;

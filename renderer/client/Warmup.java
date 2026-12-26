@@ -15,6 +15,7 @@ final class Warmup {
     private Warmup(){}
 
     static void begin(){
+        if(Boolean.getBoolean("voxy.quick")) return; // It never goes further then. See host.cpp.
         try{
             // Instrumentation can add a jar for this, but that crashes on Android.
             Class<?> unsafe=Class.forName("jdk.internal.misc.Unsafe");

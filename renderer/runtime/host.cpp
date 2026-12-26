@@ -138,6 +138,13 @@ string launch(const string& root,const string& home,const string& natives,std::v
         "-XX:-UseTypeSpeculation","-XX:TypeProfileLevel=0","-XX:-UseProfiledLoopPredicate",
         "-XX:Tier4InvocationThreshold=15000","-XX:Tier4MinInvocationThreshold=2000","-XX:Tier4CompileThreshold=40000"};
     for(auto& option:startup) flags.push_back({option.data(),nullptr});
+    // In a window the headset leaves few cores. Java's thorough compiler got half of one, and after
+    // five minutes most code still ran in the slow form that only collects facts for it. Its quick
+    // compiler is done with everything within seconds. That code is a little slower than the
+    // finished one, but two to three times faster than what ran all that time. In VR the thorough
+    // one gets its turn, and the game needs its code there.
+    string quick[]={"-XX:TieredStopAtLevel=1","-XX:CICompilerCount=2","-Dvoxy.quick=true"};
+    if(auto window=std::getenv("VOXY_WINDOW");window && *window=='1') for(auto& option:quick) flags.push_back({option.data(),nullptr});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;

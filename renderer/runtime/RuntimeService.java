@@ -224,6 +224,8 @@ public final class RuntimeService extends Service {
             started = true;
             screen=ui;
             String version=message.getData().getString("voxyVersion");
+            try{android.system.Os.setenv("VOXY_WINDOW",message.getData().getBoolean("window")?"1":"0",true);}
+            catch(android.system.ErrnoException usual){}
             if(version!=null && !version.equals(Home.BASE) && Home.kind(version)>=0) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");
             String[] session=message.getData().getStringArray("instanceSession");
