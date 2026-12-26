@@ -259,6 +259,38 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             return;
         }
         phase("arrive");
+        if(Boolean.getBoolean("bench.radial")){ // Vivecraft's round menu: its own picture, and how it looks from the left eye.
+            sleep(9);
+            Class<?> menu=Class.forName("org.vivecraft.client_vr.gameplay.screenhandlers.RadialHandler"),side=Class.forName("org.vivecraft.client_vr.provider.ControllerType");
+            Object holder=Class.forName("org.vivecraft.client_vr.ClientDataHolderVR").getMethod("getInstance").invoke(null),settings=holder.getClass().getField("vrSettings").get(holder);
+            settings.getClass().getField("radialModeHold").set(settings,Boolean.getBoolean("bench.hold"));
+            // The button is held, the hand turns to one of the entries, and the button comes up again.
+            Path hands=Path.of("hands");
+            int key=Integer.getInteger("bench.key",6);
+            String aim=System.getProperty("bench.aim","16 -14 17 4");
+            Files.writeString(hands,key+" 1");
+            for(int i=0;i<3;i++){
+                sleep(i==0?.15:1);
+                if(i==1) Files.writeString(hands,key+" 1 "+aim);
+                if(i==1) sleep(.5);
+                System.err.println("Bench: round menu shown "+menu.getMethod("isShowing").invoke(null)+", at "+menu.getField("POS_ROOM").get(null)+", "+settings.getClass().getField("vrRadialButtons").get(settings)+" buttons");
+                picture("radial"+i);
+                int now=i;
+                mc.execute(()->{try{
+                    var target=(com.mojang.blaze3d.pipeline.RenderTarget)menu.getField("FRAMEBUFFER").get(null);
+                    net.minecraft.client.Screenshot.takeScreenshot(target,image->{try(image){image.writeToFile(Path.of("radialpanel"+now+".png"));}catch(java.io.IOException e){e.printStackTrace();}});
+                }catch(ReflectiveOperationException e){e.printStackTrace();}});
+            }
+            Files.writeString(hands,aim);
+            for(int i=0;i<4;i++){
+                sleep(.5);
+                System.err.println("Bench: after the round menu it shows "+menu.getMethod("isShowing").invoke(null)+", turned "+settings.getClass().getField("worldRotation").get(settings)+", screen "+mc.gui.screen());
+                picture("radialafter"+i);
+            }
+            Files.delete(hands);
+            sleep(1);
+            return;
+        }
         if(Boolean.getBoolean("bench.pause")){ // For mods that change the pause menu.
             sleep(3);
             mc.execute(()->mc.pauseGame(false));

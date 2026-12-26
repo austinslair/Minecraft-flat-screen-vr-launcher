@@ -134,7 +134,15 @@ static bool benchFrame(JNIEnv* env){
         pose(eye,i?.032f:-.032f,1.62f+lift,0,q);
         eye[7]=i?-.7f:-.8f;eye[8]=i?.8f:.7f;eye[9]=-.85f;eye[10]=.75f;
     }
-    const float level[]={0,sy,0,cy},handle[]={cy*.3827f,sy*.9239f,-sy*.3827f,cy*.9239f};
+    // A file with "slot value" pairs holds buttons down. Slots 16 and 17 turn the hands left and up, in degrees.
+    float input[18]={1};
+    if(FILE* file=std::fopen("hands","r")){
+        int slot;float value;
+        while(std::fscanf(file,"%d %f",&slot,&value)==2) if(slot>0 && slot<18) input[slot]=value;
+        std::fclose(file);
+    }
+    const float hy=(2*yaw*rad+input[16]*2*rad)/2,hp=input[17]*rad;
+    const float level[]={std::cos(hy)*std::sin(hp),std::sin(hy)*std::cos(hp),-std::sin(hy)*std::sin(hp),std::cos(hy)*std::cos(hp)},handle[]={cy*.3827f,sy*.9239f,-sy*.3827f,cy*.9239f};
     for(int i=0;i<4;i++){
         data[29+i*8]=1;
         pose(data+30+i*8,i%2?-.2f:.2f,1.25f,0,i<2?level:handle);
@@ -142,7 +150,6 @@ static bool benchFrame(JNIEnv* env){
         data[32+i*8]-=.35f*std::cos(2*yaw*rad);
     }
     benchPending=true;
-    float input[16]={1};
     static jmethodID draw=nullptr;
     if(!draw){
         auto found=env->FindClass("dev/voxyquest/runtime/QuestLoop");

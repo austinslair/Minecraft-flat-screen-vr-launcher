@@ -97,9 +97,12 @@ final class TouchInput {
             down=pressed;
             write(active,origin,x,y);
         }
+        /** The round menu is open for as long as its button is down. On a trigger or a grip it lost
+         * that button to the menu's own controls at once, and so shut in the moment it opened. */
+        boolean kept(){return sent && action.name.endsWith("/vivecraft.key.radialMenu") && RadialHandler.isShowing();}
         void dispatch(boolean ignore,long now){
             select();
-            boolean enabled=action.isActive() && (action.isButtonPressed() || event.equals("scroll")) && action.isEnabled();
+            boolean enabled=action.isActive() && (action.isButtonPressed() || event.equals("scroll")) && (action.isEnabled() || kept());
             if(event.equals("scroll")){
                 float y=action.getAxis2D(false).y();
                 if(!enabled || Math.abs(y)<.5f) nextScroll=0;
