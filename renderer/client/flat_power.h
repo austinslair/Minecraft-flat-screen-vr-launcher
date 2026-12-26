@@ -16,6 +16,7 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include <android/log.h>
+#include "cores.h"
 namespace {
 class FlatPower {
     using Clock=std::chrono::steady_clock;
@@ -31,6 +32,7 @@ class FlatPower {
     double worst=0,span=0,cpu=0,idle=0,outside=0,waited=0;
     int frames=0;
     std::string scene;
+    Cores cores;
     Clock::time_point entered;
     static double spent(){
         timespec t{};
@@ -38,6 +40,7 @@ class FlatPower {
         return t.tv_sec*1e3+t.tv_nsec/1e6;
     }
     double started=0;
+    bool busy=true;
     static double ms(Clock::duration d){return std::chrono::duration<double,std::milli>(d).count();}
     // This thread, and those that compile the game's code. A new screen runs slowly until they are done.
     static std::vector<int32_t> threads(){
@@ -111,7 +114,14 @@ class FlatPower {
 public:
     /** Minecraft held the frame back itself, for its frame limit. */
     void rest(double time){waited+=time;}
-    void show(std::string name){scene=std::move(name);}
+    void show(std::string name){
+        scene=std::move(name);
+        // A loading screen is over sooner with every core.
+        busy=scene.find("oading")!=std::string::npos || scene.find("Progress")!=std::string::npos || scene.find("Connect")!=std::string::npos;
+        if(running) cores.keep(!busy);
+    }
+    /** The benchmark has a window of its own. */
+    void window(){running=true;}
     /** The frame is drawn. What follows until begin is the window's share. */
     void enter(){entered=Clock::now();}
     /** Right before a frame goes to the window. */
@@ -143,11 +153,11 @@ public:
             first(); // Coming back from VR may have changed it.
             cpu_set_t allowed;
             CPU_ZERO(&allowed);
-            const int cores=sched_getaffinity(0,sizeof(allowed),&allowed)?0:CPU_COUNT(&allowed);
+            const int count=sched_getaffinity(0,sizeof(allowed),&allowed)?0:CPU_COUNT(&allowed);
             const double waits=queue();
             const long gets=faults();
-            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f, waiting for a core %.1f. Slowest %.1f ms, core %d of %d at %ld MHz, priority %d, %ld fetches of memory, %s",
-                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,(waits-queued)/frames,worst,core,cores,clock(core),
+            std::snprintf(line,sizeof(line),"%.1f frames/s, %dx%d, frame %.1f ms: CPU %.1f, frame limit %.1f, window %.1f, waiting for a core %.1f (%d kept free). Slowest %.1f ms, core %d of %d at %ld MHz, priority %d, %ld fetches of memory, %s",
+                frames*1000/span,width,height,span/frames,cpu/frames,idle/frames,outside/frames,(waits-queued)/frames,cores.spared(),worst,core,count,clock(core),
                 getpriority(PRIO_PROCESS,gettid()),gets-fetched,scene.c_str());
             queued=waits;fetched=gets;
             note(line);
@@ -164,6 +174,6 @@ public:
         running=true;
     }
     /** The window is hidden or VR draws. That time is no frame. */
-    void pause(){running=false;}
+    void pause(){running=false;cores.keep(false);}
 };
 }

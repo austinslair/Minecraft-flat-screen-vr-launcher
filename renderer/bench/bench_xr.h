@@ -173,6 +173,7 @@ JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv* env,jclass loop){
 namespace {
 bool benchWindowFrame(GLuint texture,int width,int height){
     if(!benchFlat || !simulating) return false;
+    if(!std::getenv("BENCH_SHARED")) flatPower.window(); // Otherwise all threads share all cores.
     if(benchStart){glFlush();benchRow();}
     if(FILE* ask=std::fopen("picture","r")){
         std::fclose(ask);
