@@ -11,7 +11,8 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 bench="${BENCH:?Set BENCH to a working directory}"
 jdk="${VOXY_JDK25:-/usr/lib/jvm/java-25-openjdk-amd64}"
-profile="$repo/build/gles-26.3"
+version="${BENCH_VERSION:-26.3}" # Only 26.3 has VR.
+profile="$repo/build/gles-$version"
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 native() {
     mkdir -p "$bench/jni" "$bench/natives"
@@ -21,7 +22,7 @@ native() {
         "$repo"/renderer/client/{gpu,glbridge}.cpp -lEGL -lGLESv2 -ldl -Wl,--no-undefined -o "$bench/natives/libvoxygpu.so"
 }
 java_() {
-    [[ -n "${BENCH_QUICK:-}" ]] || (cd "$repo" && rm -rf "$profile"/{classes,source,vivecraft} && VOXY_RUNTIME="$bench/java25" python3 renderer/client/named.py 26.3 x86_64 > "$bench/profile.log" 2>&1) || { tail -30 "$bench/profile.log"; exit 1; }
+    [[ -n "${BENCH_QUICK:-}" ]] || (cd "$repo" && rm -rf "$profile"/{classes,source,vivecraft} && VOXY_RUNTIME="$bench/java25" python3 renderer/client/named.py "$version" x86_64 > "$bench/profile.log" 2>&1) || { tail -30 "$bench/profile.log"; exit 1; }
     ln -sfn "$profile/client.jar" "$bench/client.jar"
     ln -sfn "$profile/libraries" "$bench/libraries"
     mkdir -p "$bench/classes" "$bench/mod"

@@ -156,6 +156,13 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
         }
         System.err.println("Bench: no mod asked for a file");
     }
+    private static void send(String events) throws Exception {
+        Path file=Path.of("events"),next=Path.of("events.next");
+        Files.writeString(next,events);
+        Files.move(next,file);
+        for(int i=0;i<200 && Files.exists(file);i++) sleep(.02);
+        sleep(.05);
+    }
     private void clicks() throws Exception {
         // Points and clicks like a hand does: places on a screen of 1280 by 720, one after the other.
         // With a third number it scrolls there instead, like the stick does.
@@ -269,6 +276,31 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             picture("glass");
             sleep(1);
             System.err.println("Bench: only glass was drawn");
+            return;
+        }
+        if(System.getProperty("bench.input")!=null){ // What a mouse and a keyboard on the headset send, in a window.
+            say("gamemode creative");
+            sleep(1);
+            int shot=0;
+            for(String at:System.getProperty("bench.input").split(";")){
+                if(at.startsWith("type:")) for(char c:at.substring(5).toCharArray()){
+                    int key=Character.toUpperCase(c);
+                    send("3 "+key+" 0\n6 "+(c>>12)+" "+(c&4095)+"\n");
+                    send("4 "+key+" 0\n");
+                }else if(at.startsWith("key:")){send("3 "+at.substring(4)+" 0\n");send("4 "+at.substring(4)+" 0\n");}
+                else send(at.replace(',',' ')+"\n"); // Action, x and y as they are.
+                if(at.startsWith("type:") || at.startsWith("key:") || at.startsWith("8,") || at.startsWith("2,")){
+                    sleep(.6);
+                    picture("input"+shot);
+                    int now=shot++;
+                    mc.execute(()->{
+                        var screen=mc.gui.screen();
+                        System.err.println("Bench: input"+now+" after "+at+": "+(screen==null?null:screen.getClass().getSimpleName()+", focus "+screen.getFocused())+", pointer "+mc.mouseHandler.xpos()+","+mc.mouseHandler.ypos()
+                            +(screen instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen s?", "+s.getMenu().items.size()+" blocks":""));
+                    });
+                }
+            }
+            sleep(1);
             return;
         }
         if(Boolean.getBoolean("bench.search")){ // Looking for a block in the creative inventory, with the keys Vivecraft's own keyboard sends.

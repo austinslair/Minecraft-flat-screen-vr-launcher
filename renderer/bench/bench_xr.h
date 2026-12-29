@@ -178,10 +178,18 @@ JNIEXPORT jboolean JNICALL GPU(loadingFrame)(JNIEnv* env,jclass loop){
 }
 }
 namespace {
+extern "C" void Java_dev_voxyquest_runtime_RuntimeService_enqueuePointer(JNIEnv*,jclass,jint,jint,jint);
 bool benchWindowFrame(GLuint texture,int width,int height){
     if(!benchFlat || !simulating) return false;
     if(!std::getenv("BENCH_SHARED")) flatPower.window(); // Otherwise all threads share all cores.
     if(benchStart){glFlush();benchRow();}
+    // Lines of three numbers: what ClientActivity sends for the mouse and the keyboard.
+    if(FILE* file=std::fopen("events","r")){
+        int action,x,y;
+        while(std::fscanf(file,"%d %d %d",&action,&x,&y)==3) Java_dev_voxyquest_runtime_RuntimeService_enqueuePointer(nullptr,nullptr,action,x,y);
+        std::fclose(file);
+        std::remove("events");
+    }
     if(FILE* ask=std::fopen("picture","r")){
         std::fclose(ask);
         GLuint from=0;

@@ -594,10 +594,45 @@ public final class QuestLoop {
                     for(int i=0;i<3;i+=2) if(with[i]==null && kinds[i].isAssignableFrom(own.getReturnType())) with[i]=own.invoke(level);
                 if(with[0]==null || with[2]==null) return;
                 build.setAccessible(true);
-                build.invoke(null,with);
+                if(!(boolean)build.invoke(null,with)) return;
+                try{index(game,build.getDeclaringClass(),kinds[2],with[2]);}
+                catch(ReflectiveOperationException | RuntimeException other){
+                    // Forget the lists, so that the inventory makes both itself.
+                    for(var known:build.getDeclaringClass().getDeclaredFields())
+                        if(java.lang.reflect.Modifier.isStatic(known.getModifiers()) && !java.lang.reflect.Modifier.isFinal(known.getModifiers()) && !known.getType().isPrimitive()){
+                            known.setAccessible(true);
+                            known.set(null,null);
+                        }
+                    System.err.println("VoxyClient inventory: "+other);
+                }
                 return;
             }
         }catch(ReflectiveOperationException | RuntimeException older){} // Then it happens when the inventory opens.
+    }
+    // Since 1.20.5 the inventory makes the index for its search field only when it also made the lists.
+    // Without this every search found nothing. Older versions do it together with the lists.
+    private static void index(net.minecraft.class_310 game,Class<?> tabs,Class<?> made,Object of) throws ReflectiveOperationException {
+        Object connection=game.method_1562();
+        for(var own:connection.getClass().getMethods()) if(own.getParameterCount()==0){
+            Method names=null,tags=null;
+            for(var m:own.getReturnType().getMethods()) if(m.getReturnType()==void.class){
+                var takes=m.getParameterTypes();
+                if(takes.length==2 && takes[0]==made && takes[1]==java.util.List.class) names=m;
+                if(takes.length==1 && takes[0]==java.util.List.class) tags=m;
+            }
+            if(names==null || tags==null) continue;
+            java.util.Collection<?> all=java.util.List.of(); // The tab with the search field has the most.
+            for(var tab:tabs.getMethods()) if(tab.getParameterCount()==0 && tab.getReturnType()==net.minecraft.class_1761.class)
+                for(var list:net.minecraft.class_1761.class.getMethods()) if(list.getParameterCount()==0 && list.getReturnType()==java.util.Collection.class){
+                    var found=(java.util.Collection<?>)list.invoke(tab.invoke(null));
+                    if(found.size()>all.size()) all=found;
+                }
+            if(all.isEmpty()) throw new IllegalStateException("No items to search");
+            Object trees=own.invoke(connection);
+            names.invoke(trees,of,java.util.List.copyOf(all));
+            tags.invoke(trees,java.util.List.copyOf(all));
+            return;
+        }
     }
     // Reading a world's data takes seconds, and the game's own thread only waited for it. In the
     // headset the picture stood still. Go on drawing meanwhile, as the game does while the server starts.
