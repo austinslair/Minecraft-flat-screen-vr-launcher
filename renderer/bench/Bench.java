@@ -271,6 +271,26 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             System.err.println("Bench: only glass was drawn");
             return;
         }
+        if(Boolean.getBoolean("bench.search")){ // Looking for a block in the creative inventory, with the keys Vivecraft's own keyboard sends.
+            say("gamemode creative");
+            sleep(2);
+            mc.execute(()->mc.gui.setScreen(new net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen(mc.player,mc.player.connection.enabledFeatures(),true)));
+            sleep(2);
+            panel("search0");
+            clicks();
+            Class<?> keyboard=Class.forName("org.vivecraft.client_vr.gameplay.screenhandlers.KeyboardHandler"),keys=Class.forName("org.vivecraft.client_vr.provider.InputSimulator");
+            System.err.println("Bench: keyboard shown "+keyboard.getField("SHOWING").get(null));
+            picture("searchroom");
+            for(char c:"stone".toCharArray()){
+                mc.execute(()->{try{keys.getMethod("typeChar",char.class).invoke(null,c);}catch(ReflectiveOperationException e){e.printStackTrace();}});
+                sleep(.3);
+            }
+            sleep(1);
+            panel("search1");
+            mc.execute(()->{if(mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen s) System.err.println("Bench: "+s.getMenu().items.size()+" blocks found");});
+            sleep(1);
+            return;
+        }
         if(Boolean.getBoolean("bench.radial")){ // Vivecraft's round menu: its own picture, and how it looks from the left eye.
             sleep(9);
             Class<?> menu=Class.forName("org.vivecraft.client_vr.gameplay.screenhandlers.RadialHandler"),side=Class.forName("org.vivecraft.client_vr.provider.ControllerType");
