@@ -259,6 +259,18 @@ public final class Bench implements net.fabricmc.api.ClientModInitializer {
             return;
         }
         phase("arrive");
+        if(Boolean.getBoolean("bench.glass")){ // Nothing in sight but one see-through block, so no layer needs the shared indices.
+            say("gamemode spectator");
+            mc.execute(()->mc.options.renderDistance().set(2));
+            say("tp @s 0.5 300 0.5");
+            sleep(3);
+            say("fill 8 300 -1 8 302 1 light_blue_stained_glass");
+            sleep(4);
+            picture("glass");
+            sleep(1);
+            System.err.println("Bench: only glass was drawn");
+            return;
+        }
         if(Boolean.getBoolean("bench.radial")){ // Vivecraft's round menu: its own picture, and how it looks from the left eye.
             sleep(9);
             Class<?> menu=Class.forName("org.vivecraft.client_vr.gameplay.screenhandlers.RadialHandler"),side=Class.forName("org.vivecraft.client_vr.provider.ControllerType");

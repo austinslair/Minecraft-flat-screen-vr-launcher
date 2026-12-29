@@ -516,7 +516,7 @@ final class Pass implements RenderPass, Echo.Player {
         if(!(context instanceof GpuBufferSlice[] common) || common.length==0) return false;
         String name=program.sectionOffset?"DynamicTransforms":"ChunkSection";
         inWorld=true;
-        int sharedId=whole(shared);
+        int sharedId=shared==null?0:whole(shared); // None when all sections in view bring their own.
         if(s.packedSize>0 && s.packedSize==count*9 && s.packedChanges==SectionDraws.changes && s.packedIndex==sharedId && s.packedReversed==s.reversed){
             uniforms.put(name,common[0]);
             return submit(program,s.packed,s.packedSize,s.ordered,s.packedId);
