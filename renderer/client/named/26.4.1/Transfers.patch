@@ -1,6 +1,6 @@
 --- a/Transfers.java
 +++ b/Transfers.java
-@@ -351,12 +351,16 @@
+@@ -352,12 +352,27 @@
      Pass pass;
      public RenderPassBackend createRenderPass(RenderPassDescriptor want){
          gl.check();
@@ -17,12 +17,23 @@
          var clear=color.clearValue();
 -        return pass=new Pass(this,gl,programs,want.label(),color.textureView(),clear.isPresent()?OptionalInt.of(argb(clear.get())):OptionalInt.empty(),
 -            depth==null?null:depth.textureView(),depth==null?OptionalDouble.empty():depth.clearValue(),want.renderArea());
++        var area=want.renderArea();
++        if(area!=null && !area.fillsTexture(color.textureView())){
++            // Minecraft makes the picture of one item anew. The others on the same texture must stay.
++            if(color.textureView().baseMipLevel()!=0) throw new UnsupportedOperationException("Part of a smaller copy");
++            var wipe=depth==null?null:depth.clearValue();
++            if(clear!=null || wipe!=null) clear(clear==null?null:color.textureView().texture(),clear==null?0:argb(clear.color()),
++                wipe==null?null:depth.textureView().texture(),wipe==null?1:wipe.depth(),area.x(),area.y(),area.width(),area.height());
++            pass=new Pass(this,gl,programs,want.label(),color.textureView(),OptionalInt.empty(),depth==null?null:depth.textureView(),OptionalDouble.empty(),area);
++            pass.enableScissor(area.x(),area.y(),area.width(),area.height());
++            return pass;
++        }
 +        return pass=new Pass(this,gl,programs,want.label(),color.textureView(),clear!=null?OptionalInt.of(argb(clear.color())):OptionalInt.empty(),
 +            depth==null?null:depth.textureView(),depth==null || depth.clearValue()==null?OptionalDouble.empty():OptionalDouble.of(depth.clearValue().depth()),want.renderArea());
      }
      public void submitRenderPass(){
          var done=pass;
-@@ -364,12 +368,8 @@
+@@ -365,12 +380,8 @@
          if(done!=null) done.close();
      }
      public void writeTimestamp(GpuQueryPool pool,int index){}
@@ -36,7 +47,7 @@
          if(t.getFormat()!=GpuFormat.RGBA8_UNORM && t.getFormat()!=GpuFormat.D32_FLOAT || level<0 || level>=t.getMipLevels() ||
              w<1 || h<1 || x<0 || y<0 || x>t.getWidth(level)-w || y>t.getHeight(level)-h ||
              offset<0 || offset>dst.size()-4L*w*h)
-@@ -379,22 +379,9 @@
+@@ -380,22 +391,9 @@
          target.gpuWritten();target.whole();
          if(!Gles.readback(attachment(t),texture(t).mip(level),target.id(),offset,x,y,w,h))
              throw new IllegalStateException("Readback failed: "+t.getLabel());
@@ -61,7 +72,7 @@
      public void copyTextureToTexture(GpuTexture src,GpuTexture dst,int level,int dx,int dy,int sx,int sy,int w,int h){
          gl.check();
          if(src==dst || src.getFormat()!=dst.getFormat() || level<0 ||
-@@ -413,7 +400,7 @@
+@@ -414,7 +412,7 @@
              throw new IllegalArgumentException("Unsupported display view");
          if(!Gles.present(attachment(view.texture()),view.getWidth(0),view.getHeight(0)))
              throw new IllegalStateException("Could not present startup frame");
