@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Emberbore</title>
+<meta name="claude:search" content="Emberbore is a first-person 3D adventure game that runs in the browser and in VR headsets. Dig through rock from an underground lantern village, find the Ember Auger, wake a beetle machine called Pebble and combine it with giant drill robots to fight a stone worm. Moody cave lighting with day and night.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#100c0b;color:#fff3df;font:16px/1.45 "Trebuchet MS","Segoe UI",sans-serif;user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}#view{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#title{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:14px;padding:clamp(18px,5vw,64px);background:linear-gradient(75deg,#100c0bd9 0%,#100c0b80 38%,transparent 65%);pointer-events:none}
+#title>*{pointer-events:auto}h1{font:900 clamp(48px,9vw,112px)/.9 Rockwell,"Roboto Slab",Georgia,serif;margin:0;color:#ffbe6b;letter-spacing:-.02em;text-shadow:0 0 40px #ff7a2a88,0 3px 0 #6b2f12}
+#title p{margin:0;max-width:44ch}.row{display:flex;flex-wrap:wrap;gap:12px}button{font:700 17px/1 inherit;font-family:inherit;min-height:50px;padding:0 24px;border:0;border-radius:10px;background:#ff9a3c;color:#24110a;cursor:pointer}button:disabled{background:#4a3c34;color:#c9b8a6;cursor:default}button#play{background:#2f8f88;color:#fff}button#play:disabled{background:#4a3c34}button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.track{height:6px;width:min(340px,80vw);background:#ffffff24;border-radius:3px;overflow:hidden}.track i{display:block;height:100%;width:0;background:#ffb25a}small{font-size:14px;color:#e6d3bb;max-width:62ch}
+.play #title{display:none}#hud{display:none}.play #hud{display:block;position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 4px #000}
+#goal{position:absolute;top:16px;left:16px;max-width:min(420px,70vw);padding:9px 14px;background:#101c1ec4;border-radius:10px;color:#ffc988;font-weight:700}
+#say,#prompt{position:absolute;left:50%;transform:translateX(-50%);max-width:min(620px,90vw);text-align:center;border-radius:12px;padding:10px 18px}#say{bottom:112px;background:#101c1ed9;font-size:18px}#say b{color:#ffb25a}#prompt{bottom:62px;background:#0009;font-size:15px;width:max-content}
+#dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#ffe6c0;box-shadow:0 0 6px #000}
+#bars{position:absolute;left:16px;bottom:18px;width:min(300px,42vw);font-size:13px}#boss{position:absolute;top:18px;left:50%;transform:translateX(-50%);width:min(440px,44vw);text-align:center;font-weight:700}.b{height:11px;background:#0008;border-radius:6px;overflow:hidden;margin:2px 0 7px}.b i{display:block;height:100%;border-radius:6px}#hp{background:#5fd0bd}#em{background:#ff9a3c}#bossb{background:#b06cff}
+#tb{display:none}.touch #tb{display:grid;grid-template-columns:repeat(3,58px);gap:8px;position:absolute;right:12px;bottom:14px;pointer-events:auto}#tb button{min-height:54px;padding:0;font-size:14px;background:#101c1ecc;color:#ffd9a8}.touch #prompt{bottom:auto;top:84px}.touch #say{bottom:150px}
+</style></head><body><canvas id="view"></canvas>
+<div id="title"><h1>Emberbore</h1><p>The Great Lamp of Cinderwell is fading. Something in the rock is humming back. Pick up a drill.</p>
+<div class="track"><i id="bar"></i></div><small id="load" role="status">Loading</small>
+<div class="row"><button id="vr" disabled>VR not available here</button><button id="play" disabled>Play</button></div>
+<small id="vrnote">For VR, open this page in the Meta Quest Browser from an https address.</small>
+<small>Keyboard: WASD to move, mouse to look, click to drill, E use, Q climb out, V view, G Corona Bore, T day or night. Quest: left stick moves, right stick turns, triggers drill, A use, B climb out, X day or night, Y view, both grips for the Corona Bore.</small></div>
+<div id="hud"><div id="goal"></div><div id="boss" hidden>Grindmaw<div class="b"><i id="bossb"></i></div></div><div id="dot"></div><div id="say" hidden></div><div id="prompt" hidden></div><div id="bars" hidden>Hull<div class="b"><i id="hp"></i></div>Ember<div class="b"><i id="em"></i></div></div>
+<div id="tb"><button data-k="KeyE">Use</button><button data-k="KeyQ">Out</button><button data-k="KeyV">View</button><button data-k="KeyG">Bore</button><button data-k="KeyT">Time</button><button data-k="Drill">Drill</button></div></div>
+<script type="module">/*GAME*/</script></body></html>

@@ -1,0 +1,1 @@
+{ "name": "emberbore", "private": true, "type": "module", "scripts": { "build": "node build.mjs" }, "devDependencies": { "esbuild": "^0.28.0", "three": "0.188.0" } }
