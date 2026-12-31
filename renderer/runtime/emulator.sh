@@ -750,7 +750,8 @@ if [[ $part == previous ]]; then
   snapshot
 fi
 read -r px py < <(python3 renderer/client/tap.py $(if [[ $part == neoforge ]]; then echo higher; else echo world; fi))
-adb shell input tap "$px" "$py"
+# With a mouse this time.
+adb shell input mouse tap "$px" "$py"
 for wait in {1..150}; do
   sleep 2
   if game "cat logs/latest.log" 2>/dev/null | grep -q "joined the game"; then break; fi

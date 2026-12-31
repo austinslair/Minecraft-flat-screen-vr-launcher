@@ -37,6 +37,7 @@ public final class SDLEvents {
         glfwSetMouseButtonCallback(window,(w,button,action,held)->{
             var e=new SDL_Event(action==GLFW_RELEASE?RELEASED:PRESSED);
             e.a=button==GLFW_MOUSE_BUTTON_RIGHT?3:button==GLFW_MOUSE_BUTTON_MIDDLE?2:button+1;
+            e.x=SDLMouse.x;e.y=SDLMouse.y; // Where it was then. It may have moved on before the game asks.
             if(action==GLFW_RELEASE) buttons&=~(1<<e.a-1);else buttons|=1<<e.a-1;
             waiting.add(e);
         });

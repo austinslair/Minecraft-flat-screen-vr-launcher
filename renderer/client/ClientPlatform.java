@@ -431,6 +431,7 @@ public final class ClientPlatform implements ClassFileTransformer {
     private static void cursor(double x,double y){
         cursorX=x;cursorY=y;
         var cursor=glfwSetCursorPosCallback(window,null);
+        glfwSetCursorPos(window,x,y); // For mods that ask where it is.
         if(cursor!=null){
             glfwSetCursorPosCallback(window,cursor);
             cursor.invoke(window,x,y);

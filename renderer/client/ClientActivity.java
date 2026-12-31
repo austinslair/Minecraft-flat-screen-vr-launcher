@@ -271,13 +271,20 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
                 boolean inside=action!=android.view.MotionEvent.ACTION_HOVER_EXIT ||
                     (event.getX()>0 && event.getY()>0 && event.getX()<getWidth()-1 && event.getY()<getHeight()-1);
                 if(inside!=hovering){hovering=inside;pointerState();}
-                if(inside) send(2,event);
+                // While the game has the mouse, a hand or controller resting on the window must not pull the cursor away.
+                if(inside && !output.hasPointerCapture()) send(2,event);
                 return true;
             }
             @Override public boolean onCapturedPointerEvent(android.view.MotionEvent event){
                 if(!running) return false;
                 int action=event.getActionMasked();
                 if(action==android.view.MotionEvent.ACTION_SCROLL) return onGenericMotionEvent(event);
+                // Android repeats the last movement in the events about a button, next to the one that
+                // moves. Counted again, a click pushed the cursor off what it was meant for.
+                if(action==android.view.MotionEvent.ACTION_BUTTON_PRESS || action==android.view.MotionEvent.ACTION_BUTTON_RELEASE){
+                    if(output.hasPointerCapture()) mouse(event.getButtonState()&MOUSE);
+                    return true;
+                }
                 float dx=event.getX(),dy=event.getY();
                 for(int i=0;i<event.getHistorySize();i++){dx+=event.getHistoricalX(i);dy+=event.getHistoricalY(i);}
                 if(event.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD)){
@@ -298,7 +305,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             }
             @Override public void onPointerCaptureChange(boolean captured){
                 super.onPointerCaptureChange(captured);
-                if(!captured) free(false);
+                // A menu may have opened before Android was done with handing over the mouse.
+                free(captured && !locked);
                 pointerState();
                 if(!captured) mouse(0);
             }
@@ -390,16 +398,18 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         float over=Math.abs(x-freeX)+Math.abs(y-freeY);
         if(over>0) pushed+=over;else if(dx!=0 || dy!=0) pushed=0;
         if(pushed>500*speed){output.releasePointerCapture();return;}
-        arrow.setTranslationX(output.getX()+freeX);
-        arrow.setTranslationY(output.getY()+freeY);
+        // Its tip is a little inside of its picture.
+        arrow.setTranslationX(output.getX()+freeX-Arrow.TIP*speed);
+        arrow.setTranslationY(output.getY()+freeY-Arrow.TIP*speed);
         pointer(2,(int)(gameWidth*freeX/Math.max(1,output.getWidth())),(int)(gameHeight*freeY/Math.max(1,output.getHeight())));
     }
     private static final class Arrow extends android.view.View {
+        static final float TIP=1.3f;
         private final android.graphics.Path shape=new android.graphics.Path();
         private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         Arrow(android.content.Context context){
             super(context);
-            float s=context.getResources().getDisplayMetrics().density*1.3f;
+            float s=context.getResources().getDisplayMetrics().density*TIP;
             float[] at={0,0, 0,16, 4,12.5f, 6.5f,18, 9,17, 6.5f,11.5f, 11.5f,11.5f};
             shape.moveTo(s,s);
             for(int i=2;i<at.length;i+=2) shape.lineTo(s+at[i]*s,s+at[i+1]*s);
