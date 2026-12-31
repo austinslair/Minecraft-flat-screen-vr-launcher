@@ -130,6 +130,35 @@ public final class ClientEntry {
         thread.setPriority(Thread.MIN_PRIORITY);
         thread.start();
     }
+    /**
+     * On a computer the game starts inside of its own folder. Many mods count on that and open
+     * "config/..." without saying where. This process starts in a folder that all instances of a
+     * version share, so there these names lead to the instance that is about to run.
+     */
+    private static void gather(Path root,Path game){
+        for(String name:new String[]{"config","mods","saves","resourcepacks","shaderpacks","screenshots","schematics","options.txt","servers.dat"}) try{
+            Path here=root.resolve(name),there=game.resolve(name);
+            if(!name.contains(".")) Files.createDirectories(there);
+            if(Files.isSymbolicLink(here)) Files.delete(here);
+            else if(Files.exists(here)){
+                // Mods have left settings here. Bring what the instance does not have, and keep the rest.
+                try(var all=Files.walk(here)){
+                    for(Path from:all.filter(Files::isRegularFile).toList()){
+                        Path to=there.resolve(here.relativize(from).toString()).normalize();
+                        if(Files.exists(to)) continue;
+                        Files.createDirectories(to.getParent());
+                        Files.move(from,to);
+                    }
+                }
+                Path old=root.resolve("old-"+name);
+                for(int i=2;Files.exists(old);i++) old=root.resolve("old-"+name+"-"+i);
+                if(Files.exists(here)) Files.move(here,old);
+            }
+            Files.createSymbolicLink(here,there);
+        }catch(java.io.IOException failed){
+            System.err.println("Could not connect "+name+": "+failed); // Everything but those mods still works.
+        }
+    }
     public static String run(String[] session){
         try {
             guardMemory();
@@ -143,6 +172,7 @@ public final class ClientEntry {
                 if(!Files.isDirectory(game)) throw new IllegalArgumentException("Missing instance");
             }
             System.setProperty("voxy.game",game.toString());
+            gather(root,game);
             var assets=Files.createDirectories(root.resolve("assets"));
             // Java has no desktop to draw on here. It keeps its first answer to this question, so ask
             // before a mod sets the property to false and AWT looks for its missing X11 library.
