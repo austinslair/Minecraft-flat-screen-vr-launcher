@@ -253,6 +253,79 @@ public final class VivecraftHooks implements ClassFileTransformer {
         },0);
         return found[0]?writer.toByteArray():null;
     }
+    private static byte[] marks(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        boolean[] found={false}; // Until 1.21.1 a section takes its place as three numbers.
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String own,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,own,desc,sig,errors);
+                found[0]|=own.equals("method_3653") && desc.equals("(III)V");
+                if(!(own.equals("method_3654") && desc.equals("(Z)V")) && !(own.equals("method_3675") && desc.equals("()V"))) return out;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitCode(){super.visitCode();super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Visible","mark","()V",false);}
+                };
+            }
+        },0);
+        return found[0]?writer.toByteArray():null;
+    }
+    /** The list of sections in view is not emptied before it is known that another one is needed. */
+    private static byte[] keeps(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        int[] found={0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String own,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,own,desc,sig,errors);
+                String asks=own.equals("method_3269")?"unbuilt":own.equals("method_22710")?"furnished":null;
+                if(asks!=null) return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(owner.equals("it/unimi/dsi/fastutil/objects/ObjectArrayList") && call.equals("iterator"))
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Visible",asks,"(Lit/unimi/dsi/fastutil/objects/ObjectArrayList;)Lit/unimi/dsi/fastutil/objects/ObjectListIterator;",false);
+                        else super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                };
+                if(!own.equals("method_38551") || !desc.equals("(Lnet/minecraft/class_4604;)V")) return out;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(owner.equals("it/unimi/dsi/fastutil/objects/ObjectArrayList") && call.equals("clear")){
+                            found[0]++;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Visible","empty","(Lit/unimi/dsi/fastutil/objects/ObjectArrayList;)V",false);
+                        }else super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                };
+            }
+        },0);
+        return found[0]==1?writer.toByteArray():null;
+    }
+    /** See Visible. */
+    private static byte[] visible(byte[] bytes,String name){
+        String method=name.equals("net/minecraft/class_8679")?"method_52828":"method_38551",near="dev/voxyquest/vivecraft/Visible";
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        int[] found={0,0,0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String own,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,own,desc,sig,errors);
+                if(!own.equals(method) || !desc.startsWith("(Lnet/minecraft/class_4604;")) return out;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(owner.equals("java/util/LinkedHashSet") && call.equals("iterator")){
+                            found[0]++;
+                            super.visitVarInsn(Opcodes.ALOAD,1);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,near,"iterator","(Ljava/util/LinkedHashSet;Lnet/minecraft/class_4604;)Ljava/util/Iterator;",false);
+                        }else if(call.equals("method_40051") && args.equals("()Lnet/minecraft/class_238;")) found[1]++; // The section itself stays.
+                        else if(owner.equals("net/minecraft/class_4604") && call.equals("method_23093")){
+                            found[2]++;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,near,"test","(Lnet/minecraft/class_4604;Lnet/minecraft/class_846$class_851;)Z",false);
+                        }else super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+1,locals);}
+                };
+            }
+        },0);
+        return found[0]==1 && found[1]==1 && found[2]==1?writer.toByteArray():null;
+    }
     private static final String WATER="net/minecraft/class_6350$class_5832",SKY="dev/voxyquest/vivecraft/OpenSky",PLACE="net/minecraft/class_6910$class_6912",BLOCK="Lnet/minecraft/class_2680;";
     /** See OpenSky. Since 1.19.3 the game asks about the middle first, which that counts on. */
     private static byte[] sky(byte[] bytes){
@@ -386,6 +459,18 @@ public final class VivecraftHooks implements ClassFileTransformer {
         if(name.equals("net/minecraft/class_7196") || name.equals("net/minecraft/class_525")) return waits(bytes);
         if(name.equals(TURNS)) return turns(bytes);
         if(name.equals("net/minecraft/class_1059")) return pictures(bytes);
+        if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_846$class_851")){byte[] marked=marks(bytes);if(marked!=null) bytes=marked;}
+        if(Boolean.getBoolean("voxy.classic") && (name.equals("net/minecraft/class_8679") || name.equals("net/minecraft/class_761"))){
+            byte[] faster=visible(bytes,name);
+            if(faster!=null) System.setProperty("voxy.visible","true"); // See Visible.empty.
+            // Since 1.21.2 a frame is a graph of steps, and Visible is not needed.
+            if(name.equals("net/minecraft/class_761") && !new String(bytes,java.nio.charset.StandardCharsets.ISO_8859_1).contains("net/minecraft/class_9909")){
+                byte[] keeps=keeps(faster==null?bytes:faster);
+                if(keeps!=null) faster=keeps;
+            }
+            if(name.equals("net/minecraft/class_8679")) return faster;
+            if(faster!=null) bytes=faster;
+        }
         if(name.equals(WATER) && Boolean.getBoolean("voxy.classic") && !Boolean.getBoolean("voxy.allSky")) return sky(bytes);
         if(name.equals("net/minecraft/class_7869") && Boolean.getBoolean("voxy.classic") && !Boolean.getBoolean("voxy.allStrongholds")) return strongholds(bytes);
         if(Boolean.getBoolean("voxy.classic") && (name.equals(PICTURE) || name.equals(MIXER))) return flips(bytes,!name.equals(PICTURE));

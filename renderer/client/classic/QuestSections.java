@@ -110,9 +110,11 @@ public final class QuestSections {
     private static final int[][] lists=new int[LAYERS.length][];
     private static final int[] sizes=new int[LAYERS.length],names=new int[LAYERS.length];
     private static Object[] seen=new Object[0];
+    private static int[] full=new int[0]; // Which of them have something to draw.
     private static int size,listed=-1;
     private static boolean complete;
     private static Object from;
+    private static int checked=-1,version;
     private static double atX,atY,atZ;
     // Until 1.20.1 the list holds something private around each section.
     private static final java.lang.invoke.MethodHandle INSIDE=inside();
@@ -125,7 +127,7 @@ public final class QuestSections {
         }catch(ReflectiveOperationException none){} // Newer. The section is in the list itself.
         return null;
     }
-    private static class_846.class_851 section(Object entry){
+    static class_846.class_851 section(Object entry){
         if(INSIDE==null) return (class_846.class_851)entry;
         try{return (class_846.class_851)INSIDE.invokeExact(entry);}
         catch(Throwable e){throw new IllegalStateException(e);}
@@ -145,18 +147,22 @@ public final class QuestSections {
         size=sections.size();
         listed=changes;
         complete=true;
+        if(full.length<size) full=new int[size*5/4];
+        int some=0;
         for(int i=0;i<size;i++){
             var section=section(sections.get(i));
-            seen[i*2]=section;seen[i*2+1]=section.method_3677();
+            var built=section.method_3677();
+            seen[i*2]=section;seen[i*2+1]=built;
+            if(!built.NOTHING()) full[some++]=i; // Most hold only air, or nothing but stone.
         }
         for(int l=0;l<LAYERS.length;l++){
             boolean back=KINDS[l]==2;
             int[] out=lists[l];
-            if(out==null || out.length<size*9) out=lists[l]=new int[Math.max(size*9,2304)*5/4];
+            if(out==null || out.length<some*9) out=lists[l]=new int[Math.max(some*9,2304)*5/4];
             int n=0;
             var type=LAYERS[l];
-            for(int k=0;k<size;k++){
-                int i=back?size-1-k:k;
+            for(int k=0;k<some;k++){
+                int i=full[back?some-1-k:k];
                 if(((class_846.class_849)seen[i*2+1]).method_3641(type)) continue;
                 var section=(class_846.class_851)seen[i*2];
                 var buffer=section.method_3656(type);
@@ -173,7 +179,10 @@ public final class QuestSections {
         }
     }
     private static boolean ready(List<?> sections,double x,double y,double z){
-        // All layers of one eye come from the same list. The other eye mostly has the same as well.
+        // Both eyes of a frame draw the same list.
+        int now=dev.voxyquest.runtime.QuestLoop.frame();
+        if(now==checked && from==sections && listed==changes && VERSION==version) return complete;
+        checked=now;version=VERSION;
         if(from!=sections || atX!=x || atY!=y || atZ!=z || listed!=changes){
             if(!same(sections)) fill(sections);
             from=sections;atX=x;atY=y;atZ=z;

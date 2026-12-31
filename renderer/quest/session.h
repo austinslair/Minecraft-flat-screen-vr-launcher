@@ -213,9 +213,11 @@ template<class Content> struct Session {
         ci.height = views[0].recommendedImageRectHeight;
         ci.arraySize = singleEye?1:2;
         if(singleEye){
-            // Limit transient memory and fill cost while Minecraft builds chunks.
+            // The size that the headset asks for, unless the player has chosen fewer lines.
             // Scale both dimensions together and retain the runtime FOV.
-            float scale=std::min(1.f,1440.f/std::max(ci.width,ci.height));
+            const char* chosen=std::getenv("VOXY_VR_LINES");
+            const float lines=chosen?float(std::atoi(chosen)):0;
+            float scale=lines>=720?std::min(1.f,lines/std::max(ci.width,ci.height)):1.f;
             ci.width=uint32_t(ci.width*scale)&~1u;
             ci.height=uint32_t(ci.height*scale)&~1u;
             ci.usageFlags|=XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;

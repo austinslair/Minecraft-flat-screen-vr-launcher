@@ -1792,6 +1792,8 @@ public final class Home extends Activity {
         int saved=prefs.getInt("lines",1200),on=saved>1200?2:saved==0 || saved==1200?1:0; // 480 and 0 are from older versions.
         setting(body,"Window sharpness","720, 1200 or 1440 lines. Fast keeps the headset cooler. VR is not affected.",
             Ui.choice(this,new String[]{"Fast","Sharp","Best"},on,i->{prefs.edit().putInt("lines",lines[i]).apply();update();}));
+        setting(body,"VR sharpness","Full is the size your headset asks for. Fast draws a third fewer pixels. It counts from the next start.",
+            Ui.choice(this,new String[]{"Fast","Full"},prefs.getInt("vrLines",0)==0?1:0,i->{prefs.edit().putInt("vrLines",i==1?0:1440).apply();update();}));
         setting(body,"VR frame rate","90 is steadier when 120 goes up and down, and keeps the headset cooler. It counts from the next start.",
             Ui.choice(this,new String[]{"120","90"},prefs.getInt("rate",120)==90?1:0,i->{prefs.edit().putInt("rate",i==1?90:120).apply();update();}));
         boolean mic=microphone();

@@ -48,6 +48,18 @@ public final class QuestCull {
             return true;
         }catch(ReflectiveOperationException e){return false;}
     }
+    /** What a frustum shows, and from where. */
+    static boolean view(class_4604 own,org.joml.FrustumIntersection out,double[] eye){
+        if(own.getClass()!=class_4604.class || !place(own,eye)) return false;
+        try{out.set(read(own));return true;}
+        catch(ReflectiveOperationException e){return false;}
+    }
+    /** The view with some room around it. Only for the headset, where the head never quite rests. */
+    static boolean wide(class_4604 own,Matrix4f out){
+        if(!VRState.VR_ENABLED || !FRAME.valid()) return false;
+        try{read(own).scaleLocal(.82f,.82f,1,out);return true;}
+        catch(ReflectiveOperationException e){return false;}
+    }
     private static class_4604 last,exact;
     /** Whether something found through one frustum holds all that another one shows. */
     static boolean holds(Matrix4f found,class_4604 shown){

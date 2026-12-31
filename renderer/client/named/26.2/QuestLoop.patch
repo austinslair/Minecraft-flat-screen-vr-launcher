@@ -55,13 +55,15 @@
          if(!inBurst(p)) view.setBlockDirty(p,was,is);
      }
      // Many blocks changed at once, in a section that the player does not touch.
-@@ -387,7 +387,7 @@
+@@ -387,9 +387,9 @@
      // Copying the blocks for a builder thread takes time too. The list starts nearby, and
      // what does not fit stays marked for the next frame. Player edits always go through.
      private static int scheduled,scheduleFrame=-1;
+     public static boolean unbuilt; // Something still has to be built. See Visible.
 -    public static boolean wanted(net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection section){
 +    public static boolean wanted(net.minecraft.client.SectionUpdateTracker.SectionDirtyState section){
          if(!section.isDirty()) return false;
+         unbuilt=true;
          if(!smoothing || section.isDirtyFromPlayer()) return true;
          if(scheduleFrame!=frames){scheduleFrame=frames;scheduled=0;}
 @@ -426,11 +426,11 @@

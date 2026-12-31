@@ -1,0 +1,190 @@
+package dev.voxyquest.vivecraft;
+
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import net.minecraft.class_4604;
+import net.minecraft.class_846;
+import org.joml.FrustumIntersection;
+
+/**
+ * Each time the head turns by two degrees, the game asks of every chunk section around the player
+ * whether it is in view. That is up to 26000 at 16 chunks, all over the memory. Since 1.21.2 it
+ * asks for whole groups first. This does the same for the versions before: groups of 4 x 4 x 4
+ * sections, and only those at the edge of the view section by section. The result is the same
+ * list in the same order. Render thread only.
+ *
+ * Vivecraft makes the game ask again in every frame. The first answer here has some room around
+ * the view, and stays until the view leaves that room. classic.h leaves out what is not in view.
+ */
+public final class Visible {
+    private static final boolean EACH=Boolean.getBoolean("voxy.eachSection");
+    private static final int OUTSIDE=0,EDGE=1,INSIDE=2;
+    private static LinkedHashSet<?> known; // The game makes a new one for each search, and may add to it.
+    private static int size,groups;
+    private static Object[] entries=new Object[0];
+    private static int[] at=new int[0],group=new int[0],corners=new int[0]; // x, y and z of each section, and of each group.
+    private static byte[] state=new byte[0];
+    private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap numbers=new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+    private static final FrustumIntersection view=new FrustumIntersection();
+    private static final double[] eye=new double[3];
+    private static MethodHandle section;
+    private static Class<?> holder;
+    private Visible(){}
+
+    private static final boolean AGAIN=Boolean.getBoolean("voxy.searchEachFrame");
+    private static final org.joml.Matrix4f kept=new org.joml.Matrix4f();
+    private static final double[] from=new double[3];
+    private static java.util.List<?> pending,list; // The one to fill now, and the last one that was filled here.
+    private static int listed;
+    private static float margin; // Blocks around each section.
+    private static Boolean ready;
+    /** Another list, or the same one with other sections in it. */
+    static int version;
+    /** In place of emptying the list, which may stay as it is. */
+    public static void empty(it.unimi.dsi.fastutil.objects.ObjectArrayList<?> sections){
+        if(ready==null) ready=Boolean.getBoolean("voxy.visible") && !AGAIN; // Set where the list is filled.
+        if(ready) pending=sections;
+        else{sections.clear();version++;}
+    }
+    private static boolean stays(LinkedHashSet<?> all,class_4604 frustum){
+        if(list!=pending || all!=known || all.size()!=size || pending.size()!=listed || margin==0) return false;
+        for(int i=0;i<3;i++) if(Math.abs(eye[i]-from[i])>margin) return false;
+        return QuestCull.holds(kept,frustum);
+    }
+    /** Set when the sections that come out need no further question. */
+    private static boolean sure;
+    public static Iterator<?> iterator(LinkedHashSet<?> all,class_4604 frustum){
+        var sections=pending;
+        sure=false;
+        try{
+            boolean usable=!EACH && !all.isEmpty() && QuestCull.view(frustum,view,eye);
+            if(usable && sections!=null && stays(all,frustum)) return Collections.emptyIterator();
+            if(sections!=null){sections.clear();version++;}
+            list=null;margin=0;
+            if(!usable) return all.iterator();
+            if(all!=known || all.size()<size) forget(all);
+            if(all.size()!=size) learn(all);
+            if(sections!=null && dev.voxyquest.runtime.QuestLoop.smooth() && QuestCull.wide(frustum,kept)){
+                view.set(kept);
+                System.arraycopy(eye,0,from,0,3);
+                margin=1;
+                list=sections;
+            }
+        }catch(Throwable unknown){
+            if(sections!=null) sections.clear();
+            known=null;list=null;margin=0;
+            return all.iterator();
+        }finally{pending=null;}
+        if(state.length<groups) state=new byte[groups*2];
+        for(int g=0;g<groups;g++){
+            float x=(float)(corners[g*3]-eye[0]),y=(float)(corners[g*3+1]-eye[1]),z=(float)(corners[g*3+2]-eye[2]);
+            int found=view.intersectAab(x-margin,y-margin,z-margin,x+64+margin,y+64+margin,z+64+margin);
+            state[g]=(byte)(found==FrustumIntersection.INSIDE?INSIDE:found==FrustumIntersection.INTERSECT?EDGE:OUTSIDE);
+        }
+        sure=true;
+        return new Iterator<Object>(){
+            private int next=find(0),count;
+            public boolean hasNext(){
+                if(next<size) return true;
+                listed=count;
+                return false;
+            }
+            public Object next(){
+                if(next>=size) throw new java.util.NoSuchElementException();
+                Object one=entries[next];
+                next=find(next+1);
+                count++;
+                return one;
+            }
+        };
+    }
+    private static int find(int i){
+        for(;i<size;i++){
+            int s=state[group[i]];
+            if(s==INSIDE) return i;
+            if(s==OUTSIDE) continue;
+            float x=(float)(at[i*3]-eye[0]),y=(float)(at[i*3+1]-eye[1]),z=(float)(at[i*3+2]-eye[2]);
+            if(view.testAab(x-margin,y-margin,z-margin,(float)(at[i*3]+16-eye[0])+margin,(float)(at[i*3+1]+16-eye[1])+margin,(float)(at[i*3+2]+16-eye[2])+margin)) return i;
+        }
+        return i;
+    }
+    /** In place of the game's question about one section. */
+    public static boolean test(class_4604 frustum,class_846.class_851 one){
+        return sure || frustum.method_23093(one.method_40051());
+    }
+    // For each eye of each frame the game also asks all sections in view whether they have to be
+    // built again. That is so once one of them was marked, or another one came into view.
+    private static int marks,asked=-1,askedOf=-1;
+    private static Object askedFrom;
+    public static void mark(){marks++;}
+    public static it.unimi.dsi.fastutil.objects.ObjectListIterator<?> unbuilt(it.unimi.dsi.fastutil.objects.ObjectArrayList<?> sections){
+        if(ready!=null && ready && askedFrom==sections && asked==marks && askedOf==version && !dev.voxyquest.runtime.QuestLoop.unbuilt)
+            return it.unimi.dsi.fastutil.objects.ObjectIterators.EMPTY_ITERATOR;
+        askedFrom=sections;asked=marks;askedOf=version;
+        dev.voxyquest.runtime.QuestLoop.unbuilt=false;
+        return sections.iterator();
+    }
+    // And whether there are chests, signs and such in them. The second eye has the same.
+    private static final it.unimi.dsi.fastutil.objects.ObjectArrayList<Object> furnished=new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
+    private static int lookedAt=-1,lookedOf;
+    private static Object lookedIn;
+    @SuppressWarnings({"unchecked","rawtypes"})
+    public static it.unimi.dsi.fastutil.objects.ObjectListIterator<?> furnished(it.unimi.dsi.fastutil.objects.ObjectArrayList<?> sections){
+        int now=dev.voxyquest.runtime.QuestLoop.frame();
+        if(ready==null || !ready) return sections.iterator();
+        if(lookedAt!=now || lookedOf!=version || lookedIn!=sections){
+            furnished.clear();
+            for(int i=0,n=sections.size();i<n;i++){
+                Object one=sections.get(i);
+                if(!QuestSections.section(one).method_3677().method_3642().isEmpty()) furnished.add(one);
+            }
+            lookedAt=now;lookedOf=version;lookedIn=sections;
+        }
+        return furnished.iterator();
+    }
+    private static void forget(LinkedHashSet<?> all){
+        java.util.Arrays.fill(entries,0,size,null);
+        known=all;size=groups=0;
+        numbers.clear();
+    }
+    /** What came since the last time is at the end. */
+    private static void learn(LinkedHashSet<?> all) throws Throwable {
+        int total=all.size(),more=total-size;
+        if(entries.length<total){
+            int room=Math.max(4096,total*3/2);
+            entries=java.util.Arrays.copyOf(entries,room);
+            at=java.util.Arrays.copyOf(at,room*3);
+            group=java.util.Arrays.copyOf(group,room);
+        }
+        if(size==0) for(Object one:all) add(one,size++);
+        else{
+            var last=all.reversed().iterator();
+            for(int i=total-1;i>=total-more;i--) add(last.next(),i);
+            size=total;
+        }
+    }
+    private static void add(Object entry,int i) throws Throwable {
+        if(entry.getClass()!=holder){
+            section=null;
+            for(var field:entry.getClass().getDeclaredFields()) if(field.getType()==class_846.class_851.class)
+                section=MethodHandles.privateLookupIn(entry.getClass(),MethodHandles.lookup()).unreflectGetter(field).asType(MethodType.methodType(class_846.class_851.class,Object.class));
+            holder=entry.getClass();
+        }
+        var place=((class_846.class_851)section.invokeExact(entry)).method_3670();
+        int x=place.method_10263(),y=place.method_10264(),z=place.method_10260();
+        entries[i]=entry;
+        at[i*3]=x;at[i*3+1]=y;at[i*3+2]=z;
+        long key=(long)(x>>6)&0x3fffffL|((long)(z>>6)&0x3fffffL)<<22|((long)(y>>6)&0xfffffL)<<44;
+        int number=numbers.getOrDefault(key,-1);
+        if(number<0){
+            numbers.put(key,number=groups++);
+            if(corners.length<groups*3) corners=java.util.Arrays.copyOf(corners,Math.max(1536,groups*6));
+            corners[number*3]=x>>6<<6;corners[number*3+1]=y>>6<<6;corners[number*3+2]=z>>6<<6;
+        }
+        group[i]=number;
+    }
+}

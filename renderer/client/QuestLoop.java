@@ -486,8 +486,10 @@ public final class QuestLoop {
     // Copying the blocks for a builder thread takes time too. The list starts nearby, and
     // what does not fit stays marked for the next frame. Player edits always go through.
     private static int scheduled,scheduleFrame=-1;
+    public static boolean unbuilt; // Something still has to be built. See Visible.
     public static boolean wanted(net.minecraft.class_846.class_851 section){
         if(!section.method_3672()) return false;
+        unbuilt=true;
         if(!smoothing || section.method_3661()) return true;
         if(scheduleFrame!=frames){scheduleFrame=frames;scheduled=0;}
         return scheduled++<share(6);

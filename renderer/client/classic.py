@@ -83,7 +83,7 @@ sections=[gen/'QuestSections.java']+([src/'classic/LateSections.java'] if versio
 if sections:
     text=(src/'classic/QuestSections.java').read_text()
     built,bytes_={'1.18.2':('class_287','(java.nio.ByteBuffer)null')}.get(version,('class_9801','data.method_60818()') if version.startswith('1.21') else ('class_287.class_7433','data.method_43581()'))
-    for word,value in (('BUILT ',built+' '),('=VERTICES;','='+bytes_+';'),('IS_LATE',str(version=='1.21.5').lower()),('LATE_CALL','LateSections.wait(layer,x,y,z)' if version=='1.21.5' else ''),
+    for word,value in (('BUILT ',built+' '),('=VERTICES;','='+bytes_+';'),('IS_LATE',str(version=='1.21.5').lower()),('VERSION','Visible.version' if tuple(map(int,version.split('.')))<(1,21,2) else 'sections.size()'),('NOTHING()','method_62972()' if version in('1.21.3','1.21.4','1.21.5') else 'method_3645()'),('LATE_CALL','LateSections.wait(layer,x,y,z)' if version=='1.21.5' else ''),
             *([('class_291','class_846.class_10896'),('field_1590.method_1362()','field_1590.getVertexSize()'),
                 ('method_4619(class_1059.field_5275).method_4624()','method_4619(class_1059.field_5275).method_68004() instanceof class_10868 t?t.method_68427():0')] if version=='1.21.5' else [])):
         if word not in text: raise ValueError('QuestSections has changed near '+word)
@@ -93,6 +93,7 @@ minecraft=':'.join(map(str,forge.jars)) if forge else f'{vr}/mc.jar'
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{minecraft}:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
     *take([*(src/'vivecraft'/(n+'.java') for n in (*(['QuestStartup'] if not forge else []),'QuestFrame','QuestProvider','TouchInput','ModKeys')),*([src/'vivecraft/Messages.java'] if forge else []),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
     *([src/'classic/Strongholds.java',src/'classic/OpenSky.java'] if version not in('1.18.2','1.19.2') else []),
+    *([src/'classic/Visible.java'] if tuple(map(int,version.split('.')))<(1,21,2) else []),
     # 1.18.2 and 1.19.2 keep these pictures in another way, and 1.21.5 has textures of its own.
     *([source('classic/Flipbook.java',*([('i].method_4312(','i].method_22619('),('own.length>1,false);','false);')] if version=='1.21.4' else []))] if version not in('1.18.2','1.19.2','1.21.5') else []),
     eyes,fast,*sections,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);'),
