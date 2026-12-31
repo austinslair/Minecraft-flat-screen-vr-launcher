@@ -89,4 +89,6 @@ public final class SDLVideo {
     public static boolean SDL_SetWindowResizable(long handle,boolean on){return true;}
     public static boolean SDL_MaximizeWindow(long handle){return true;}
     public static boolean SDL_GL_SetSwapInterval(int frames){dev.voxyquest.runtime.Gles.swapInterval(frames==0?0:1);return true;}
+    public static long SDL_GL_GetCurrentWindow(){return window;}
+    public static long SDL_GL_GetCurrentContext(){return 1;} // There is always just the one.
 }

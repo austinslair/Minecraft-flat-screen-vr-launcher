@@ -32,4 +32,10 @@ public final class SDLDialog {
     public static void SDL_ShowSaveFileDialog(SDL_DialogFileCallbackI then,long userdata,long window,SDL_DialogFileFilter.Buffer filters,ByteBuffer start){show("save",then,userdata,text(start));}
     public static void SDL_ShowOpenFolderDialog(SDL_DialogFileCallbackI then,long userdata,long window,CharSequence start,boolean many){show("folder",then,userdata,start);}
     public static void SDL_ShowOpenFolderDialog(SDL_DialogFileCallbackI then,long userdata,long window,ByteBuffer start,boolean many){show("folder",then,userdata,text(start));}
+    /** The kinds are to open, to save, and a folder. */
+    public static void SDL_ShowFileDialogWithProperties(int kind,SDL_DialogFileCallbackI then,long userdata,int with){
+        var start=(CharSequence)SDLProperties.get(with,"SDL.filedialog.location");
+        boolean many=Boolean.TRUE.equals(SDLProperties.get(with,"SDL.filedialog.many"));
+        show(kind==1?"save":kind==2?"folder":many?"many":"open",then,userdata,start);
+    }
 }
