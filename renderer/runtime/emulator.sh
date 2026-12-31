@@ -729,6 +729,8 @@ if [[ -n $loader ]]; then tries=300; fi
 for (( wait=0; wait<tries; wait++ )); do
   sleep 2
   if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+  # Nothing comes after a crash.
+  if (( wait>20 )) && ! adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null; then break; fi
 done
 sleep 8
 snapshot

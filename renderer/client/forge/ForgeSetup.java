@@ -54,7 +54,13 @@ final class ForgeSetup {
         if(!Files.isRegularFile(game)) throw new IOException(name+" could not be installed");
         Files.writeString(marker,name+" "+Files.size(game));
         // Java looked through its list of jars before this one was there, and does not look twice.
-        Preload.vm.appendToSystemClassLoaderSearch(new java.util.jar.JarFile(game.toFile()));
+        // Instrumentation has a call for that, but its native half crashes in the Java for Android.
+        // This is what it would end up in.
+        var system=ClassLoader.getSystemClassLoader();
+        Preload.vm.redefineModule(Object.class.getModule(),Set.of(),Map.of(),Map.of("jdk.internal.loader",Set.of(ForgeSetup.class.getModule())),Set.of(),Map.of());
+        var append=system.getClass().getDeclaredMethod("appendToClassPathForInstrumentation",String.class);
+        append.setAccessible(true);
+        append.invoke(system,game.toString());
         ClientEntry.time(name+" is installed");
     }
     /** Its loading window belongs to a desktop. There is one window here, and the game makes it. */
