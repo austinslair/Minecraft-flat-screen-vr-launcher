@@ -29,15 +29,6 @@ public final class Gles implements AutoCloseable {
         default void voxyModes(int target){} // A mod's own texture sets its filter while it is bound.
         default boolean voxyFresh(){return false;} // Other storage with the same contents, so that nobody has to wait.
     }
-    /**
-     * Minecraft writes to three buffers in turn and waits until the GPU has read the oldest. In VR it
-     * takes the next one for each eye, so all three belong to a frame that has only just been drawn,
-     * and it stood still for a fifth of its time. See VivecraftHooks.turns.
-     */
-    public static boolean ready(com.mojang.blaze3d.buffers.GpuFence fence,long nanos,com.mojang.blaze3d.buffers.GpuBuffer[] all,int at){
-        return fence.awaitCompletion(0) || WAIT_LESS && all[at] instanceof Resource own && own.voxyFresh() || fence.awaitCompletion(nanos);
-    }
-    private static final boolean WAIT_LESS=!Boolean.getBoolean("voxy.waitForBuffers");
     private final Thread owner=Thread.currentThread();
     private long handle;
     public final String vendor,renderer,version;
@@ -88,6 +79,15 @@ public final class Gles implements AutoCloseable {
         if(window==0) throw new IllegalStateException("No game window");
         return (GpuDevice)Class.forName("VoxyDevice",true,Gles.class.getClassLoader()).getConstructor(Object.class).newInstance(shaders);
     }
+    /**
+     * Minecraft writes to three buffers in turn and waits until the GPU has read the oldest. In VR it
+     * takes the next one for each eye, so all three belong to a frame that has only just been drawn,
+     * and it stood still for a fifth of its time. See VivecraftHooks.turns.
+     */
+    public static boolean ready(com.mojang.blaze3d.buffers.GpuFence fence,long nanos,com.mojang.blaze3d.buffers.GpuBuffer[] all,int at){
+        return fence.awaitCompletion(0) || WAIT_LESS && all[at] instanceof Resource own && own.voxyFresh() || fence.awaitCompletion(nanos);
+    }
+    private static final boolean WAIT_LESS=!Boolean.getBoolean("voxy.waitForBuffers");
     public static void imageVerified(int width,int height){
         try{ClientEntry.stage("Minecraft texture verified "+width+"x"+height+" (copy and fence passed)");}
         catch(Exception e){throw new IllegalStateException(e);}
