@@ -538,7 +538,10 @@ public final class QuestLoop {
         if(loaded || pictures(game)) loaded(mc);
         long started=System.nanoTime();
         // One of these a frame. There are at least two before the game's next step at 60 frames a second.
-        if(!paintMoving() && postponed!=null) postponed.accept(share(1_800_000L));
+        if(!paintMoving()){
+            if(postponed!=null) postponed.accept(share(1_800_000L));
+            paintRest();
+        }
         room(0);spend(System.nanoTime()-started);
         try{
             if(!frame(false)){
@@ -683,8 +686,62 @@ public final class QuestLoop {
     private static boolean paintMoving() throws Throwable {
         Object all=moving;
         moving=null;
-        if(all!=null) paint.invokeExact(all);
-        return all!=null;
+        if(all==null) return false;
+        painting=!ALL_AT_ONCE && smoothing;
+        paintUntil=System.nanoTime()+share(1_000_000L);
+        try{paint.invokeExact(all);}finally{painting=false;}
+        return true;
+    }
+    // Until 1.21.10 the CPU mixes and uploads each of these pictures. With mods that took three
+    // milliseconds of one frame. A part of them is enough, and the next frames do the others.
+    private static final boolean ALL_AT_ONCE=Boolean.getBoolean("voxy.paintAllAtOnce");
+    private static boolean painting,resting;
+    private static long paintUntil;
+    private record Left(java.util.List<?> all,java.util.Iterator<?> next,Method go){}
+    private static final java.util.LinkedHashMap<Object,Left> left=new java.util.LinkedHashMap<>();
+    /** What an atlas goes through, in place of its whole list. See VivecraftHooks. */
+    @SuppressWarnings("unchecked") public static java.util.Iterator<?> sprites(java.util.List<?> all,Object atlas,String method){
+        var old=left.remove(atlas);
+        if(old!=null && old.all!=all) old=null; // It has other pictures since then.
+        if(!painting) return resting?java.util.Collections.emptyIterator():old==null?all.iterator():both((java.util.Iterator<Object>)old.next,(java.util.Iterator<Object>)all.iterator());
+        var late=resting || old==null?null:old.next; // Its last step first, however long that takes.
+        var next=resting?old==null?java.util.Collections.emptyIterator():old.next:all.iterator();
+        return new java.util.Iterator<Object>(){
+            private boolean some;
+            public boolean hasNext(){
+                if(late!=null && late.hasNext()) return true;
+                if(!next.hasNext()) return false;
+                if(!some || System.nanoTime()<paintUntil) return true;
+                try{left.put(atlas,new Left(all,next,atlas.getClass().getMethod(method)));}
+                catch(NoSuchMethodException unknown){return true;}
+                return false;
+            }
+            public Object next(){
+                if(late!=null && late.hasNext()) return late.next();
+                some=true;
+                return next.next();
+            }
+        };
+    }
+    private static java.util.Iterator<Object> both(java.util.Iterator<Object> a,java.util.Iterator<Object> b){
+        return new java.util.Iterator<>(){
+            public boolean hasNext(){return a.hasNext() || b.hasNext();}
+            public Object next(){return a.hasNext()?a.next():b.next();}
+        };
+    }
+    private static void paintRest() throws Throwable {
+        if(left.isEmpty()) return;
+        painting=resting=true;
+        paintUntil=System.nanoTime()+share(800_000L);
+        try{
+            for(var one:new java.util.ArrayList<>(left.entrySet())){
+                if(System.nanoTime()>=paintUntil) break;
+                try{one.getValue().go.invoke(one.getKey());}
+                catch(InvocationTargetException e){throw e.getCause();}
+                // It may have lost its picture and not have asked.
+                if(left.get(one.getKey())==one.getValue()) left.remove(one.getKey());
+            }
+        }finally{painting=resting=false;}
     }
     // Java may use more memory for a far view. A near one keeps the headset's memory free.
     private static boolean far;

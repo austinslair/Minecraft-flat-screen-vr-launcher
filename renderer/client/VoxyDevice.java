@@ -97,6 +97,13 @@ public final class VoxyDevice implements GpuDevice {
             if(!kept) Gles.releaseBuffer(name);
             name=fresh;pooled=kept=false;
         }
+        /** For small ones that only the CPU writes to. The pool keeps the old storage until the GPU has read it. */
+        @Override public boolean voxyFresh(){
+            if(!eligible || shadow==null || mapped || closed || size()>256*1024) return false;
+            transfers.flushUploads();
+            rewrite(shadow.duplicate().clear());
+            return true;
+        }
         // The notes for the other eye own this storage. The next rewrite leaves it alone.
         private boolean kept;
         /** For a note that will draw from it again. Zero when an earlier one owns the storage,

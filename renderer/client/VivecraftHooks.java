@@ -133,6 +133,62 @@ public final class VivecraftHooks implements ClassFileTransformer {
         },0);
         return writer.toByteArray();
     }
+    /** The atlas goes through its moving pictures a part at a time. See QuestLoop.sprites. */
+    private static byte[] pictures(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        int[] found={0,0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                if(!method.equals("method_4612") || !desc.equals("()V")) return null;
+                return new MethodVisitor(Opcodes.ASM9){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(owner.equals("java/util/List") && call.equals("iterator")) found[0]++;
+                        if(owner.equals("net/minecraft/class_1058$class_7770")) found[1]++;
+                    }
+                };
+            }
+        },ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
+        if(found[0]!=1 || found[1]!=1) return null; // Another version, or a mod has a way of its own.
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(!method.equals("method_4612") || !desc.equals("()V")) return out;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(!owner.equals("java/util/List") || !call.equals("iterator")){super.visitMethodInsn(op,owner,call,args,iface);return;}
+                        super.visitVarInsn(Opcodes.ALOAD,0);
+                        super.visitLdcInsn(method);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"sprites","(Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;)Ljava/util/Iterator;",false);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+2,locals);}
+                };
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    private static final String TURNS="net/minecraft/class_11285";
+    /** Asks Gles.ready instead of waiting for the GPU. */
+    private static byte[] turns(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(!call.equals("awaitCompletion") || !args.equals("(J)Z")){super.visitMethodInsn(op,owner,call,args,iface);return;}
+                        super.visitVarInsn(Opcodes.ALOAD,0);
+                        super.visitFieldInsn(Opcodes.GETFIELD,TURNS,"field_60114","[Lcom/mojang/blaze3d/buffers/GpuBuffer;");
+                        super.visitVarInsn(Opcodes.ALOAD,0);
+                        super.visitFieldInsn(Opcodes.GETFIELD,TURNS,"field_60116","I");
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","ready","(L"+owner+";J[Lcom/mojang/blaze3d/buffers/GpuBuffer;I)Z",false);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+2,locals);}
+                };
+            }
+        },0);
+        return writer.toByteArray();
+    }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
         if(name==null) return null;
         if(name.equals("com/mojang/datafixers/DataFixerBuilder")) return converters(bytes);
@@ -143,6 +199,8 @@ public final class VivecraftHooks implements ClassFileTransformer {
         }
         if(name.startsWith(Lights.MOD)) return Lights.patch(loader,name.substring(Lights.MOD.length()),bytes);
         if(name.equals("net/minecraft/class_7196") || name.equals("net/minecraft/class_525")) return waits(bytes);
+        if(name.equals(TURNS)) return turns(bytes);
+        if(name.equals("net/minecraft/class_1059")) return pictures(bytes);
         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
         boolean world=name.equals("net/minecraft/class_761");
         boolean chunks=name.equals("net/minecraft/class_846");
