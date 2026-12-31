@@ -186,7 +186,8 @@ public final class ClientEntry {
             // The system loader already owns bootstrap.jar. Giving Knot its manifest
             // also imports a second copy of Fabric's entrypoint API.
             StringBuilder cp=new StringBuilder(root.resolve("client.jar").toString());
-            try(var stream=ClientEntry.class.getResourceAsStream("/META-INF/MANIFEST.MF")){
+            String loader=names.getProperty("loader"); // Forge or NeoForge, see forge/ForgeSetup.java. They have a list of their own.
+            if(loader==null) try(var stream=ClientEntry.class.getResourceAsStream("/META-INF/MANIFEST.MF")){
                 for(String path:new java.util.jar.Manifest(stream).getMainAttributes().getValue("Class-Path").split(" "))
                     if(!path.isEmpty()) cp.append(java.io.File.pathSeparator).append(root.resolve(path));
             }
@@ -203,7 +204,7 @@ public final class ClientEntry {
                     System.setProperty(ModHooks.ACTIVE,"true");
             }
             if(session!=null){
-                if(!version.equals(session[1])) throw new IllegalArgumentException("Wrong instance version");
+                if(!version.equals(session[1].replaceAll("-.*",""))) throw new IllegalArgumentException("Wrong instance version");
                 // Select the official Vivecraft build in memory. Leave the launcher's
                 // legacy Vivecraft and all user archives untouched on disk.
                 System.setProperty("fabric.modsFolder",Files.createDirectories(root.resolve("managed-mods")).toString());
@@ -230,10 +231,17 @@ public final class ClientEntry {
             }
             if(Boolean.getBoolean("voxy.quick")) time("Quick compiler, for playing in a window");
             System.setProperty("fabric.gameJarPath",root.resolve("client.jar").toString());
-            stage(Files.isRegularFile(vivecraft)?"Starting Fabric Loader with Vivecraft 1.3.19":"Starting Fabric Loader");
-            var main=Class.forName("net.fabricmc.loader.impl.launch.knot.KnotClient").getMethod("main",String[].class);
-            boolean demo=session==null || Boolean.parseBoolean(session[5]);
             var args=new java.util.ArrayList<String>();
+            java.lang.reflect.Method main;
+            if(loader!=null){
+                var prepare=Class.forName("dev.voxyquest.runtime.ForgeSetup").getDeclaredMethod("prepare",Path.class,Path.class,Properties.class,java.util.List.class);
+                main=(java.lang.reflect.Method)prepare.invoke(null,root,game,names,args);
+                stage("Starting "+loader+" with Vivecraft 1.3.19");
+            }else{
+                stage(Files.isRegularFile(vivecraft)?"Starting Fabric Loader with Vivecraft 1.3.19":"Starting Fabric Loader");
+                main=Class.forName("net.fabricmc.loader.impl.launch.knot.KnotClient").getMethod("main",String[].class);
+            }
+            boolean demo=session==null || Boolean.parseBoolean(session[5]);
             if(demo) args.add("--demo");
             java.util.Collections.addAll(args,"--version",version,"--gameDir",game.toString(),
                 "--assetsDir",assets.toString(),"--assetIndex",names.getProperty("assetIndex"));
@@ -268,7 +276,7 @@ public final class ClientEntry {
             stage("Minecraft client returned");
             return "Minecraft client returned"+leftovers();
         } catch(Throwable failure){
-            if(session==null) failure.printStackTrace();
+            if(session==null || Boolean.getBoolean("voxy.trace")) failure.printStackTrace();
             Throwable cause=failure;
             while(cause.getCause()!=null && cause.getCause()!=cause) cause=cause.getCause();
             String error=session==null?cause.toString():cause.getClass().getName()+" while launching instance";

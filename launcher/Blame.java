@@ -8,7 +8,7 @@ import java.util.zip.*;
 /** Finds the mod file behind a crash. The stack trace has class names, the mods folder has the files. */
 final class Blame {
     private static final Pattern MIXIN=Pattern.compile("\\$[a-z]{3}\\d{3}\\$([a-z][a-z0-9_-]+)\\$");
-    private static final String[] GAME={"java.","javax.","jdk.","sun.","com.sun.","net.minecraft.","com.mojang.","net.fabricmc.",
+    private static final String[] GAME={"java.","javax.","jdk.","sun.","com.sun.","net.minecraft.","com.mojang.","net.fabricmc.","net.minecraftforge.","net.neoforged.","cpw.mods.",
         "org.lwjgl.","org.spongepowered.","com.llamalad7.","dev.voxyquest.","it.unimi.","io.netty.","com.google.","org.apache.","org.slf4j."};
     private Blame(){}
 
@@ -45,7 +45,7 @@ final class Blame {
             for(Map.Entry<String,Integer> type:wanted.entrySet())
                 if(type.getValue()<rank && jar.getEntry(type.getKey())!=null){rank=type.getValue();best=file.getName();}
             for(ZipEntry entry:Collections.list(jar.entries())){
-                if(!entry.getName().startsWith("META-INF/jars/") || !entry.getName().endsWith(".jar")) continue;
+                if(!entry.getName().startsWith("META-INF/jars/") && !entry.getName().startsWith("META-INF/jarjar/") || !entry.getName().endsWith(".jar")) continue;
                 try(ZipInputStream inside=new ZipInputStream(new BufferedInputStream(jar.getInputStream(entry)))){
                     for(ZipEntry e;(e=inside.getNextEntry())!=null;){
                         Integer at=wanted.get(e.getName());

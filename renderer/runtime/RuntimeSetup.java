@@ -47,7 +47,7 @@ public abstract class RuntimeSetup extends Activity implements ServiceConnection
     protected void beginReport(String version,boolean immersive){
         reportFile=new File(getFilesDir(),"voxy-gles.txt");
         try(FileWriter writer=new FileWriter(reportFile,false)){
-            writer.write("Voxy GLES / Fabric "+version+" / "+(instanceDirectory==null?"demo":"installed")
+            writer.write("Voxy GLES / "+Mods.loaderName(version)+" "+Mods.minecraft(version)+" / "+(instanceDirectory==null?"demo":"installed")
                 +" / "+(immersive?"VR":"desktop")+"\n");
         }catch(IOException ignored){reportFile=null;}
     }

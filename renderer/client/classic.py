@@ -6,9 +6,11 @@ import json,subprocess,sys,zipfile
 from older import ticks
 from pathlib import Path
 
-version,abi=sys.argv[1:3]
+target,abi=sys.argv[1:3]
+# 1.21.1-neoforge is the same with other names, see forge/target.py.
+version,_,loader=target.partition('-')
 src=Path(__file__).parent
-dst=Path('build')/('gles-'+version)
+dst=Path('build')/('gles-'+target)
 gen=dst/'source'
 gen.mkdir(parents=True,exist_ok=True)
 def run(*args,**more):
@@ -21,20 +23,36 @@ def source(name,*changes):
     out=gen/Path(name).name
     out.write_text(text)
     return out
+def take(files):
+    """The sources as they are, or with the names that this loader has."""
+    for file in files:
+        if not forge:
+            yield file
+            continue
+        out=dst/'named'/file.name
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(forge.translate(file.read_text(),file.name))
+        yield out
 def cut(name,start,end):
     text=(src/name).read_text()
     a=text.index(start)
     return text[a:text.index(end,a)]
 
 run(sys.executable,'renderer/runtime/prepare.py',dst,abi,'client',version)
+forge=None
+if loader:
+    sys.path.insert(0,str(src/'forge'))
+    from target import Forge
+    forge=Forge(target,dst,run)
 classes=dst/'classes'
 agent='--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED'
 # The modern device does not exist yet, so leave out everything that names it.
 run('javac',agent,'-proc:none','-cp',f'{dst}/libraries/*','-d',classes,
-    *(src/(n+'.java') for n in ('ClientEntry','ClientPlatform','Preload','FilePicker','FileDialog','Warmup','Workers','VivecraftHooks','ModHooks')),src/'classic/Classic.java',
+    *take([*(src/(n+'.java') for n in ('ClientEntry','ClientPlatform','Preload','FilePicker','FileDialog','Warmup','Workers','VivecraftHooks','ModHooks')),src/'classic/Classic.java',
     source('Gles.java',('import com.mojang.blaze3d.systems.GpuDevice;\n',''),(cut('Gles.java','    public static GpuDevice device(','    public static void imageVerified('),'')),
-    source('GlBridge.java',(cut('GlBridge.java','    // Sodium reaches into','    public static int id(Object'),'')))
-run(sys.executable,src/'vivecraft/resolve.py',dst,version)
+    source('GlBridge.java',(cut('GlBridge.java','    // Sodium reaches into','    public static int id(Object'),'')),
+    *([src/'forge/ForgeSetup.java'] if forge else [])]))
+if not forge: run(sys.executable,src/'vivecraft/resolve.py',dst,version)
 vr=dst/'vivecraft'
 # Minecraft before 1.19.3 has no JOML. Vivecraft brings its own.
 nested=vr/'nested'
@@ -71,11 +89,16 @@ if sections:
         if word not in text: raise ValueError('QuestSections has changed near '+word)
         text=text.replace(word,value)
     sections[0].write_text(text)
-run('javac','--release','21','-proc:none','-cp',f'{classes}:{vr}/mc.jar:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
-    *(src/'vivecraft'/(n+'.java') for n in ('QuestStartup','QuestFrame','QuestProvider','TouchInput','ModKeys')),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
+minecraft=':'.join(map(str,forge.jars)) if forge else f'{vr}/mc.jar'
+run('javac','--release','21','-proc:none','-cp',f'{classes}:{minecraft}:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
+    *take([*(src/'vivecraft'/(n+'.java') for n in (*(['QuestStartup'] if not forge else []),'QuestFrame','QuestProvider','TouchInput','ModKeys')),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
     eyes,fast,*sections,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);'),
         # Before 1.20 this call took arguments.
-        *([('return engine.method_15516();','return 0;'),('(engine,most,sky,edges)->0;','net.minecraft.class_3568::method_15516;')] if version in('1.18.2','1.19.2','1.19.4') else [])))
+        *([('return engine.method_15516();','return 0;'),('(engine,most,sky,edges)->0;','net.minecraft.class_3568::method_15516;')] if version in('1.18.2','1.19.2','1.19.4') else []))]))
+if forge:
+    forge.finish(run,classes,vr/'classes')
+    print('Classic profile',target,flush=True)
+    sys.exit()
 (vr/'classes/fabric.mod.json').write_text(json.dumps({'schemaVersion':1,'id':'voxyxr','version':'1.0.0','environment':'client',
     'entrypoints':{'preLaunch':['dev.voxyquest.vivecraft.QuestStartup']},'depends':{'vivecraft':'*'}}))
 run('jar','cf',dst/'assets/voxyxr.jar','-C',vr/'classes','.','-C',classes,'dev')

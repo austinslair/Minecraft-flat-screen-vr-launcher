@@ -75,8 +75,11 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     private SurfaceView output;
     private String version="1.21.11";
     @Override protected String storage(){
-        return "1.21.11".equals(version)?"voxyclient":"voxyclient-"+version;
+        return storage(version);
     }
+    /** The folder with the files of a Minecraft version and loader. See Mods.LOADERS. */
+    static String storage(String target){return target.equals("1.21.11")?"voxyclient":"voxyclient-"+target;}
+    private String title(){return "Minecraft "+Mods.minecraft(version)+(Mods.loader(version).equals("fabric")?"":" with "+Mods.loaderName(version));}
     private boolean running,immersive;
     private android.widget.ScrollView overlay;
     private android.widget.TextView loading;
@@ -94,8 +97,8 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
         cover=Ui.column(this);
         cover.setGravity(android.view.Gravity.CENTER);
         cover.setBackgroundColor(Ui.BASE);
-        Ui.add(cover,new Ui.Block(this,Home.block(version)),88,88,0,0,0,0,18);
-        Ui.add(cover,Ui.text(this,"Minecraft "+version,22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
+        Ui.add(cover,new Ui.Block(this,Home.block(Mods.minecraft(version))),88,88,0,0,0,0,18);
+        Ui.add(cover,Ui.text(this,title(),22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
         loading=Ui.add(cover,Ui.text(this,"Starting…",14.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,16,0,16,18);
         loading.setGravity(android.view.Gravity.CENTER);
         android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -114,7 +117,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
     @Override public void onBackPressed(){
         if(!running || immersive){super.onBackPressed();return;}
         output.releasePointerCapture();
-        Ui.sheet(this,"Minecraft "+version,(box,d)->{
+        Ui.sheet(this,title(),(box,d)->{
             Ui.add(box,Ui.button(this,"play","Resume",Ui.ACCENT,Ui.ACCENT_INK,d::dismiss),Ui.FILL,46,0,0,0,0,10);
             if(Mods.flies(version)) Ui.add(box,Ui.button(this,"vr","Switch to VR",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();launchVr();}),Ui.FILL,46,0,0,0,0,10);
             if(Mods.flies(version)) Ui.add(box,Ui.button(this,"settings","VR controls",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();showControls();}),Ui.FILL,46,0,0,0,0,10);
@@ -229,7 +232,7 @@ public final class ClientActivity extends RuntimeSetup implements SurfaceHolder.
             fitWindow(output.getWidth(),output.getHeight());
         }
     }
-    @Override protected String description(){return "Preparing Minecraft "+version;}
+    @Override protected String description(){return "Preparing "+title();}
     @Override protected void preparePanel(LinearLayout panel){
         output=new SurfaceView(this){
             private int scaled(float at,int size,int limit){

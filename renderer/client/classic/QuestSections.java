@@ -45,7 +45,9 @@ public final class QuestSections {
         int layer=layer(type);
         if(on && buffer!=null && layer>=0) KIND.set(buffer,KINDS[layer]);
     }
+    private static class_291 filling;
     public static void begin(class_291 buffer){
+        filling=buffer;
         if(!on) return;
         start((int)KIND.get(buffer));
     }
@@ -64,7 +66,12 @@ public final class QuestSections {
         }
         Gles.sectionUpload(kind);
     }
-    public static void end(class_291 buffer){
+    public static void end(){
+        var buffer=filling;
+        filling=null;
+        if(buffer!=null) end(buffer);
+    }
+    static void end(class_291 buffer){
         if(LATE && buffer==null) return;
         if(!LATE && (!on || (int)KIND.get(buffer)==0)) return;
         long made=Gles.sectionUpload(0);

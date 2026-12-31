@@ -54,9 +54,9 @@ final class Trouble {
         t.text=text.toString();
         return t;
     }
-    private static final Pattern FRAME=Pattern.compile("\\s+at (?:knot//)?([A-Za-z_][\\w.$]*)\\.([^.(]+)\\(.*"),
+    private static final Pattern FRAME=Pattern.compile("\\s+at (?:[^\\s(]*/)?([A-Za-z_][\\w.$]*)\\.([^.(]+)\\(.*"),
         MIXIN=Pattern.compile("[a-zA-Z]+\\$[a-z0-9]{6}\\$([a-z][a-z0-9_-]*)\\$.*"),GIVEN=Pattern.compile("provided by '([a-z][a-z0-9_-]*)'");
-    private static final String[] OURS={"java.","jdk.","sun.","com.sun.","net.minecraft.","com.mojang.","net.fabricmc.","org.spongepowered.","com.llamalad7.",
+    private static final String[] OURS={"java.","jdk.","sun.","com.sun.","net.minecraft.","com.mojang.","net.fabricmc.","net.minecraftforge.","net.neoforged.","cpw.mods.","org.spongepowered.","com.llamalad7.",
         "org.vivecraft.","dev.voxyquest.","org.lwjgl.","it.unimi.","io.netty.","com.google.","org.joml.","Main."};
     static Trouble crash(String report,long at,List<Mods.Installed> mods){
         Trouble t=new Trouble();

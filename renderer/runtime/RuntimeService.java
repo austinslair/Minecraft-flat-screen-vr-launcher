@@ -226,7 +226,7 @@ public final class RuntimeService extends Service {
             String version=message.getData().getString("voxyVersion");
             try{android.system.Os.setenv("VOXY_WINDOW",message.getData().getBoolean("window")?"1":"0",true);}
             catch(android.system.ErrnoException usual){}
-            if(version!=null && !version.equals(Home.BASE) && Home.kind(version)>=0) profile=version+"/";
+            if(version!=null && !version.equals(Home.BASE) && Home.kind(Mods.minecraft(version))>=0) profile=version+"/";
             android.view.Surface surface=message.getData().getParcelable("output");
             String[] session=message.getData().getStringArray("instanceSession");
             new Thread(() -> check(ui,surface,session),"runtime-check").start();

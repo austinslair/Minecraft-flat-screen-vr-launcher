@@ -26,7 +26,7 @@ public final class Home extends Activity {
     private Microsoft auth;
     private Microsoft.Player player;
     private SharedPreferences prefs;
-    private String id,version; // The chosen instance and its Minecraft version.
+    private String id,version,target; // The chosen instance, its Minecraft version, and that with the mod loader. See Mods.LOADERS.
     private boolean vr,busy,opening;
     private Dialog prompt;
 
@@ -204,9 +204,10 @@ public final class Home extends Activity {
     }
     private void select(String v){
         if(kind(v)<0 && !custom().contains(v)) v=BASE;
-        id=v;version=minecraft(v);
+        id=v;version=minecraft(v);target=target(v);
         prefs.edit().putString("version",v).apply();
     }
+    private String target(String v){return Mods.target(minecraft(v),Mods.loaderOf(game(v)));}
     private String minecraft(String v){return kind(v)>=0?v:prefs.getString("mc."+v,BASE);}
     private String register(String name,String minecraft,File ready) throws IOException {
         String made="i"+Long.toString(System.currentTimeMillis(),36);
@@ -291,7 +292,7 @@ public final class Home extends Activity {
         LinearLayout name=Ui.column(this);
         Ui.add(name,Ui.text(this,prefs.contains("played."+id)?"Jump back in":"Ready to play",13,0xffd5dde4,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
         Ui.add(name,Ui.line(this,title(id),wide?30:24,0xffffffff,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(name,Ui.line(this,"Fabric "+version+(Mods.flies(version)?"  ·  Vivecraft  ·  ":"  ·  No VR yet  ·  ")+played(id)+total(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,12);
+        Ui.add(name,Ui.line(this,Mods.loaderName(target)+" "+version+(Mods.flies(version)?"  ·  Vivecraft  ·  ":"  ·  No VR yet  ·  ")+played(id)+total(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,12);
         Ui.add(name,picker("Choose version",all(),Ui.CARD),Ui.WRAP,40,0,0,0,0,0);
         if(roomy) Ui.add(front,name,0,Ui.WRAP,1,0,0,16,0);
         else Ui.add(front,name,Ui.FILL,Ui.WRAP,0,0,0,0,12);
@@ -379,7 +380,7 @@ public final class Home extends Activity {
     }
     private View card(String v){
         int count=worlds(v).length;
-        LinearLayout c=tile(face(v),title(v),"Fabric "+minecraft(v),count==0?played(v):count+(count==1?" world":" worlds")+"  ·  "+played(v));
+        LinearLayout c=tile(face(v),title(v),Mods.loaderName(target(v))+" "+minecraft(v),count==0?played(v):count+(count==1?" world":" worlds")+"  ·  "+played(v));
         c.setContentDescription("Open "+title(v));
         Ui.click(c,()->openInstance(v));
         return c;
@@ -406,7 +407,7 @@ public final class Home extends Activity {
         Ui.add(top,icon,size,size,0,0,0,14,0);
         LinearLayout name=Ui.column(this);
         Ui.add(name,Ui.line(this,title(id),wide?24:19,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,3);
-        Ui.add(name,Ui.line(this,"Fabric "+version+"  ·  "+played(id)+total(id),13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+        Ui.add(name,Ui.line(this,Mods.loaderName(target)+" "+version+"  ·  "+played(id)+total(id),13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
         Ui.add(top,name,0,Ui.WRAP,1,0,0,8,0);
         LinearLayout more=Ui.button(this,"more",null,Ui.CARD,Ui.TEXT,this::optionSheet);
         more.setContentDescription("Instance options");
@@ -484,7 +485,7 @@ public final class Home extends Activity {
     /** Ask where a zip of this world or game folder goes. */
     private void save(File what,String name){
         if(playing()) return;
-        prefs.edit().putString("saving",what.getPath()).putString("saving.name",title(id)).putString("saving.version",version).apply();
+        prefs.edit().putString("saving",what.getPath()).putString("saving.name",title(id)).putString("saving.version",target).apply();
         try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),SAVE);}
         catch(ActivityNotFoundException e){notifyUser("No file picker available.");}
@@ -702,7 +703,7 @@ public final class Home extends Activity {
     private void imported(int what,Uri uri){
         final File saves=new File(game(id),"saves"),folder=new File(game(id),what==MOD?"mods":"resourcepacks");
         final File file=new File(getCacheDir(),"import");
-        final String into=title(id);
+        final String into=title(id),on=target;
         final ContentResolver from=getContentResolver();
         if(what==COVER){
             start("Setting the cover",progress->{
@@ -737,9 +738,10 @@ public final class Home extends Activity {
             try{
                 Packs.copy(from,uri,part);
                 if(what==MOD){
-                    String mod=Mods.describe(part).id;
-                    if(mod==null) throw new IOException("This is not a Fabric mod");
-                    if(mod.equals("vivecraft")) throw new IOException(Mods.flies(version)?"Vivecraft is already included":"Vivecraft will come with an update of VoxyQuest");
+                    Mods.Installed mod=Mods.describe(part);
+                    if(!mod.fits(on)) throw new IOException("This is not a "+Mods.loaderName(on)+" mod for Minecraft "+Mods.minecraft(on)
+                        +(mod.loaders.isEmpty()?"":". It is for "+Mods.loaderNames(mod.loaders)));
+                    if("vivecraft".equals(mod.id)) throw new IOException(Mods.flies(version)?"Vivecraft is already included":"Vivecraft will come with an update of VoxyQuest");
                 }
                 Mods.place(part,target,what==MOD);
             }finally{part.delete();}
@@ -810,13 +812,29 @@ public final class Home extends Activity {
         });
         return holder;
     }
+    /** Fabric, Forge or NeoForge. Each has mods of its own, the worlds stay. */
+    private void loaderRow(LinearLayout body){
+        LinearLayout r=Ui.row(this);
+        if(wide) Ui.add(r,Ui.text(this,"Mod loader",13.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,2,0,12,0);
+        Ui.add(r,Ui.choice(this,Mods.LOADER_NAMES,Arrays.asList(Mods.LOADERS).indexOf(Mods.loader(target)),i->{
+            String next=Mods.LOADERS[i];
+            if(next.equals(Mods.loader(target))) return;
+            if(!Mods.loads(version,next)){notifyUser(Mods.LOADER_NAMES[i]+" is here for Minecraft 1.20.1 and 1.21.1.");return;}
+            if(!installing.isEmpty() || job!=null){notifyUser("Wait until the downloads are done.");return;}
+            if(playing()) return;
+            try{Mods.loader(game(id),next);}catch(IOException e){notifyUser(e.getMessage()+".");}
+            select(id);update();
+        }),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
+        Ui.add(body,r,Ui.FILL,Ui.WRAP,0,0,0,0,10);
+    }
     private String filter="",filtered="";
     private void modList(LinearLayout body){
         if(!filtered.equals(id)){filter="";filtered=id;}
+        loaderRow(body);
         List<Mods.Installed> mods=Mods.list(modFolder());
-        identify(files(mods),version);
+        identify(files(mods),target);
         List<Mods.Installed> old=new ArrayList<>();
-        for(Mods.Installed m:mods) if(Mods.newer(m.file,version)!=null) old.add(m);
+        for(Mods.Installed m:mods) if(Mods.newer(m.file,target)!=null) old.add(m);
         if(!old.isEmpty()){
             LinearLayout r=Ui.row(this);
             r.setBackground(Ui.shape(this,Ui.ACCENT_SOFT,12));
@@ -844,12 +862,12 @@ public final class Home extends Activity {
             rows.put(vive,"vivecraft");
         }
         final File game=game(id);
-        Set<String> resting=Mods.resting(game,version,mods);
+        Set<String> resting=Mods.resting(game,target,mods);
         for(Mods.Installed m:mods){
             boolean rests=m.enabled && resting.contains(m.id);
-            Mods.Build next=Mods.newer(m.file,version);
+            Mods.Build next=Mods.newer(m.file,target);
             LinearLayout r=item(body,face(m),m.name,(m.version.isEmpty()?"":m.version+"  ·  ")
-                +(rests?(Mods.alwaysOwn(version)?"Resting, does not work with "+version+" here yet":"Resting, Voxy GLES draws the world faster"):(m.id==null?"Not a Fabric mod  ·  ":"")+(m.enabled?"On":"Off"))+(next==null?"":"  ·  "+brief(next.number)+" is out"));
+                +(rests?(Mods.alwaysOwn(version)?"Resting, does not work with "+version+" here yet":"Resting, Voxy GLES draws the world faster"):(m.fits(target)?"":"Not a "+Mods.loaderName(target)+" mod  ·  ")+(m.enabled?"On":"Off"))+(next==null?"":"  ·  "+brief(next.number)+" is out"));
             final String project=Mods.project(m.file);
             if(project!=null){
                 r.setBackground(Ui.pressable(this,Ui.CARD,12));
@@ -885,11 +903,11 @@ public final class Home extends Activity {
             }
         }
         sift(rows);
-        if(mods.isEmpty()) empty(body,"mods","No extra mods yet","Find mods that work with Minecraft "+version+".","Find mods",()->discover(0));
+        if(mods.isEmpty()) empty(body,"mods","No extra mods yet","Find mods that work with "+Mods.loaderName(target)+" "+version+".","Find mods",()->discover(0));
     }
     /** mc1.21.11-0.8.15-fabric is 0.8.15 to a player who has chosen both already. */
     private String brief(String number){
-        String s=number.replaceAll("(?i)(mc|minecraft)?[-_+]?"+java.util.regex.Pattern.quote(version)+"(?![0-9.])|fabric","").replaceAll("[-_+]{2,}","-").replaceAll("^[-_+]+|[-_+]+$","");
+        String s=number.replaceAll("(?i)(mc|minecraft)?[-_+]?"+java.util.regex.Pattern.quote(version)+"(?![0-9.])|fabric|neoforge|forge","").replaceAll("[-_+]{2,}","-").replaceAll("^[-_+]+|[-_+]+$","");
         return s.matches(".*[0-9].*")?s:number;
     }
     private void sift(Map<View,String> rows){
@@ -898,7 +916,7 @@ public final class Home extends Activity {
     }
     /** One after another, away from the screen. */
     private void update(List<Mods.Installed> mods){
-        final String on=version;
+        final String on=target;
         final int[] left={mods.size(),0};
         final List<String> failed=new ArrayList<>();
         for(Mods.Installed m:mods){
@@ -1130,8 +1148,7 @@ public final class Home extends Activity {
         long since=prefs.getLong("played."+last,0);
         trouble=null;
         if(since==0) return;
-        String v=minecraft(last);
-        final File log=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),"logs/latest.log"),folder=game(last);
+        final File log=new File(getDir(ClientActivity.storage(target(last)),0),"logs/latest.log"),folder=game(last);
         final long after=Math.max(since,prefs.getLong("fine."+last,0)+1);
         web.submit(()->{
             Trouble found=Trouble.find(folder,log,after);
@@ -1158,7 +1175,7 @@ public final class Home extends Activity {
         Ui.add(c,top,Ui.FILL,Ui.WRAP,0,0,0,0,6);
         Ui.add(c,Ui.text(this,t.text,13.5f,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,12);
         LinearLayout act=Ui.row(this);
-        if(t.missing!=null && Mods.blocked(t.missing,version)==null) Ui.add(act,Ui.button(this,"download","Install "+t.missing,Ui.ACCENT,Ui.ACCENT_INK,()->{
+        if(t.missing!=null && Mods.blocked(t.missing,target)==null) Ui.add(act,Ui.button(this,"download","Install "+t.missing,Ui.ACCENT,Ui.ACCENT_INK,()->{
             Mods.Project p=new Mods.Project();
             p.id=p.slug=p.title=t.missing;p.summary=p.icon="";
             type=0;settled();
@@ -1240,7 +1257,7 @@ public final class Home extends Activity {
     private List<Mods.Project> results=new ArrayList<>();
     private final Set<String> installing=new HashSet<>();
     private final Map<String,Bitmap> icons=new ConcurrentHashMap<>();
-    private String wantedVersion(){return type==1 && any?null:version;}
+    private String wantedVersion(){return type==1 && any?null:type==0?target:version;}
     private String request(){return type+"/"+topic+"/"+sort+"/"+wantedVersion()+"/"+query;}
     private void search(boolean more){
         final int ticket=++searchTicket,what=type,order=sort,from=more?results.size():0;
@@ -1283,10 +1300,10 @@ public final class Home extends Activity {
     }
     /** Install, or how far that is. */
     private void offer(LinearLayout r,Mods.Project p,boolean label){
-        String blocked=type==0?Mods.blocked(p.slug,version):null,key=p.id+"/"+(type==1?wantedVersion():id);
+        String blocked=type==0?Mods.blocked(p.slug,target):null,key=p.id+"/"+(type==1?wantedVersion():id);
         File mine=type==1?null:owned(p.id);
         Mods.Installed old=null;
-        if(mine!=null && type==0 && Mods.newer(mine,version)!=null) old=Mods.describe(mine);
+        if(mine!=null && type==0 && Mods.newer(mine,target)!=null) old=Mods.describe(mine);
         String state=blocked!=null?blocked:installing.contains(key) || old!=null && installing.contains("update/"+mine)?"Installing…":null;
         if(state!=null) Ui.add(r,Ui.text(this,state,13,blocked!=null?Ui.DIM:Ui.TEXT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         else if(old!=null){
@@ -1329,7 +1346,7 @@ public final class Home extends Activity {
     /** Any build for this Minecraft, for when the newest one makes trouble. */
     private void versionSheet(Mods.Project p){
         final int what=type;
-        final String on=version,into=id;
+        final String on=target,into=id;
         final File mine=owned(p.id);
         final Mods.Build have=mine==null?null:Mods.known(mine);
         Ui.sheet(this,p.title+" for "+on,(box,d)->{
@@ -1340,7 +1357,7 @@ public final class Home extends Activity {
                 final List<Mods.Build> list=all;
                 runOnUiThread(()->{
                     if(!d.isShowing()) return;
-                    if(list==null || list.isEmpty()){wait.setText(list==null?"Could not reach Modrinth. Check your connection.":"No version for Minecraft "+on+".");return;}
+                    if(list==null || list.isEmpty()){wait.setText(list==null?"Could not reach Modrinth. Check your connection.":"No version for "+(what==0?Mods.loaderName(on)+" ":"Minecraft ")+Mods.minecraft(on)+".");return;}
                     box.removeView(wait);
                     for(Mods.Build b:list){
                         LinearLayout r=Ui.row(this);
@@ -1365,7 +1382,7 @@ public final class Home extends Activity {
     private void leave(){returning=true;go(origin);}
     private void details(LinearLayout body){
         final Mods.Project p=shown;
-        if(type!=1) identify(here(),type==0?version:null);
+        if(type!=1) identify(here(),type==0?target:null);
         LinearLayout top=Ui.row(this);
         LinearLayout back=Ui.button(this,"back",null,0,Ui.TEXT,this::leave);
         back.setContentDescription("Back");
@@ -1379,7 +1396,7 @@ public final class Home extends Activity {
         Ui.add(name,Ui.line(this,p.title,wide?24:19,Ui.BRIGHT,true),Ui.FILL,Ui.WRAP,0,0,0,0,3);
         Ui.add(name,Ui.line(this,type==1?"Becomes its own instance":"For "+title(id),13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,0);
         Ui.add(top,name,0,Ui.WRAP,1,0,0,12,0);
-        if(type!=1 && about!=null && (type!=0 || Mods.blocked(p.slug,version)==null)) Ui.add(top,Ui.button(this,null,"Versions",Ui.RAISED,Ui.BRIGHT,()->versionSheet(p)),Ui.WRAP,40,0,0,0,10,0);
+        if(type!=1 && about!=null && (type!=0 || Mods.blocked(p.slug,target)==null)) Ui.add(top,Ui.button(this,null,"Versions",Ui.RAISED,Ui.BRIGHT,()->versionSheet(p)),Ui.WRAP,40,0,0,0,10,0);
         offer(top,p,wide);
         Ui.add(body,top,Ui.FILL,Ui.WRAP,0,0,0,0,14);
         Ui.add(body,Ui.text(this,p.summary,15,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,12);
@@ -1437,7 +1454,7 @@ public final class Home extends Activity {
         Ui.add(body,foot,Ui.FILL,Ui.WRAP,0,0,0,0,8);
     }
     private void browse(LinearLayout body){
-        if(type!=1) identify(here(),type==0?version:null);
+        if(type!=1) identify(here(),type==0?target:null);
         if(!request().equals(found)) search(false);
         String[] kinds={"Mods","Modpacks","Resource packs"},what={"mods","modpacks","resource packs"};
         Ui.add(body,Ui.text(this,"Discover",wide?26:22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
@@ -1445,6 +1462,7 @@ public final class Home extends Activity {
         LinearLayout tabs=Ui.row(this);
         Ui.add(tabs,Ui.choice(this,kinds,type,i->{type=i;topic=0;update();}),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         Ui.add(body,tabs,Ui.FILL,Ui.WRAP,0,0,0,0,10);
+        if(type==0) loaderRow(body);
         LinearLayout bar=Ui.row(this);
         EditText input=field("Search "+what[type]);
         input.setContentDescription("Search "+what[type]);
@@ -1547,7 +1565,7 @@ public final class Home extends Activity {
     private void install(Mods.Project p,String key){
         if(type==1){installPack(p);return;}
         final int what=type;
-        final String on=version;
+        final String on=target;
         final File folder=new File(game(id),what==0?"mods":"resourcepacks");
         install(p,key,()->Mods.install(what,p.id,on,folder));
     }
@@ -1866,10 +1884,10 @@ public final class Home extends Activity {
         if(!demo && (player==null||!player.active())){
             entering=goal;connect(auth.remembered(),true);return;
         }
-        if(demo){opening=true;update();ClientActivity.demo(this,version,vr);return;}
+        if(demo){opening=true;update();ClientActivity.demo(this,target,vr);return;}
         File dir=game(id),mods=modFolder();
         if(!mods.isDirectory()&&!mods.mkdirs()){notifyUser("Cannot create the game folder. Check free space.");return;}
-        try{Mods.rest(dir,version);}
+        try{Mods.rest(dir,target);}
         catch(IOException e){notifyUser("Cannot prepare the game folder. Check free space.");return;}
         // ClientEntry reads this once.
         File pick=new File(dir,"voxyquest-open");
@@ -1879,7 +1897,7 @@ public final class Home extends Activity {
         opening=true;
         prefs.edit().putLong("played."+id,System.currentTimeMillis()).putString("last",id).apply();
         update();
-        ClientActivity.play(this,new String[]{dir.getPath(),version,player.name,player.id,player.token,"false"},vr);
+        ClientActivity.play(this,new String[]{dir.getPath(),target,player.name,player.id,player.token,"false"},vr);
     }
     @Override protected void onResume(){super.onResume();opening=false;diagnose();update();}
     @Override protected void onDestroy(){
@@ -1914,8 +1932,8 @@ public final class Home extends Activity {
     }
     private File newest(String name){
         File file=null;
-        for(String v:VERSIONS){
-            File f=new File(getDir(v.equals("1.21.11")?"voxyclient":"voxyclient-"+v,0),name);
+        for(String v:VERSIONS) for(String loader:Mods.LOADERS) if(Mods.loads(v,loader)){
+            File f=new File(getDir(ClientActivity.storage(Mods.target(v,loader)),0),name);
             if(f.isFile() && (file==null || f.lastModified()>file.lastModified()))file=f;
         }
         return file;

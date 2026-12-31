@@ -23,18 +23,73 @@ final class Mods {
         File file;
         String id,name,version,icon; // The icon is a path inside the file.
         final Set<String> needs=new HashSet<>();
+        final Set<String> loaders=new HashSet<>(); // What the file can be loaded with.
         boolean enabled;
+        boolean old; // Has only the list of mods that NeoForge read up to 1.20.1.
+        boolean fits(String target){return loaders.contains(loader(target)) && !(old && loader(target).equals("neoforge") && !target.startsWith("1.20.1-"));}
+    }
+    // ---- Mod loaders. A target is a Minecraft version, and which loader unless that is Fabric: 1.21.1-neoforge.
+    static final String[] LOADERS={"fabric","forge","neoforge"},LOADER_NAMES={"Fabric","Forge","NeoForge"};
+    private static final Set<String> WITH_FORGE=new HashSet<>(Arrays.asList("1.21.1","1.20.1"));
+    static boolean loads(String version,String loader){return loader.equals("fabric") || WITH_FORGE.contains(version);}
+    static String target(String version,String loader){return loader.equals("fabric") || !loads(version,loader)?version:version+"-"+loader;}
+    static String minecraft(String target){int end=target.indexOf('-');return end<0?target:target.substring(0,end);}
+    static String loader(String target){int end=target.indexOf('-');return end<0?"fabric":target.substring(end+1);}
+    static String loaderName(String target){return LOADER_NAMES[Arrays.asList(LOADERS).indexOf(loader(target))];}
+    static String loaderNames(Set<String> loaders){
+        List<String> names=new ArrayList<>();
+        for(int i=0;i<LOADERS.length;i++) if(loaders.contains(LOADERS[i])) names.add(LOADER_NAMES[i]);
+        return String.join(" and ",names);
+    }
+    private static File loaderMark(File game){return new File(game,"voxyquest-loader");}
+    /** The loader of an instance. Its mods are in "mods", those for the other loaders wait beside it. */
+    static String loaderOf(File game){
+        String loader="fabric";
+        try{
+            String said=new String(Files.readAllBytes(loaderMark(game).toPath()),"UTF-8").trim();
+            if(Arrays.asList(LOADERS).contains(said)) loader=said;
+        }catch(IOException fabric){}
+        // Stopped in the middle of a change.
+        File mods=new File(game,"mods"),kept=new File(game,"mods-"+loader);
+        if(!mods.exists() && kept.isDirectory()) kept.renameTo(mods);
+        return loader;
+    }
+    static void mark(File game,String loader) throws IOException {
+        File part=new File(game,"voxyquest-loader.part");
+        Files.write(part.toPath(),loader.getBytes("UTF-8"));
+        Files.move(part.toPath(),loaderMark(game).toPath(),StandardCopyOption.REPLACE_EXISTING);
+    }
+    static void loader(File game,String next) throws IOException {
+        String now=loaderOf(game);
+        if(now.equals(next)) return;
+        if(!game.isDirectory() && !game.mkdirs()) throw new IOException("Could not create the game folder");
+        File mods=new File(game,"mods"),old=new File(game,"mods-"+now),kept=new File(game,"mods-"+next);
+        // One that is there can only be empty, or the mods would not be in "mods".
+        if(mods.exists() && (old.exists() && !old.delete() || !mods.renameTo(old))) throw new IOException("Could not change the mods folder");
+        mark(game,next);
+        if(kept.isDirectory()?!kept.renameTo(mods):!mods.mkdir()) throw new IOException("Could not change the mods folder");
+    }
+    /** What the mods of a game folder that does not say are for. */
+    static String guess(File mods,String version){
+        String best="fabric";
+        int most=0;
+        for(String loader:LOADERS) if(loads(version,loader)){
+            int fit=0;
+            for(Installed m:list(mods)) if(m.loaders.contains(loader)) fit++;
+            if(fit>most){most=fit;best=loader;}
+        }
+        return best;
     }
     // These need desktop OpenGL 4 or an older Minecraft, or come with the launcher.
     private static final Set<String> BLOCKED=new HashSet<>(Arrays.asList("iris","vulkanmod","canvas-renderer",
-        "embeddium","optifabric","nvidium","indium","voxy","distanthorizons"));
+        "embeddium","rubidium","oculus","optifine","optifabric","nvidium","indium","voxy","distanthorizons"));
     // Vivecraft follows a new Minecraft some weeks later.
     private static final Set<String> WINDOW_ONLY=new HashSet<>(Arrays.asList("26.4.1"));
     /** Whether this Minecraft can be played in VR. */
     static boolean flies(String version){return !WINDOW_ONLY.contains(version);}
     static String blocked(String slug,String version){
         if(slug.equals("vivecraft") && !flies(version)) return "Not out yet";
-        if(slug.equals("vivecraft") || slug.equals("fabric-loader")) return "Included";
+        if(slug.equals("vivecraft") || slug.equals("fabric-loader") || slug.equals("forge") || slug.equals("neoforge")) return "Included";
         // Sodium has Indium's features built in from 1.21 on. Older ones need it for some mods.
         if(slug.equals("indium") && !version.startsWith("1.21")) return null;
         // It works on the inside of Minecraft's own renderer, which these versions do not have here.
@@ -83,14 +138,22 @@ final class Mods {
     static final String[] SORTS={"Best match","Most downloads","Most followed","Newest","Recently updated"};
     private static final String[] ORDER={"relevance","downloads","follows","newest","updated"};
     static final int PAGE=30;
+    /** A mod has to be for the loader of its instance. A modpack brings an instance of its own.
+     * NeoForge began as Forge 1.20.1 and still loads the same mods there. */
+    private static JSONArray loaders(int type,String target,String before){
+        JSONArray all=new JSONArray();
+        for(String loader:LOADERS)
+            if(target==null?loader.equals("fabric"):type==0?loader.equals(loader(target)) || loader.equals("forge") && target.equals("1.20.1-neoforge"):loads(minecraft(target),loader)) all.put(before+loader);
+        return all;
+    }
     /** Null for the version means any that this launcher runs. A null topic means all. */
     static List<Project> search(int type,String query,String version,String topic,int sort,int from) throws Exception {
         JSONArray facets=new JSONArray().put(new JSONArray().put("project_type:"+TYPES[type]));
-        if(type<2) facets.put(new JSONArray().put("categories:fabric"));
+        if(type<2) facets.put(loaders(type,version,"categories:"));
         if(type==0) facets.put(new JSONArray().put("client_side:required").put("client_side:optional"));
         if(topic!=null) facets.put(new JSONArray().put("categories:"+topic));
         JSONArray versions=new JSONArray();
-        for(String v:version==null?Home.VERSIONS:new String[]{version}) versions.put("versions:"+v);
+        for(String v:version==null?Home.VERSIONS:new String[]{minecraft(version)}) versions.put("versions:"+v);
         facets.put(versions);
         String url=API+"search?limit="+PAGE+"&offset="+from+"&index="+(sort==0 && query.isEmpty()?"downloads":ORDER[sort])+
             "&query="+URLEncoder.encode(query,"UTF-8")+"&facets="+URLEncoder.encode(facets.toString(),"UTF-8");
@@ -163,7 +226,7 @@ final class Mods {
         JSONObject license=o.optJSONObject("license");
         d.license=license==null?"":license.optString("id");
         JSONArray topics=o.optJSONArray("categories"),shots=o.optJSONArray("gallery");
-        for(int i=0;topics!=null && i<topics.length();i++) if(!topics.getString(i).equals("fabric")) d.topics.add(topics.getString(i));
+        for(int i=0;topics!=null && i<topics.length();i++) if(!Arrays.asList(LOADERS).contains(topics.getString(i))) d.topics.add(topics.getString(i));
         for(int i=0;shots!=null && i<shots.length() && i<8;i++) d.shots.add(shots.getJSONObject(i).optString("url"));
         return d;
     }
@@ -205,7 +268,7 @@ final class Mods {
     }
     private static JSONObject ask(String path,Collection<String> hashes,String version,String kind) throws Exception {
         JSONObject q=new JSONObject().put("hashes",new JSONArray(hashes)).put("algorithm","sha512");
-        if(version!=null) q.put("loaders",new JSONArray().put("fabric")).put("game_versions",new JSONArray().put(version));
+        if(version!=null) q.put("loaders",loaders(0,version,"")).put("game_versions",new JSONArray().put(minecraft(version)));
         if(kind!=null) q.put("version_types",new JSONArray().put(kind));
         return new JSONObject(new String(read(API+path,20_000_000,q),"UTF-8"));
     }
@@ -279,8 +342,8 @@ final class Mods {
     }
     private static JSONArray found(int type,String project,String version) throws Exception {
         JSONArray versions=new JSONArray();
-        for(String v:version==null?Home.VERSIONS:new String[]{version}) versions.put(v);
-        String filter="?include_changelog=false&loaders="+URLEncoder.encode(type==2?"[\"minecraft\"]":"[\"fabric\"]","UTF-8")+
+        for(String v:version==null?Home.VERSIONS:new String[]{minecraft(version)}) versions.put(v);
+        String filter="?include_changelog=false&loaders="+URLEncoder.encode(type==2?"[\"minecraft\"]":loaders(type,version,"").toString(),"UTF-8")+
             "&game_versions="+URLEncoder.encode(versions.toString(),"UTF-8");
         return new JSONArray(new String(read(API+"project/"+project+"/version"+filter,12_000_000),"UTF-8"));
     }
@@ -291,7 +354,7 @@ final class Mods {
             JSONObject b=builds.getJSONObject(i);
             if(build==null || "release".equals(b.optString("version_type"))) build=b;
         }
-        if(build==null) throw new IOException("No "+(type==2?"":"Fabric ")+"build for "+(version==null?"these versions":"Minecraft "+version));
+        if(build==null) throw new IOException("No "+(type==2?"":type==1 || version==null?"matching ":loaderName(version)+" ")+"build for "+(version==null?"these versions":"Minecraft "+minecraft(version)));
         return build;
     }
     /** Fetch the newest build of a modpack. */
@@ -353,7 +416,7 @@ final class Mods {
         place(part,target,type==0);
         return target;
     }
-    /** Two copies of one mod stop Fabric from starting, so this replaces the older file. */
+    /** Two copies of one mod stop the loader from starting, so this replaces the older file. */
     static void place(File part,File target,boolean mod) throws IOException {
         String id=mod?describe(part).id:null;
         if(id!=null) for(Installed old:list(target.getParentFile())) if(id.equals(old.id)) old.file.delete();
@@ -368,7 +431,7 @@ final class Mods {
             again=false;
             for(Iterator<Installed> each=all.iterator();each.hasNext();){
                 Installed m=each.next();
-                String why=m.id==null?null:blocked(m.id,version);
+                String why=m.id==null?null:!m.fits(version)?"For another loader":blocked(m.id,version);
                 boolean included="Included".equals(why);
                 if(!m.enabled || why==null && Collections.disjoint(m.needs,gone)) continue;
                 each.remove();
@@ -400,6 +463,17 @@ final class Mods {
         m.version="";
         try(ZipFile zip=new ZipFile(file)){
             ZipEntry entry=zip.getEntry("fabric.mod.json");
+            ZipEntry forge=zip.getEntry("META-INF/mods.toml"),neo=zip.getEntry("META-INF/neoforge.mods.toml"),manifest=zip.getEntry("META-INF/MANIFEST.MF");
+            String jar=manifest==null || manifest.getSize()>500_000?"":new String(bytes(zip,manifest),"UTF-8");
+            if(entry!=null) m.loaders.add("fabric");
+            // A language or a library for others has no list of mods.
+            boolean library=forge==null && neo==null && jar.contains("FMLModType:");
+            if(forge!=null || library) m.loaders.add("forge");
+            // NeoForge started to use a name of its own after 1.20.1.
+            if(neo!=null || forge!=null || library) m.loaders.add("neoforge");
+            m.old=neo==null && forge!=null;
+            if(entry==null && (neo!=null || forge!=null) && (neo!=null?neo:forge).getSize()<500_000)
+                toml(m,new String(bytes(zip,neo!=null?neo:forge),"UTF-8"),jar);
             if(entry!=null && entry.getSize()<500_000){
                 JSONObject info=new JSONObject(new String(bytes(zip,entry),"UTF-8"));
                 m.id=info.optString("id",null);
@@ -422,6 +496,42 @@ final class Mods {
             }
         }catch(IOException | JSONException | RuntimeException unreadable){}
         return m;
+    }
+    private static final java.util.regex.Pattern PAIR=java.util.regex.Pattern.compile("^\\s*\"?([A-Za-z]+)\"?\\s*=\\s*(\"[^\"]*\"|'[^']*'|true|false)");
+    /** The first mod in a mods.toml, and what it needs. */
+    private static void toml(Installed m,String text,String jar){
+        // Descriptions have many lines, which may look like anything.
+        text=text.replaceAll("(?s)\"\"\".*?\"\"\"|\'\'\'.*?\'\'\'","\"\"");
+        String part="",need=null;
+        boolean must=true;
+        int mods=0;
+        for(String line:(text+"\n[end]").split("\r?\n")){
+            String s=line.trim();
+            if(s.startsWith("[")){
+                if(need!=null && must) m.needs.add(need);
+                need=null;must=true;
+                part=s.replaceAll("[\\[\\]\"\\s]|#.*","");
+                if(part.equals("mods")) mods++;
+                continue;
+            }
+            java.util.regex.Matcher pair=PAIR.matcher(line);
+            if(!pair.find()) continue;
+            String key=pair.group(1),value=pair.group(2).replaceAll("^[\"']|[\"']$","");
+            if(part.isEmpty() || part.equals("mods") && mods==1) switch(key){
+                case "modId": m.id=value;break;
+                case "displayName": m.name=value;break;
+                case "logoFile": if(!value.isEmpty()) m.icon=value.replaceAll("^[.]?/","");break;
+                case "version": m.version=value;break;
+            }
+            else if(part.startsWith("dependencies")){
+                if(key.equals("modId")) need=value;
+                else if(key.equals("mandatory") && value.equals("false") || key.equals("type") && !value.equalsIgnoreCase("required")) must=false;
+            }
+        }
+        if(m.version.contains("${")){
+            java.util.regex.Matcher said=java.util.regex.Pattern.compile("(?m)^Implementation-Version: *(\\S+)").matcher(jar);
+            m.version=said.find()?said.group(1):"";
+        }
     }
     static List<Installed> list(File folder){
         List<Installed> out=new ArrayList<>();

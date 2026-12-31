@@ -33,6 +33,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             names.load(in);
         }
         if(Boolean.parseBoolean(names.getProperty("classic"))) System.setProperty(CLASSIC,"true");
+        FORGE=names.getProperty("loader")!=null;
         Preload.vm=vm;
         Warmup.begin();
         vm.addTransformer(new FilePicker());
@@ -41,8 +42,45 @@ public final class ClientPlatform implements ClassFileTransformer {
         vm.addTransformer(new ClientPlatform(names.getProperty("window")));
     }
 
+    static boolean FORGE;
+    /** Forge gives every library a module, which only sees what it asked for. Those changed below also call this app. */
+    private static void introduce(Module module,ClassLoader loader){
+        try{
+            Module ours=loader.loadClass("dev.voxyquest.runtime.ClientPlatform").getModule();
+            Module base=Object.class.getModule();
+            if(!base.isExported("jdk.internal.org.objectweb.asm",ours)){ // What the options in host.cpp do for code without a module.
+                var to=java.util.Set.of(ours);
+                Preload.vm.redefineModule(base,java.util.Set.of(),java.util.Map.of("jdk.internal.org.objectweb.asm",to,"jdk.internal.misc",to),java.util.Map.of(),java.util.Set.of(),java.util.Map.of());
+            }
+            if(!module.canRead(ours)) Preload.vm.redefineModule(module,java.util.Set.of(ours),java.util.Map.of(),java.util.Map.of(),java.util.Set.of(),java.util.Map.of());
+        }catch(ClassNotFoundException | RuntimeException | LinkageError failed){failed.printStackTrace();}
+    }
+    @Override public byte[] transform(Module module,ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] bytes){
+        byte[] made=transform(loader,name,type,domain,bytes);
+        if(made!=null && FORGE && module.isNamed() && loader!=null) introduce(module,loader);
+        return made;
+    }
+    /** Fabric has a moment before the game starts. With Forge this is the first that the game does with GLFW. */
+    private static byte[] first(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(!method.equals("_initGlfw")) return out;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/ClientEntry","initializePlatform","()V",false);
+                    }
+                };
+            }
+        },0);
+        return writer.toByteArray();
+    }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
+        if(FORGE && "com/mojang/blaze3d/platform/GLX".equals(name)) return first(bytes);
         if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
         if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);
         if(name!=null && name.startsWith("org/lwjgl/glfw/GLFWNative")) return windowless(bytes);
@@ -63,7 +101,9 @@ public final class ClientPlatform implements ClassFileTransformer {
         boolean flip=classic && (RENDER.equals(name) || "net/minecraft/class_10865".equals(name));
         boolean splash="net/minecraft/class_425".equals(name);
         boolean clipboard="net/minecraft/class_3674".equals(name);
-        if(!splash && !clipboard && !backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
+        // With Forge the window comes from a class of its own.
+        boolean handed=FORGE && name!=null && name.endsWith("/client/loading/NoVizFallback");
+        if(!splash && !clipboard && !backend && !indexed && !screen && !files && !flip && !handed && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
         if(splash){
@@ -209,7 +249,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             }
         };
         reader.accept(visitor,0);
-        if(!flip && visitor.redirects<1 || (backend || indexed && !classic) && visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
+        if(!flip && !(FORGE && windowClass.equals(name)) && visitor.redirects<1 || (backend || indexed && !classic) && visitor.redirects!=1) throw new IllegalStateException("Unsupported client constructor in "+name);
         return writer.toByteArray();
     }
 

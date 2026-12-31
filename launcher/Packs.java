@@ -18,14 +18,24 @@ import org.json.*;
 /** Worlds, instances and modpacks from files. Every call blocks, so use a worker. */
 final class Packs {
     static final class Pack {
-        String name,version;
+        String name,version,loader="fabric";
         List<String> off=new ArrayList<>();
     }
     /** A plain game folder that does not say which Minecraft it is for. */
     static final class Unversioned extends IOException {
         Unversioned(){super("Pick the Minecraft version of this instance");}
     }
-    private static final String LOADER="0.20.1"; // The Fabric Loader this launcher brings.
+    private static final String[] UIDS={"net.fabricmc.fabric-loader","net.minecraftforge","net.neoforged"}; // As in Mods.LOADERS.
+    /** The builds of the loaders that this launcher brings. */
+    private static String build(String target){
+        switch(target){
+            case "1.21.1-neoforge": return "@NEO211@";
+            case "1.20.1-neoforge": return "@NEO201@";
+            case "1.21.1-forge": return "@FORGE211@";
+            case "1.20.1-forge": return "@FORGE201@";
+            default: return "0.20.1";
+        }
+    }
     private Packs(){}
 
     // ---- Files
@@ -112,8 +122,8 @@ final class Packs {
     /** The layout Prism and MultiMC use, so it opens there and here. */
     static void saveInstance(File game,String name,String version,OutputStream to,Consumer<String> progress) throws Exception {
         JSONArray parts=new JSONArray();
-        parts.put(new JSONObject().put("uid","net.minecraft").put("version",version).put("important",true));
-        parts.put(new JSONObject().put("uid","net.fabricmc.fabric-loader").put("version",LOADER));
+        parts.put(new JSONObject().put("uid","net.minecraft").put("version",Mods.minecraft(version)).put("important",true));
+        parts.put(new JSONObject().put("uid",UIDS[Arrays.asList(Mods.LOADERS).indexOf(Mods.loader(version))]).put("version",build(version)));
         try(ZipOutputStream out=new ZipOutputStream(new BufferedOutputStream(to,65536))){
             out.setLevel(1);
             out.putNextEntry(new ZipEntry("mmc-pack.json"));
@@ -264,6 +274,9 @@ final class Packs {
     private static void supported(String version) throws IOException {
         if(Home.kind(version)<0) throw new IOException("It needs Minecraft "+version+", which VoxyQuest doesn't have");
     }
+    private static String foreign(String version){
+        return "This is not for "+(Mods.loads(version,"forge")?"Fabric, Forge or NeoForge":"Fabric. VoxyQuest has Forge and NeoForge for Minecraft 1.20.1 and 1.21.1");
+    }
     /** Unpack a .mrpack, a Prism or MultiMC export or a zipped game folder into an empty folder. */
     static Pack open(File archive,String title,File target,String version,Consumer<String> progress) throws Exception {
         Pack pack=new Pack();
@@ -280,15 +293,21 @@ final class Packs {
             }
         }catch(ZipException damaged){throw new IOException("This is not a zip file, or it is damaged");}
         progress.accept("Checking mods");
-        pack.off=Mods.settle(new File(target,"mods"),pack.version);
+        if(pack.loader==null) pack.loader=Mods.guess(new File(target,"mods"),pack.version);
+        Mods.mark(target,pack.loader);
+        pack.off=Mods.settle(new File(target,"mods"),Mods.target(pack.version,pack.loader));
         return pack;
     }
     private static void modrinth(ZipFile zip,JSONObject index,Pack pack,File target,Consumer<String> progress) throws Exception {
         JSONObject needs=index.getJSONObject("dependencies");
         pack.version=needs.getString("minecraft");
         pack.name=index.optString("name",pack.name);
-        if(!needs.has("fabric-loader") && needs.length()>1) throw new IOException("This pack is not for Fabric");
         supported(pack.version);
+        String[] names={"fabric-loader","forge","neoforge"};
+        String fit=null;
+        for(int i=0;i<names.length;i++) if(fit==null && needs.has(names[i]) && Mods.loads(pack.version,Mods.LOADERS[i])) fit=Mods.LOADERS[i];
+        if(fit==null && needs.length()>1) throw new IOException(foreign(pack.version));
+        if(fit!=null) pack.loader=fit;
         List<Callable<Void>> jobs=new ArrayList<>();
         JSONArray files=index.getJSONArray("files");
         final int[] done={0};
@@ -327,16 +346,18 @@ final class Packs {
     }
     private static void prism(ZipFile zip,String at,Pack pack,File target) throws Exception {
         JSONArray parts=new JSONObject(text(zip,at+"mmc-pack.json")).getJSONArray("components");
-        boolean fabric=false,other=false;
+        Set<String> named=new HashSet<>();
         for(int i=0;i<parts.length();i++){
             String uid=parts.getJSONObject(i).optString("uid");
             if(uid.equals("net.minecraft")) pack.version=parts.getJSONObject(i).getString("version");
-            fabric|=uid.equals("net.fabricmc.fabric-loader");
-            other|=uid.equals("net.minecraftforge") || uid.equals("net.neoforged") || uid.equals("org.quiltmc.quilt-loader");
+            if(uid.equals("org.quiltmc.quilt-loader") || Arrays.asList(UIDS).contains(uid)) named.add(uid);
         }
         if(pack.version==null) throw new IOException("This export names no Minecraft version");
-        if(other && !fabric) throw new IOException("This instance is not for Fabric");
         supported(pack.version);
+        String fit=null;
+        for(int i=0;i<UIDS.length;i++) if(fit==null && named.contains(UIDS[i]) && Mods.loads(pack.version,Mods.LOADERS[i])) fit=Mods.LOADERS[i];
+        if(fit==null && !named.isEmpty()) throw new IOException(foreign(pack.version));
+        if(fit!=null) pack.loader=fit;
         String about=text(zip,at+"instance.cfg");
         if(about!=null) for(String line:about.split("\r?\n")) if(line.startsWith("name=") && line.length()>5) pack.name=line.substring(5);
         String game=null;
@@ -360,7 +381,7 @@ final class Packs {
             "No instance in this file. Use a .mrpack, a Prism export or a zipped .minecraft folder");
         if(version==null) throw new Unversioned();
         supported(version);
-        pack.version=version;
+        pack.version=version;pack.loader=null;
         extract(zip,best,target,Packs::wanted);
     }
 }
