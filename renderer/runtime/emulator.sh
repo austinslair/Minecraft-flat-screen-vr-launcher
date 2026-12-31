@@ -749,7 +749,7 @@ if [[ $part == previous ]]; then
   grep -q "File test tiny: voxytone.mp3, $size bytes" files.log
   snapshot
 fi
-read -r px py < <(python3 renderer/client/tap.py world)
+read -r px py < <(python3 renderer/client/tap.py $(if [[ $part == neoforge ]]; then echo higher; else echo world; fi))
 adb shell input tap "$px" "$py"
 for wait in {1..150}; do
   sleep 2

@@ -7,4 +7,5 @@ x,y,r,b=map(int,re.findall(r'\d+',view.get('bounds')))
 if "continue" in sys.argv:
     print(x+int((r-x)*.64),y+int((b-y)*.74))
 else:
-    print((x+r)//2,y+int((b-y)*(.49 if 'world' in sys.argv else .93)))
+    # NeoForge has its buttons one row higher.
+    print((x+r)//2,y+int((b-y)*(.42 if 'higher' in sys.argv else .49 if 'world' in sys.argv else .93)))
