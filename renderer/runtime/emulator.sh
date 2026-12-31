@@ -812,6 +812,11 @@ if [[ $version != 26.4.1 ]]; then
   look 0 "0 .15" $part-lens.png
   python3 renderer/client/lens.py before.ppm left.ppm
 fi
+if [[ -n $loader ]]; then
+  # The list of classes that comes with the app has to be of use, see Preload.java.
+  game "cat client-timing" | grep "classes" || true
+  game "cat client-timing" | grep -Eq "Loaded [0-9]{4} of [0-9]+ classes ahead"
+fi
 # Every loader has to open the sound device, and find the files that it asks for.
 grep -E "OpenAL initialized|Sound engine started|Error starting SoundSystem" $part.log || true
 game "cat sound.log openal.log" || true

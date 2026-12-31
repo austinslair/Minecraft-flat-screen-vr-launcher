@@ -19,7 +19,7 @@ struct Ghosts {
     void give(GLsizei n,GLuint* out){
         for(GLsizei i=0;i<n;i++){
             out[i]=next++;
-            if(next>=0x7fffffff) next=FIRST;
+            if(next>=0x60000000) next=FIRST; // The rest belongs to Gles.sectionName.
         }
     }
     GLuint bound(GLenum target) const {return target==GL_ARRAY_BUFFER?vertex:target==GL_ELEMENT_ARRAY_BUFFER?element:0;}

@@ -240,7 +240,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public void visitEnd(){
                 if(view && planes[0]) super.visitField(Opcodes.ACC_PUBLIC,"voxyMatrix","Ljava/lang/Object;",null,null);
-                if(buffer) for(String field:new String[]{"voxyKind","voxyMesh","voxyIndex"}) super.visitField(Opcodes.ACC_PUBLIC,field,"I",null,null);
+                if(buffer) for(String field:new String[]{"voxyKind","voxyMesh","voxyIndex","voxyUsed"}) super.visitField(Opcodes.ACC_PUBLIC,field,"I",null,null);
                 super.visitEnd();
             }
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
@@ -255,6 +255,8 @@ public final class VivecraftHooks implements ClassFileTransformer {
                 boolean layers=classic && world && method.equals("method_3251");
                 // Here every layer of a section gets its vertex buffer, whether it will have anything in it or not.
                 boolean names=classic && section && method.equals("<init>");
+                boolean single=buffer && name.equals("net/minecraft/class_291");
+                boolean makes=single && method.equals("<init>"),closes=single && method.equals("close") && desc.equals("()V");
                 var made=super.visitMethod(flags,method,desc,sig,exceptions);
                 // Essential works out how the player stands and adds its hats and wings, for each eye.
                 // An eye that repeats earlier drawing throws that away, so there it need not start.
@@ -362,6 +364,11 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitVarInsn(Opcodes.ALOAD,1);
                             super.visitVarInsn(Opcodes.ALOAD,2);
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,PARTS,"prepare",desc.substring(0,desc.indexOf(')'))+")V",false);
+                        }
+                        if(filled && single){
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitInsn(Opcodes.ICONST_1);
+                            super.visitFieldInsn(Opcodes.PUTFIELD,name,"voxyUsed","I");
                         }
                         if(filled || buffer && method.equals("close")){
                             super.visitVarInsn(Opcodes.ALOAD,0);
@@ -523,6 +530,39 @@ public final class VivecraftHooks implements ClassFileTransformer {
                         super.visitTypeInsn(op,state && op==Opcodes.NEW && provider(owner)?PROVIDER:owner);
                     }
                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        // A layer of a section gets a name without asking OpenGL, and asks for nothing to be
+                        // deleted that never held anything. At 16 chunks that is 390,000 calls each time.
+                        if(makes && owner.equals("com/mojang/blaze3d/platform/GlStateManager") && args.equals("()I") && (call.equals("_glGenBuffers") || call.equals("_glGenVertexArrays"))){
+                            var done=new Label();
+                            var locals=new java.util.ArrayList<Object>(java.util.List.of(name));
+                            for(var argument:Type.getArgumentTypes(desc)) locals.add(argument.getInternalName());
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","sectionName","()I",false);
+                            super.visitInsn(Opcodes.DUP);
+                            super.visitJumpInsn(Opcodes.IFNE,done);
+                            super.visitInsn(Opcodes.POP);
+                            super.visitMethodInsn(op,owner,call,args,iface);
+                            super.visitLabel(done);
+                            super.visitFrame(Opcodes.F_FULL,locals.size(),locals.toArray(),2,new Object[]{name,Opcodes.INTEGER});
+                            super.visitInsn(Opcodes.NOP);
+                            return;
+                        }
+                        if(closes && owner.equals("com/mojang/blaze3d/systems/RenderSystem") && args.equals("(I)V") && (call.equals("glDeleteBuffers") || call.equals("glDeleteVertexArrays"))){
+                            Label unused=new Label(),done=new Label();
+                            super.visitInsn(Opcodes.DUP);
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitFieldInsn(Opcodes.GETFIELD,name,"voxyUsed","I");
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","unusedName","(II)Z",false);
+                            super.visitJumpInsn(Opcodes.IFNE,unused);
+                            super.visitMethodInsn(op,owner,call,args,iface);
+                            super.visitJumpInsn(Opcodes.GOTO,done);
+                            super.visitLabel(unused);
+                            super.visitFrame(Opcodes.F_FULL,1,new Object[]{name},1,new Object[]{Opcodes.INTEGER});
+                            super.visitInsn(Opcodes.POP);
+                            super.visitLabel(done);
+                            super.visitFrame(Opcodes.F_FULL,1,new Object[]{name},0,new Object[0]);
+                            super.visitInsn(Opcodes.NOP);
+                            return;
+                        }
                         if(shapes && world && owner.equals("net/minecraft/class_898") && call.equals("method_3950") && args.equals("(Lnet/minecraft/class_1297;Lnet/minecraft/class_4604;DDD)Z")){
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,SHAPES,"visible","(L"+owner+";"+args.substring(1),false);
                             return;

@@ -122,7 +122,7 @@ public final class Preload {
         skipped.incrementAndGet();
         throw new NoClassDefFoundError(name);
     }
-    private static final java.util.concurrent.atomic.AtomicInteger skipped=new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger skipped=new java.util.concurrent.atomic.AtomicInteger(),ahead=new java.util.concurrent.atomic.AtomicInteger();
     /** One of the threads here, and the class that it loads. */
     private static final class Helper extends Thread{
         String target;
@@ -191,10 +191,13 @@ public final class Preload {
             while(!Boolean.getBoolean(MENU)) Thread.sleep(500);
             int count=order.size();
             if(Files.deleteIfExists(used)) Files.deleteIfExists(trouble);
+            if(!known.isEmpty()) ClientEntry.time("Loaded "+ahead+" of "+start.size()+" classes ahead");
             if(skipped.get()>0) System.err.println("VoxyClient preload: left "+skipped+" to the game");
             save(loader,count,world); // Whoever leaves from here keeps the list for the world.
             // The first world needs thousands more. Get them while the player is in the menu.
+            int before=ahead.get();
             load(loader,new ConcurrentLinkedQueue<>(world),true);
+            if(!world.isEmpty()) ClientEntry.time("Loaded "+(ahead.get()-before)+" of "+world.size()+" classes of the world ahead");
             for(int seconds:new int[]{20,20,40,80,160}){
                 Thread.sleep(seconds*1000L);
                 save(loader,count,List.of());
@@ -214,6 +217,11 @@ public final class Preload {
         t.setDaemon(true);
         t.start();
     }
+    private static Object field(Object of,String name) throws ReflectiveOperationException {
+        var field=of.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(of);
+    }
     /** Ask Mixin itself which classes it leaves alone. No other lock is held here. */
     private static void sort(ClassLoader loader) throws Exception {
         if(forge){
@@ -222,13 +230,22 @@ public final class Preload {
             var packages=new ArrayList<String>();
             var ours=Set.of(Preload.class.getModule());
             vm.redefineModule(mixins.getModule(),Set.of(),Map.of(),Map.of("org.spongepowered.asm.mixin",ours,"org.spongepowered.asm.mixin.transformer",ours,"org.spongepowered.asm.mixin.extensibility",ours),Set.of(),Map.of());
-            for(Object config:(Set<?>)mixins.getMethod("getConfigs").invoke(null)){
-                var get=config.getClass().getMethod("getConfig");
+            // Mixins.getConfigs only has those that nobody has read yet, and that is none by now.
+            // Mixin's own list has the ones that it uses, and those that it will.
+            var environment=Class.forName("org.spongepowered.asm.mixin.MixinEnvironment",true,mixins.getClassLoader());
+            Object processor=field(environment.getMethod("getActiveTransformer").invoke(environment.getMethod("getCurrentEnvironment").invoke(null)),"processor");
+            var configs=new ArrayList<Object>((List<?>)field(processor,"configs"));
+            configs.addAll((List<?>)field(processor,"pendingConfigs"));
+            for(Object handle:(Set<?>)mixins.getMethod("getConfigs").invoke(null)){
+                var get=handle.getClass().getMethod("getConfig");
                 get.setAccessible(true);
-                Object inside=get.invoke(config);
-                var api=Class.forName("org.spongepowered.asm.mixin.extensibility.IMixinConfig",false,mixins.getClassLoader());
+                configs.add(get.invoke(handle));
+            }
+            var api=Class.forName("org.spongepowered.asm.mixin.extensibility.IMixinConfig",false,mixins.getClassLoader());
+            for(Object inside:configs){
                 for(Object target:(Set<?>)api.getMethod("getTargets").invoke(inside)) all.add(((String)target).replace('/','.'));
-                packages.add((String)api.getMethod("getMixinPackage").invoke(inside));
+                String own=(String)api.getMethod("getMixinPackage").invoke(inside);
+                if(own!=null && !own.isEmpty()) packages.add(own); // Some mod leaves it empty, which would fit everything.
             }
             if(all.isEmpty()) return; // Not known. Then nothing is loaded ahead.
             next:for(String name:known.keySet()){
@@ -274,7 +291,7 @@ public final class Preload {
             waiting=0;
             var self=(Helper)Thread.currentThread();
             self.target=e.name;
-            try{Class.forName(e.name,false,loader);}
+            try{Class.forName(e.name,false,loader);ahead.incrementAndGet();}
             catch(ClassNotFoundException | LinkageError | RuntimeException gone){} // A removed mod. The game reports what it really misses.
             finally{self.target=null;}
         }

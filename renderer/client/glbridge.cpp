@@ -273,7 +273,7 @@ void shaderSource(GLuint shader,GLsizei count,const GLchar* const* text,const GL
 void bufferData(GLenum target,GLsizeiptr size,const void* data,GLenum usage){
     if(shadow.noting() && shapeData(target,size,data,usage)) return;
     if(const GLuint ghost=ghosts.bound(target)){
-        if(sectionData(target,size,data)) return;
+        if(sectionData(target,size,data) || (!size && !ghosts.real(ghost))) return;
         const GLuint real=ghosts.make(ghost);
         shadow.bindBuffer(target,real);
         shadow.sizes[real]=size;
@@ -706,7 +706,7 @@ JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_keepState(JNIEnv*,jclass,
     if(save){kept.emplace_back();kept.back().save();}
     else if(!kept.empty()){kept.back().restore();kept.pop_back();}
 }
-JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_sectionNames(JNIEnv*,jclass,jboolean making){ghosts.making=making;}
+JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_makeNames(JNIEnv*,jclass,jboolean making){ghosts.making=making;}
 JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_setConverter(JNIEnv*,jclass,jlong call){
     converter=reinterpret_cast<Convert>(call);
     foreignCode=true;

@@ -233,7 +233,21 @@ public final class Gles implements AutoCloseable {
     /** Zero ends an upload. -1 leaves out what comes until -2. */
     public static native long sectionUpload(int kind);
     /** While chunk sections are made: their buffers only become real once they are needed. */
-    public static native void sectionNames(boolean making);
+    public static void sectionNames(boolean making){
+        makesSection=making;
+        makeNames(making);
+    }
+    private static native void makeNames(boolean making);
+    private static boolean makesSection;
+    private static int names=0x60000000; // See ghosts.h, which gives out the ones below.
+    /** A name for a buffer or vertex array of a chunk section, or 0 if this is something else and OpenGL has to make it. */
+    public static int sectionName(){
+        if(!makesSection) return 0;
+        if(names==Integer.MAX_VALUE) names=0x60000000;
+        return names++;
+    }
+    /** Nothing ever went to it, so OpenGL does not know it and has nothing to delete. */
+    public static boolean unusedName(int id,int used){return used==0 && id>=0x40000000;}
     public static native void sectionsOff();
     // Notes what is drawn between these two, to draw it again for the other eye. See shapes.h.
     public static native boolean shapesBegin(int part);

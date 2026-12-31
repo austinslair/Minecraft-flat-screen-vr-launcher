@@ -17,6 +17,8 @@ net/minecraft/class_156$class_158.method_671 ClientPlatform.exec 1
 net/minecraft/class_276 changed 1
 net/minecraft/class_276.method_1237 Classic.show 1
 net/minecraft/class_291 changed 1
+net/minecraft/class_291.<init> Gles.sectionName 3
+net/minecraft/class_291.close Gles.unusedName 3
 net/minecraft/class_291.close QuestSections.closed 1
 net/minecraft/class_291.method_1352 QuestSections.begin 1
 net/minecraft/class_291.method_1352 QuestSections.end 2
