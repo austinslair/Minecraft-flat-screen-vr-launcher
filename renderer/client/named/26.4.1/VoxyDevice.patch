@@ -68,13 +68,13 @@
      private static final class View extends com.mojang.renderpearl.backend.common.BaseGpuTextureView {
          private boolean closed;
 -        View(GpuTexture texture,int base,int levels){super(texture,base,levels);}
-+        View(GpuTexture texture,int base,int levels){super(texture,base,levels);((Texture)texture).views++;}
++        View(GpuTexture texture,int base,int levels){super(texture,base,levels);if(texture instanceof Texture own) own.views++;}
          public boolean isClosed(){return closed || texture().isClosed();}
 -        public void close(){closed=true;}
 +        public void close(){
 +            if(closed) return;
 +            closed=true;
-+            var of=(Texture)texture();
++            if(!(texture() instanceof Texture of)) return; // A mod's own.
 +            of.views--;of.release();
 +        }
      }

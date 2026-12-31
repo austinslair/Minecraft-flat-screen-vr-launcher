@@ -31,6 +31,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
            slice.offset()>b.size()-slice.length()) throw new IllegalStateException("Invalid buffer slice");
         return b;
     }
+    VoxyDevice.Texture own(GpuTexture t){return device.own(t);}
     private static ByteBuffer direct(ByteBuffer src){
         return src.isDirect()?src.slice():ByteBuffer.allocateDirect(src.remaining()).put(src.duplicate()).flip();
     }
@@ -175,7 +176,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
     private VoxyDevice.Texture texture(GpuTexture t){
         gl.check();
         if(t.isClosed()) throw new IllegalStateException("Closed texture");
-        return (VoxyDevice.Texture)t;
+        return device.own(t);
     }
     private void upload(GpuTexture t,ByteBuffer data,int channels,int stride,
                         int level,int layer,int x,int y,int width,int height){

@@ -119,7 +119,7 @@ run(tools/'javac','-proc:none','-cp',cp,'-d',classes,
     source('Echo.java',('PARTS=2','PARTS=3')), # Solid and see-through particles are drawn at different times.
     source('Gles.java',('return (GpuDevice)Class.forName(','return new GpuDevice((com.mojang.blaze3d.systems.GpuDeviceBackend)Class.forName('),
         ('.newInstance(shaders);\n','.newInstance(shaders));\n')),
-    source('ModHooks.java',*((f'"class_{n}".getBytes',f'"net/minecraft/class_{n}".getBytes') for n in (10868,10865,12134,10859))),
+    source('ModHooks.java',*((f'"class_{n}".getBytes',f'"net/minecraft/class_{n}".getBytes') for n in (10868,10865,12134,10859,11391))),
     src/'named/NewerLwjgl.java',
     *(sorted(f for f in (src/'named/26.3').rglob('*.java') if not f.name.startswith('Quest')) if '26.3' in steps else ()),
     # The device is made by the backend that belongs to the window.

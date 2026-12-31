@@ -52,7 +52,7 @@ To update, install the new APK over the old one. Your worlds and sign-in stay.
 ## Good to know
 
 - VoxyQuest is an **alpha**. It is mostly tested on a Quest 3S, and you may run into bugs.
-- Mods need a **Fabric** version. NeoForge and Iris shaders do not work here.
+- Mods need a **Fabric** version. NeoForge, Iris shaders and, from Minecraft 1.21.8 on, the Physics Mod do not work here.
 - **Sodium** rests on 1.21.8 and newer, because Voxy GLES draws the world faster. You can switch in the instance's mod list, except on 26.1.2 and newer, where Sodium and mods that need it always rest for now.
 - For more FPS in a window, turn VSync off and raise Max Framerate in Minecraft's video settings. VR follows the headset's refresh rate.
 - Found a problem? Use **Settings > Export log** right after playing and attach the file to an [issue](https://github.com/austinslair/Minecraft-flat-screen-vr-launcher/issues).

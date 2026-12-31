@@ -568,6 +568,12 @@ if [[ $part == essential ]]; then
   echo '{"schemaVersion":1,"id":"quictest","version":"1.0.0","entrypoints":{"client":["QuicTest"]}}' > quic/jar/fabric.mod.json
   (cd quic/jar && zip -qr ../quictest.jar .)
   adb push quic/quictest.jar /data/local/tmp/quictest.jar
+  # A mod with an OpenGL texture of its own, which also counts on starting in the game's folder.
+  mkdir -p compat
+  javac --release 21 -proc:none -cp quic/classes -d compat renderer/client/compat/ModTest.java
+  echo '{"schemaVersion":1,"id":"modtest","version":"1.0.0","entrypoints":{"client":["ModTest"]}}' > compat/fabric.mod.json
+  (cd compat && zip -qr ../modtest.jar .)
+  adb push modtest.jar /data/local/tmp/modtest.jar
   # A real mod that plays music, with the player and the decoders that most of them share. Another
   # one uses them to play a tone and an MP3 file.
   curl -fsSL --retry 3 https://cdn.modrinth.com/data/Ln1bQgka/versions/8agtwXSd/simple-music-player-1.21.1-1.21.11-fabric-1.21.4-1.1.3.jar -o music.jar
@@ -607,6 +613,7 @@ if [[ $part == essential ]]; then
   adb push essential.jar /data/local/tmp/essential.jar
   adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p app_voxyclient/demo/mods && cat > app_voxyclient/demo/mods/essential.jar' < /data/local/tmp/essential.jar"
   adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > app_voxyclient/demo/mods/quictest.jar' < /data/local/tmp/quictest.jar"
+  adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > app_voxyclient/demo/mods/modtest.jar' < /data/local/tmp/modtest.jar"
   game "rm -f client-timing client-history client-stage logs/latest.log"
   adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
   sleep 3
@@ -654,7 +661,10 @@ if [[ $part == essential ]]; then
   size=$(stat -c %s renderer/runtime/sound/tone.mp3)
   grep -q "File test swing: voxytone.mp3, $size bytes" essential.log
   grep -q "File test tiny: voxytone.mp3, $size bytes" essential.log
-  echo "Essential, music and files verified."
+  grep -A12 "Mod test" essential.log | cut -c1-300 || true
+  grep -q "Mod test passed" essential.log
+  game "cat demo/config/voxytest.txt" | grep -q "from a mod"
+  echo "Essential, music, files and mods verified."
   exit 0
 fi
 # An older version, which keeps the OpenGL renderer of the game itself, or one of the

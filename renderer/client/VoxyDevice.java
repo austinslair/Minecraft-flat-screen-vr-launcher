@@ -179,6 +179,8 @@ public final class VoxyDevice implements GpuDevice {
     private static final int INDICES=2,HOLES=3;
     private static Texture atlas; // The block atlas, until the renderer has looked at it.
     private static final boolean SECTIONS=!Boolean.getBoolean("voxy.separateSections") && VoxyDevice.class.getResource("/net/irisshaders/iris/Iris.class")==null;
+    /** The renderer's own texture, or a view of the one a mod brought. */
+    Texture own(GpuTexture texture){return texture instanceof Texture known?known:new Texture(texture);}
     private static int addSection(ByteBuffer data,int kind){
         SectionDraws.changes++;
         if(kind==HOLES && SECTIONS && atlas!=null){
@@ -225,13 +227,24 @@ public final class VoxyDevice implements GpuDevice {
         boolean depth(){return getFormat()==TextureFormat.DEPTH32;}
         void clearLater(int color,float depth){
             clearing=true;clearColor=color;clearDepth=depth;
-            if(!DEFER) settle();
+            if(!DEFER || mod!=null) settle(); // The mod may use it on its own next.
         }
         private void settle(){
             clearing=false;
             if(name!=0 && !Gles.clear(depth()?0:name,clearColor,depth()?name:0,clearDepth,0,0,-1,-1))
                 throw new IllegalStateException("Framebuffer clear failed");
         }
+        // What a mod made around an OpenGL texture of its own. The mod keeps it, and deletes it.
+        private final GpuTexture mod;
+        Texture(GpuTexture mod){
+            super(mod.usage(),mod.getLabel(),mod.getFormat(),mod.getWidth(0),mod.getHeight(0),Math.max(1,mod.getDepthOrLayers()),mod.getMipLevels());
+            this.mod=mod;
+            role=0;
+            physicalLevels=Math.max(1,mod.getMipLevels());
+            name=((Gles.Resource)mod).voxyTexture(); // See ModHooks.texture.
+        }
+        /** Right after binding it, when it comes without a sampler. */
+        void modes(int target){((Gles.Resource)mod).voxyModes(target);}
         /** For a pass that takes over the waiting clear itself. */
         int target(){clearing=false;return name;}
         final int physicalLevels;
@@ -240,6 +253,7 @@ public final class VoxyDevice implements GpuDevice {
             super(usage,label,format,w,h,
                 (usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0 && layers==1?6:layers,levels);
             gl.check();
+            mod=null;
             if(label!=null && label.endsWith("textures/atlas/blocks.png")) atlas=this;
             role=label==null?0:label.startsWith("L Eye") || label.startsWith("R Eye")?1:label.startsWith("3D Render")?2:0;
             boolean cube=(usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;

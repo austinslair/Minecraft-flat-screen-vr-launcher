@@ -26,6 +26,7 @@ public final class Gles implements AutoCloseable {
         int voxyTexture();
         default int voxySampler(){return 0;} // Before 1.21.11 a texture has its own filter.
         default void enableAnisotropy(){}
+        default void voxyModes(int target){} // A mod's own texture sets its filter while it is bound.
     }
     private final Thread owner=Thread.currentThread();
     private long handle;

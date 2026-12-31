@@ -24,6 +24,7 @@ dev=dev.replace('    final class Texture extends', '''    private final Sampler[
         private boolean anisotropic;
         public void enableAnisotropy(){anisotropic=gl.maxAnisotropy>1;}
     final class Texture extends''').replace('        public int voxyTexture()', '''        Sampler filter(){
+            if(mod!=null) return null; // It has set its own filter, or is about to.
             int key=(anisotropic?32:0)|(addressModeU==AddressMode.REPEAT?1:0)|(addressModeV==AddressMode.REPEAT?2:0)
                     |(minFilter==FilterMode.LINEAR?4:0)|(magFilter==FilterMode.LINEAR?8:0)|(useMipmaps?16:0);
             if(filters[key]==null) filters[key]=createSampler(addressModeU,addressModeV,minFilter,magFilter,anisotropic?gl.maxAnisotropy:1,

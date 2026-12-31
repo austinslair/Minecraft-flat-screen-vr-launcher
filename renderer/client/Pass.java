@@ -129,9 +129,9 @@ final class Pass implements RenderPass, Echo.Player {
     // Asked for with every change of pipeline, and a name is put together anew each time.
     private static final Map<RenderPipeline,Boolean> TERRAIN=new IdentityHashMap<>();
     private static boolean isTerrain(RenderPipeline p){return TERRAIN.computeIfAbsent(p,q->q.getLocation().toString().endsWith("/solid_terrain"));}
-    private static VoxyDevice.Texture target(GpuTextureView v){
+    private VoxyDevice.Texture target(GpuTextureView v){
         if(v.isClosed()) throw new IllegalArgumentException("Invalid pass target");
-        return (VoxyDevice.Texture)v.texture();
+        return encoder.own(v.texture());
     }
     private void check(){
         gl.check();
@@ -287,7 +287,8 @@ final class Pass implements RenderPass, Echo.Player {
             var texture=target(binding.view);
             int kind=(texture.usage()&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0
                 ?0x8513:texture.getDepthOrLayers()>1?0x8c1a:0x0de1;
-            Gles.bind(program.assign(location,slot),slot++,kind,texture.id(),binding.sampler.id);
+            Gles.bind(program.assign(location,slot),slot++,kind,texture.id(),binding.sampler==null?-1:binding.sampler.id);
+            if(binding.sampler==null) texture.modes(kind);
         }
         var faces=uniforms.get("CloudFaces");
         int location=faces==null?-1:program.location("CloudFaces",false);

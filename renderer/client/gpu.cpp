@@ -1626,7 +1626,8 @@ JNIEXPORT void JNICALL GPU(uniform)(JNIEnv*,jclass,jint block,jint buffer,jlong 
     current->state.uniform(block,buffer,offset,size);
 }
 JNIEXPORT void JNICALL GPU(bind)(JNIEnv*,jclass,jint loc,jint slot,jint target,jint texture,jint sampler){
-    current->state.texture(slot,target,texture,sampler);
+    current->state.texture(slot,target,texture,sampler<0?0:sampler);
+    if(sampler<0) current->state.select(slot); // Below zero, a mod's own texture is about to set its filter.
     if(loc>=0) glUniform1i(loc,slot); // Negative when already assigned.
 }
 JNIEXPORT void JNICALL GPU(vertexStream)(JNIEnv* env,jclass,jint buffer,jint stride,jlong offset,jintArray layout){
