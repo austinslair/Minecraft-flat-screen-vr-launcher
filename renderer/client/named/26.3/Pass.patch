@@ -33,10 +33,10 @@
          configure(id,pipeline);
      }
      static void configure(int id,RenderPipeline pipeline){
--        var target=pipeline.getColorTargetStates()[0];
-+        var target=pipeline.getColorTargetStates().getFirst();
+-        var target=pipeline.getColorTargetStates().length==0?null:pipeline.getColorTargetStates()[0];
++        var target=pipeline.getColorTargetStates().isEmpty()?null:pipeline.getColorTargetStates().getFirst();
          var tested=pipeline.getDepthStencilState();
-         var blend=target.blendFunction().orElse(null);
+         var blend=target==null?null:target.blendFunction().orElse(null); // One that only changes depths has none.
          int depth=tested==null?0:switch(tested.depthTest()){
 @@ -285,7 +288,7 @@
                  target(textures.get("VrUnoccludedSampler").view),target(textures.get("VrHandsSampler").view));

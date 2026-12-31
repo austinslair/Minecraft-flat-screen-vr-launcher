@@ -31,4 +31,7 @@ public final class SDLMouse {
     public static long SDL_GetCursor(){return 1;}
     public static boolean SDL_CursorVisible(){return !locked;}
     public static boolean SDL_SetCursor(long cursor){return true;}
+    public static final int SDL_BUTTON_LMASK=1,SDL_BUTTON_MMASK=2,SDL_BUTTON_RMASK=4,SDL_BUTTON_X1MASK=8,SDL_BUTTON_X2MASK=16;
+    public static boolean SDL_CaptureMouse(boolean on){return true;}
+    public static long SDL_CreateColorCursor(SDL_Surface picture,int x,int y){return 1;}
 }

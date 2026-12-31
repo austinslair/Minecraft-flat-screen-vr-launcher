@@ -78,4 +78,15 @@ public final class SDLVideo {
     public static boolean SDL_SetWindowTitle(long handle,CharSequence title){return true;}
     public static boolean SDL_RestoreWindow(long handle){return true;}
     public static boolean SDL_SyncWindow(long handle){return true;}
+    // Only mods ask for the rest.
+    public static boolean SDL_GetWindowSize(long handle,IntBuffer w,IntBuffer h){
+        if(w!=null) w.put(w.position(),size(true));
+        if(h!=null) h.put(h.position(),size(false));
+        return true;
+    }
+    public static float SDL_GetWindowDisplayScale(long handle){return 1;}
+    public static int SDL_GetWindowProperties(long handle){return 0;} // See SDLProperties.
+    public static boolean SDL_SetWindowResizable(long handle,boolean on){return true;}
+    public static boolean SDL_MaximizeWindow(long handle){return true;}
+    public static boolean SDL_GL_SetSwapInterval(int frames){dev.voxyquest.runtime.Gles.swapInterval(frames==0?0:1);return true;}
 }

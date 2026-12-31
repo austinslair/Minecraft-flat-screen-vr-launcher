@@ -54,14 +54,16 @@
      }
      static void configure(int id,RenderPipeline pipeline){
 -        var target=pipeline.getColorTargetState();
-+        var target=pipeline.getColorTargetStates()[0];
++        var target=pipeline.getColorTargetStates().length==0?null:pipeline.getColorTargetStates()[0];
          var tested=pipeline.getDepthStencilState();
-         var blend=target.blendFunction().orElse(null);
+-        var blend=target.blendFunction().orElse(null);
++        var blend=target==null?null:target.blendFunction().orElse(null); // One that only changes depths has none.
          int depth=tested==null?0:switch(tested.depthTest()){
 @@ -256,8 +263,8 @@
              case ALWAYS_PASS -> 519;
          };
-         Gles.pipeline(id,pipeline.isCull(),target.writeRed(),target.writeAlpha(),tested!=null && tested.writeDepth(),
+-        Gles.pipeline(id,pipeline.isCull(),target.writeRed(),target.writeAlpha(),tested!=null && tested.writeDepth(),
++        Gles.pipeline(id,pipeline.isCull(),target!=null && target.writeRed(),target!=null && target.writeAlpha(),tested!=null && tested.writeDepth(),
 -            depth,blend==null?-1:factor(blend.sourceColor()),blend==null?0:factor(blend.destColor()),
 -            blend==null?0:factor(blend.sourceAlpha()),blend==null?0:factor(blend.destAlpha()));
 +            depth,blend==null?-1:factor(blend.color().sourceFactor()),blend==null?0:factor(blend.color().destFactor()),

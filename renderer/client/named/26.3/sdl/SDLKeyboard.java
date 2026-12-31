@@ -88,4 +88,8 @@ public final class SDLKeyboard {
     public static boolean SDL_StopTextInput(long window){typing=false;return true;}
     public static boolean SDL_ClearComposition(long window){return true;}
     public static boolean SDL_SetTextInputArea(long window,SDL_Rect.Buffer area,int cursor){return true;}
+    public static boolean SDL_ResetKeyboard(){for(int scan=0;scan<state.capacity();scan++) state.put(scan,(byte)0);return true;}
+    public static int nSDL_GetScancodeFromKey(int key,long held){
+        return SDL_GetScancodeFromKey(key,held==0?null:org.lwjgl.system.MemoryUtil.memShortBuffer(held,1));
+    }
 }

@@ -7,4 +7,7 @@ public final class SDL_MouseMotionEvent {
     public float y(){return e.y;}
     public float xrel(){return e.dx;}
     public float yrel(){return e.dy;}
+    public int which(){return 1;}
+    public SDL_MouseMotionEvent x(float to){e.x=to;return this;}
+    public SDL_MouseMotionEvent y(float to){e.y=to;return this;}
 }
