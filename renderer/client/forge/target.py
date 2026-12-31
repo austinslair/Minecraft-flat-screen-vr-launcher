@@ -10,6 +10,9 @@ from install import Install,fetch
 from names import Names
 
 INTERMEDIARY={'1.21.1':'e8bd6a4c39e235ee2dc73063558610775c72a2572fa0c6b32915b149074012a6','1.20.1':'26b60a7dac40e19609cdf095f7124a79ea426d8a84344bc8883c7210f0294799'}
+ASM={'asm':'6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd',
+    'asm-commons':'c2319e014ce7199f2b7f7d56d6bb991863168c3f4b6cd6c9f542a4937ef7ef88',
+    'asm-tree':'0f3555096b720b820bbacab0b515589bee0200bee099bda14c561738ae837ba1'}
 VIVECRAFT={ # NeoForge 1.20.1 loads what was made for Forge.
     '1.21.1-neoforge':('zNpVZU5s/vivecraft-1.21.1-1.3.19-neoforge.jar','9028c7ab97a29178cc66ce00427def7eb0d65c604fc890a0a11cd9720cccd109'),
     '1.21.1-forge':('c1hxlBhk/vivecraft-1.21.1-1.3.19-forge.jar','e0f0d6736b44feb3a915b160e886e02356bc8d7bf656cedc41bd995d238cfbd2'),
@@ -137,6 +140,21 @@ class Forge:
         missing,more=fabric-ours-{window},ours-fabric-{*handed,first}
         if missing or more or len(handed)!=1 or first not in ours: raise ValueError(f'Hooks differ from Fabric. Missing {missing}, more {more}, window {handed}')
         print('Same',len(fabric),'hooks as Fabric')
+    def asm(self,run):
+        """See MoveAsm.java."""
+        kept,out=self.dst/'asm',self.dst/'asm/moved'
+        shutil.rmtree(out,ignore_errors=True)
+        out.mkdir(parents=True)
+        for name,digest in ASM.items():
+            jar=kept/(name+'.jar')
+            if not jar.is_file(): jar.write_bytes(fetch(f'https://repo1.maven.org/maven2/org/ow2/asm/{name}/9.9.1/{name}-9.9.1.jar'))
+            if hashlib.sha256(jar.read_bytes()).hexdigest()!=digest:
+                jar.unlink()
+                raise ValueError('Unexpected '+name)
+        cp=':'.join(str(kept/(name+'.jar')) for name in ASM)
+        run('javac','-proc:none','-cp',cp,'-d',kept,Path(__file__).parent/'MoveAsm.java')
+        run('java','-cp',f'{kept}:{cp}','MoveAsm',kept/'asm.jar',out)
+        return out
     def finish(self,run,runtime,game):
         """Writes the lists for the headset, and packs what is ours."""
         dst,assets,install=self.dst,self.dst/'assets',self.install
@@ -187,4 +205,4 @@ class Forge:
         manifest=dst/'client.mf'
         lines=['Premain-Class: dev.voxyquest.runtime.ClientPlatform','Can-Redefine-Classes: true','Can-Retransform-Classes: true','Automatic-Module-Name: voxyquest.runtime']
         manifest.write_text('\n'.join(lines)+'\nClass-Path: '+' \n '.join(wanted)+'\n')
-        run('jar','cfm',assets/'bootstrap.jar',manifest,'-C',runtime,'dev','-C',dst,'client.properties','-C',extra,'install.txt','-C',extra,'classpath.txt','-C',extra,'classes.txt',*(('-C',extra,'META-INF/services') if finder else ()))
+        run('jar','cfm',assets/'bootstrap.jar',manifest,'-C',runtime,'dev','-C',self.asm(run),'jdk','-C',dst,'client.properties','-C',extra,'install.txt','-C',extra,'classpath.txt','-C',extra,'classes.txt',*(('-C',extra,'META-INF/services') if finder else ()))

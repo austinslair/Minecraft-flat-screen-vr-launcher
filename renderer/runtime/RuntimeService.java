@@ -293,15 +293,48 @@ public final class RuntimeService extends Service {
         }
     }
 
+    /**
+     * A mod may not work with the newer Java. When the game has not reached its menu three times in a
+     * row, it gets the older one, until the app is updated. The menu deletes the trial, see QuestLoop.
+     */
+    private boolean modern(Path root) throws IOException {
+        Path trial=root.resolve("java-trial"),older=root.resolve("java-older");
+        long revision=0;
+        try{revision=getPackageManager().getPackageInfo(getPackageName(),0).lastUpdateTime;}
+        catch(android.content.pm.PackageManager.NameNotFoundException never){}
+        if(read(older)==revision) return false;
+        long starts=Math.max(0,read(trial));
+        Files.deleteIfExists(trial);
+        if(starts>=3){
+            Files.write(older,Long.toString(revision).getBytes("UTF-8"));
+            return false;
+        }
+        Files.write(trial,Long.toString(starts+1).getBytes("UTF-8"));
+        return true;
+    }
+    private static long read(Path file){
+        try{return Long.parseLong(new String(Files.readAllBytes(file),"UTF-8").trim());}
+        catch(IOException | NumberFormatException none){return -1;}
+    }
+    private static void clear(java.io.File file) throws IOException {
+        if(!Files.exists(file.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+        if(!Files.isSymbolicLink(file.toPath())){
+            java.io.File[] inside=file.listFiles();
+            if(inside!=null) for(java.io.File one:inside) clear(one);
+        }
+        Files.delete(file.toPath());
+    }
     private void install(Path root) throws IOException {
         try (InputStream input = asset("bootstrap.jar")) {
             Files.copy(input,root.resolve("bootstrap.jar"),StandardCopyOption.REPLACE_EXISTING);
         }
         Path home = root.resolve("jre");
-        // Minecraft 26 needs Java 25. The older versions do not start with it.
-        boolean newer = profile.startsWith("26.");
+        // Minecraft 26 needs Java 25. With Forge and NeoForge it cleans up its memory with less work.
+        // Fabric's older versions do not start with it, and NeoForge 1.20.1 cannot read its classes.
+        boolean newer = profile.startsWith("26.") || profile.contains("forge") && !profile.startsWith("1.20.1-neoforge") && modern(root);
         Path marker = home.resolve(newer?".ready-25-8b4ce446":".ready-21-51ad6fb6");
         if (Files.isRegularFile(marker)) return;
+        clear(home.toFile()); // Never a mix of two.
         try (ZipInputStream zip = new ZipInputStream(newer?new org.tukaani.xz.XZInputStream(asset("runtime25.xz")):
                 new BufferedInputStream(asset("runtime.zip")))) {
             ZipEntry file;

@@ -80,6 +80,7 @@ test "$(git hash-object "$dst/jna.jar")" = "$expected"
 unzip -p "$dst/jna.jar" '*libjnidispatch.so' > "$lib/libjnidispatch.so"
 test -s "$lib/libjnidispatch.so"
 curl -fsSL --retry 3 "$base/LICENSE" -o "$dst/assets/licenses/JNA.txt"
+cp renderer/client/forge/ASM-LICENSE.txt "$dst/assets/licenses/ASM.txt"
 cp /usr/share/common-licenses/Apache-2.0 "$dst/assets/licenses/Apache-2.0.txt"
 sed -i '1iPremain-Class: dev.voxyquest.runtime.ClientPlatform' "$dst/client.mf"
 javac --add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -proc:none -cp "$dst/client.jar:$dst/libraries/*" -d "$dst/classes" renderer/client/{ClientEntry,ClientPlatform,Preload,FilePicker,FileDialog,Warmup,Workers,VivecraftHooks,ModHooks,GlBridge,Gles,SectionDraws,Echo}.java

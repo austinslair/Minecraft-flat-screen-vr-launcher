@@ -19,6 +19,7 @@ public final class QuestLoop {
             java.nio.file.Files.writeString(java.nio.file.Path.of("client-ready"),"");
             System.setProperty("voxy.menu","true"); // See Preload.
             java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("shenandoah-trial")); // See host.cpp.
+            java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("java-trial")); // See RuntimeService.
         }
         return loaded;
     }
@@ -746,24 +747,30 @@ public final class QuestLoop {
             }
         }finally{painting=resting=false;}
     }
-    // Java may use more memory for a far view. A near one keeps the headset's memory free.
-    // While a world arrives, cleaning up took a core that its chunks needed. With more room it is
-    // needed half as often, so Java gets what is free until then, but for what ClientEntry guards.
-    private static final long NEAR=1536L<<20,LEFT=450L<<20;
-    private static long allowed=NEAR,roomFor;
+    // Java cleans up beside the game and aims for this size. A near view keeps the headset's memory
+    // free. But what the game holds on to can be more than that. Then Java cleaned up without a pause,
+    // on a core that the game and its chunks needed. So look at what is left after it did, and leave
+    // it half as much again, as long as the headset has it.
+    private static final long NEAR=1536L<<20,LEFT=750L<<20;
+    private static final long[] held=new long[15]; // One for each second.
+    private static long allowed=NEAR;
+    private static int looks;
     private static void memory(int distance,long now){
         var vm=Runtime.getRuntime();
         long most=vm.maxMemory(),want=NEAR;
         if(most<=NEAR) return;
+        held[looks++%held.length]=vm.totalMemory()-vm.freeMemory();
         if(distance>16) want=most;
-        else if(((net.minecraft.class_310)client).field_1687!=null && now-joined<90_000_000_000L){
-            if(roomFor!=joined){ // Once for each world, before it fills.
-                roomFor=joined;
-                long free=ClientEntry.free()<<20;
-                want=Math.max(NEAR,Math.min(most,(free+vm.totalMemory()-LEFT)>>24<<24));
-            }else want=Math.max(NEAR,allowed);
+        else{
+            boolean arriving=((net.minecraft.class_310)client).field_1687!=null && now-joined<90_000_000_000L;
+            if(looks>=held.length || arriving){
+                long least=Long.MAX_VALUE;
+                for(int i=0;i<Math.min(looks,held.length);i++) least=Math.min(least,held[i]);
+                long room=(ClientEntry.free()<<20)+vm.totalMemory()-LEFT;
+                want=Math.max(NEAR,Math.min(most,Math.min(room,arriving?most:least*3/2)))>>25<<25;
+            }
         }
-        if(want==allowed) return;
+        if(want>allowed?want-allowed<96L<<20 && want<most:allowed-want<192L<<20 && want>NEAR || want==allowed) return;
         allowed=want;
         try{
             java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class)

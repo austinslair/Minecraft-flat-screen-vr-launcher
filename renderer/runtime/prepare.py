@@ -91,7 +91,7 @@ classic = ('1.18.2','1.19.2','1.19.4','1.20.1','1.20.4','1.20.6','1.21.1','1.21.
 named = ('26.1.2','26.2','26.3','26.4.1')
 if mc_version not in ('1.21.11','1.21.10','1.21.8',*classic,*named):
     raise ValueError('Unsupported GPU profile '+mc_version)
-if mc_version in named: newer()
+if mc_version in named or sys.argv[5:]==['newer']: newer() # Forge and NeoForge as well.
 manifest = json.loads(get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'))
 entry = next(v for v in manifest['versions'] if v['id']==mc_version)
 def verified(info):

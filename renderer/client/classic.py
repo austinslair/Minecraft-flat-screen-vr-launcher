@@ -38,7 +38,7 @@ def cut(name,start,end):
     a=text.index(start)
     return text[a:text.index(end,a)]
 
-run(sys.executable,'renderer/runtime/prepare.py',dst,abi,'client',version)
+run(sys.executable,'renderer/runtime/prepare.py',dst,abi,'client',version,*(['newer'] if loader and target!='1.20.1-neoforge' else []))
 forge=None
 if loader:
     sys.path.insert(0,str(src/'forge'))

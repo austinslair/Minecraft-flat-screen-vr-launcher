@@ -43,14 +43,20 @@ public final class ClientPlatform implements ClassFileTransformer {
     }
 
     static boolean FORGE;
+    /** Java 25 has no ASM of its own any more. Then it comes with this app, see forge/MoveAsm.java. */
+    private static java.util.Map<String,java.util.Set<Module>> tools(Module base,java.util.Set<Module> to){
+        var all=new java.util.HashMap<String,java.util.Set<Module>>();
+        for(String name:new String[]{"jdk.internal.org.objectweb.asm","jdk.internal.misc"}) if(base.getPackages().contains(name)) all.put(name,to);
+        return all;
+    }
     /** Forge gives every library a module, which only sees what it asked for. Those changed below also call this app. */
     private static void introduce(Module module,ClassLoader loader){
         try{
             Module ours=loader.loadClass("dev.voxyquest.runtime.ClientPlatform").getModule();
             Module base=Object.class.getModule();
-            if(!base.isExported("jdk.internal.org.objectweb.asm",ours)){ // What the options in host.cpp do for code without a module.
+            if(!base.isExported("jdk.internal.misc",ours)){ // What the options in host.cpp do for code without a module.
                 var to=java.util.Set.of(ours);
-                Preload.vm.redefineModule(base,java.util.Set.of(),java.util.Map.of("jdk.internal.org.objectweb.asm",to,"jdk.internal.misc",to),java.util.Map.of(),java.util.Set.of(),java.util.Map.of());
+                Preload.vm.redefineModule(base,java.util.Set.of(),tools(base,to),java.util.Map.of(),java.util.Set.of(),java.util.Map.of());
             }
             if(!module.canRead(ours)) Preload.vm.redefineModule(module,java.util.Set.of(ours),java.util.Map.of(),java.util.Map.of(),java.util.Set.of(),java.util.Map.of());
         }catch(ClassNotFoundException | RuntimeException | LinkageError failed){failed.printStackTrace();}
