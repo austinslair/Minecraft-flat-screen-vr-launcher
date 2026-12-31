@@ -263,6 +263,7 @@ public final class RuntimeService extends Service {
             Files.deleteIfExists(root.resolve("client-timing"));
             // Kept for the next export. See ExitReport.
             if (Files.exists(root.resolve("hotspot.log"))) Files.move(root.resolve("hotspot.log"), root.resolve("hotspot-last.log"), StandardCopyOption.REPLACE_EXISTING);
+            Files.deleteIfExists(root.resolve("sound.log"));
             if (Files.exists(root.resolve("native-crash.log"))) Files.move(root.resolve("native-crash.log"), root.resolve("native-crash-last.log"), StandardCopyOption.REPLACE_EXISTING);
             long begin=SystemClock.elapsedRealtime();
             // Each folder is complete by itself. What another loader has for the same Minecraft needs no second download.
@@ -431,15 +432,29 @@ public final class RuntimeService extends Service {
     // Called only on a cache miss. Use Android's HTTPS trust store and the
     // content address and length from the SHA-256-verified Mojang index.
     private static boolean fetchSound(String hash){
+        String wrong=loadSound(hash);
+        synchronized(soundLocks){
+            if(wrong==null) soundsHere++;else{soundsMissing++;soundWrong=wrong;}
+            int count=soundsHere+soundsMissing;
+            if(count<=20 || count%50==0 || wrong!=null && soundsMissing<=20)
+                try{Files.write(soundRoot.getParent().resolveSibling("sound.log"),("Loaded "+soundsHere+", failed "+soundsMissing+(soundWrong==null?"":", last with "+soundWrong)+"\n").getBytes("UTF-8"));}
+                catch(IOException | RuntimeException unwritable){}
+        }
+        return wrong==null;
+    }
+    private static int soundsHere,soundsMissing;
+    private static String soundWrong;
+    /** Returns what went wrong, or null. */
+    private static String loadSound(String hash){
         try{
-            if(!hash.matches("[0-9a-f]{40}")) return false;
+            if(!hash.matches("[0-9a-f]{40}")) return "a wrong name";
             if(soundSizes==null) indexSounds();
             Integer size=soundSizes.get(hash);
-            if(size==null || size<1) return false;
+            if(size==null || size<1) return "a file that is not in the index";
             String key=hash.substring(0,2)+"/"+hash;
             Path file=soundRoot.resolve(key);
             synchronized(soundLocks[Character.digit(hash.charAt(0),16)]){
-                if(Files.isRegularFile(file) && Files.size(file)==size) return true;
+                if(Files.isRegularFile(file) && Files.size(file)==size) return null;
                 Files.createDirectories(file.getParent());
                 Path tmp=file.resolveSibling(hash+".part");
                 try{
@@ -459,12 +474,12 @@ public final class RuntimeService extends Service {
                         if(remaining!=0 || !hash.equals(hex(digest))) throw new IOException("Invalid audio");
                     }
                     Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-                    return true;
+                    return null;
                 }finally{Files.deleteIfExists(tmp);}
             }
         }catch(Exception e){
             android.util.Log.w("VoxyAudio","Sound download failed: "+e.getClass().getSimpleName());
-            return false;
+            return e.getClass().getSimpleName();
         }
     }
 

@@ -60,6 +60,7 @@ struct Classic {
             auto& s=t.sections[h.section];
             glBindBuffer(GL_COPY_WRITE_BUFFER,name);
             glBufferData(GL_COPY_WRITE_BUFFER,h.bytes,nullptr,GL_STATIC_DRAW);
+            shadow.sizes[name]=h.bytes;
             glBindBuffer(GL_COPY_READ_BUFFER,t.arenas[s.arena]->memory.id);
             glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,s.at,0,h.bytes);
             t.remove(current->clock,h.section);

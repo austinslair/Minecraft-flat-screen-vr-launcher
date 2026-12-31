@@ -23,6 +23,7 @@ inline char path[512];
 inline struct sigaction before[5];
 inline volatile sig_atomic_t busy=0;
 inline int file=-1;
+inline int (*graphics)(char*,int)=nullptr; // voxyGraphics in glbridge.cpp.
 template<class... A> void say(const char* format,A... args){
     char line[320];
     int n=std::snprintf(line,sizeof(line),format,args...);
@@ -71,15 +72,23 @@ inline void note(int signal,siginfo_t* info,void* context){
         fault+(1<<16)>sp && fault<sp+(1<<16)?"at the end of the stack":pc==fault?"is the code itself":"somewhere else");
     if(!place("In ",pc)) say("In %s\n",pc<4096?"a function that is missing":"Java's compiled code");
     if(link && link!=pc) place("Called from ",link);
+    if(graphics){
+        static char text[1600];
+        const int n=graphics(text,sizeof(text));
+        if(n>0 && write(file,text,std::min<size_t>(size_t(n),sizeof(text)-1))<0) return;
+    }
     // Everything on the stack that a call left there. It goes on through Java's code, where the
-    // usual way of looking stops.
+    // usual way of looking stops. A driver leaves a lot, so after some of it only the others count.
     static uintptr_t words[512];
-    int found=0;
-    for(int part=0;part<8 && found<24;part++){
+    int found=0,same=0;
+    void* library=nullptr;
+    for(int part=0;part<24 && found<40;part++){
         if(!read(sp+part*sizeof(words),words,sizeof(words))) break;
-        for(auto word:words) if(found<24 && word>4096){
+        for(auto word:words) if(found<40 && word>4096){
             Dl_info known{};
-            if(dladdr(reinterpret_cast<void*>(word),&known) && known.dli_fname && returns(word) && place("  ",word)) found++;
+            if(!dladdr(reinterpret_cast<void*>(word),&known) || !known.dli_fname || !returns(word)) continue;
+            if(known.dli_fbase!=library){library=known.dli_fbase;same=0;}
+            if(++same<=12 && place("  ",word)) found++;
         }
     }
     close(file);

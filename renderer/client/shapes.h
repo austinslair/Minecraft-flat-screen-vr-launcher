@@ -85,7 +85,7 @@ struct Shapes {
         // gets its data once, and is drawn in later frames too.
         if(usage==GL_STATIC_DRAW && ++fills[name]<8) return false;
         // Without a usage only the contents are new, and the buffer has its memory already.
-        if(usage) hollow[name]=size;
+        if(usage){hollow[name]=size;shadow.sizes[name]=-2;}
         return true;
     }
     void fill(GLuint name,GLenum target){
@@ -93,6 +93,7 @@ struct Shapes {
         auto it=hollow.find(name);
         if(it==hollow.end()) return;
         glBufferData(target,it->second,nullptr,GL_STREAM_DRAW);
+        shadow.sizes[name]=it->second;
         hollow.erase(it);
     }
     void gone(GLsizei n,const GLuint* ids){
@@ -107,6 +108,7 @@ struct Shapes {
         glBindBuffer(GL_COPY_WRITE_BUFFER,name);
         auto empty=hollow.find(name);
         glBufferData(GL_COPY_WRITE_BUFFER,empty==hollow.end()?it->second.bytes:std::max(empty->second,it->second.bytes),nullptr,GL_DYNAMIC_DRAW);
+        shadow.sizes[name]=empty==hollow.end()?it->second.bytes:std::max(empty->second,it->second.bytes);
         if(empty!=hollow.end()) hollow.erase(empty);
         glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,it->second.at,0,it->second.bytes);
         glBindBuffer(GL_COPY_READ_BUFFER,0);

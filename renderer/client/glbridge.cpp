@@ -22,6 +22,7 @@
 #define NOTE(...) (std::fprintf(stderr,"VoxyGL " __VA_ARGS__),std::fputc('\n',stderr))
 #endif
 
+#include "calls.h"
 #include "shadow.h"
 bool foreignState=false,foreignCode=false;
 Shadow shadow;
@@ -80,7 +81,7 @@ void glPolygonOffset(GLfloat a,GLfloat b){foreignState=true;shadow.state.factor=
 void glDeleteTextures(GLsizei a,const GLuint* b){foreignState=true;texturesGone(a,b);::glDeleteTextures(a,b);}
 PASS(glDeleteFramebuffers,(GLsizei a,const GLuint* b),(a,b))
 void glDeleteProgram(GLuint a){foreignState=true;shadow.unlinked(a);::glDeleteProgram(a);}
-void glDeleteBuffers(GLsizei a,const GLuint* b){foreignState=true;sectionsGone(a,b);::glDeleteBuffers(a,b);}
+void glDeleteBuffers(GLsizei a,const GLuint* b){foreignState=true;sectionsGone(a,b);for(GLsizei i=0;i<a;i++) shadow.sizes.erase(b[i]);::glDeleteBuffers(a,b);}
 }
 // GLES has no switch for these. Enabling one would only leave an error behind.
 bool known(GLenum cap){
@@ -249,7 +250,14 @@ void shaderSource(GLuint shader,GLsizei count,const GLchar* const* text,const GL
 void bufferData(GLenum target,GLsizeiptr size,const void* data,GLenum usage){
     if(shadow.noting() && shapeData(target,size,data,usage)) return;
     if(target==GL_ARRAY_BUFFER) shapeOwn(shadow.buffer);
-    if(sectionData(target,size,data)) size=0,data=nullptr;
+    const GLuint name=shadow.bound(target);
+    if(sectionData(target,size,data)){
+        // The shared buffers have it. Nothing draws from this one then, so it only needs a call when
+        // there is memory to give back, and never one for no memory at all.
+        if(shadow.size(name)<=4) return;
+        size=4;data=nullptr;
+    }
+    if(name) shadow.sizes[name]=size;
     glBufferData(target,size,data,usage);
 }
 void bufferSubData(GLenum target,GLintptr at,GLsizeiptr size,const void* data){
@@ -261,7 +269,10 @@ void bufferSubData(GLenum target,GLintptr at,GLsizeiptr size,const void* data){
     }
     if(target==GL_ARRAY_BUFFER) shapeFill(shadow.buffer,target);
     // The buffer itself may be empty, because its last data went to the shared ones.
-    if(!at && sectionWhole()) glBufferData(target,size,data,GL_STATIC_DRAW);
+    if(!at && sectionWhole()){
+        if(const GLuint name=shadow.bound(target)) shadow.sizes[name]=size;
+        glBufferData(target,size,data,GL_STATIC_DRAW);
+    }
     else glBufferSubData(target,at,size,data);
 }
 void bufferNote(){if(shadow.noting()) shadow.stop("bufferNote");}
@@ -271,10 +282,11 @@ void attribute(GLuint i,GLint size,GLenum type,bool normal,bool whole,GLsizei st
     a={a.on,normal,whole,size,type,stride,reinterpret_cast<GLintptr>(at),shadow.buffer};
 }
 void drawElements(GLenum mode,GLsizei count,GLenum type,const void* at){
+    shadow.draw={mode,count,type,reinterpret_cast<GLintptr>(at)};
     if(shadow.noting() && shapeDraw(mode,count,type,at)) return;
     glDrawElements(mode,count,type,at);
 }
-void drawArrays(GLenum mode,GLint first,GLsizei count){bufferNote();glDrawArrays(mode,first,count);}
+void drawArrays(GLenum mode,GLint first,GLsizei count){shadow.draw={mode,count,0,first};bufferNote();glDrawArrays(mode,first,count);}
 void uniform1i(GLint at,GLint v){shadow.set(at,2,1,&v);glUniform1i(at,v);}
 void uniform1f(GLint at,GLfloat v){shadow.set(at,1,1,&v);glUniform1f(at,v);}
 #define UNIFORM(name,type,kind,size) void u##name(GLint at,GLsizei n,const type* v){shadow.set(at,kind,(size)*n,v);if(n>1) shadow.stop("UNIFORM");gl##name(at,n,v);}
@@ -598,6 +610,23 @@ struct Kept{
     }
 };
 std::vector<Kept> kept;
+/** For crash.h: what Minecraft last asked of the driver. It may have crashed in the middle of that. */
+extern "C" JNIEXPORT int voxyGraphics(char* out,int room){
+    int n=0;
+    auto say=[&](const char* format,auto... args){if(n<room) n+=std::snprintf(out+n,size_t(room-n),format,args...);};
+    say("Last graphics call %s, before it %s\n",calls::name(voxyCalls.last),calls::name(voxyCalls.before));
+    const auto& d=shadow.draw;
+    say("Last draw: mode %u, count %d, type 0x%x, at %ld\n",d.mode,d.count,d.type,long(d.at));
+    say("Program %u, vertex array %u, buffer %u of %ld, framebuffer %u%s\n",shadow.programId,shadow.arrayId,shadow.buffer,long(shadow.size(shadow.buffer)),
+        shadow.framebuffer,shadow.recording?", noting shapes":"");
+    if(!shadow.array) return n;
+    say("Indices in %u of %ld\n",shadow.array->element,long(shadow.size(shadow.array->element)));
+    for(int i=0;i<16;i++){
+        const auto& a=shadow.array->attributes[i];
+        if(a.on) say("  %d: %d of 0x%x, every %d from %ld, in %u of %ld\n",i,a.size,a.type,a.stride,long(a.at),a.buffer,long(shadow.size(a.buffer)));
+    }
+    return n;
+}
 extern "C" {
 // Pairs of true, then false. A VR frame nests them.
 JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_keepState(JNIEnv*,jclass,jboolean save){
@@ -617,6 +646,7 @@ JNIEXPORT jlong JNICALL Java_dev_voxyquest_runtime_Gles_glProc(JNIEnv* env,jclas
     if(!found) found=dlsym(library(),text);
     // A core function that GLES lacks does nothing. LWJGL would stop the game instead.
     if(!found) found=reinterpret_cast<void*>(&nothing);
+    found=calls::follow(text,found);
     env->ReleaseStringUTFChars(name,text);
     return reinterpret_cast<jlong>(found);
 }

@@ -812,6 +812,10 @@ if [[ $version != 26.4.1 ]]; then
   look 0 "0 .15" $part-lens.png
   python3 renderer/client/lens.py before.ppm left.ppm
 fi
+# Every loader has to open the sound device, and find the files that it asks for.
+grep -E "OpenAL initialized|Sound engine started|Error starting SoundSystem" $part.log || true
+game "cat sound.log openal.log" || true
+grep -q "Sound engine started" $part.log
 if [[ $part == older ]]; then
   # A crash in native code has to leave a note, see crash.h.
   crashed=$(adb shell pidof dev.voxyquest.voxygles:openjdk | tr -d '\r')
@@ -820,5 +824,6 @@ if [[ $part == older ]]; then
   if adb shell pidof dev.voxyquest.voxygles:openjdk | grep -q "$crashed"; then echo "Still running"; exit 1; fi
   game "cat native-crash.log" | tee crash-note.txt
   grep -q "^Signal 11" crash-note.txt
+  grep -q "^Last graphics call gl" crash-note.txt
 fi
 echo "Minecraft $version verified."

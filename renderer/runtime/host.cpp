@@ -33,6 +33,11 @@ string launch(const string& root,const string& home,const string& natives,std::v
     setenv("JAVA_HOME",home.c_str(),1);
     setenv("HOME",root.c_str(),1);
     setenv("TMPDIR",root.c_str(),1);
+    // Only what goes wrong with the sound device. For the session report.
+    const string sounds=root+"/openal.log";
+    unlink(sounds.c_str());
+    setenv("ALSOFT_LOGFILE",sounds.c_str(),0);
+    setenv("ALSOFT_LOGLEVEL","2",0);
     auto open=[&](const char* name){
         stage(string("Loading ")+name);
         return dlopen((lib+name).c_str(),RTLD_NOW|RTLD_GLOBAL);
@@ -164,6 +169,7 @@ string launch(const string& root,const string& home,const string& natives,std::v
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;
+    if(void* gpu=dlopen((natives+"/libvoxygpu.so").c_str(),RTLD_NOW|RTLD_LOCAL)) crash::graphics=reinterpret_cast<int(*)(char*,int)>(dlsym(gpu,"voxyGraphics"));
     crash::record(root+"/native-crash.log");
     stage("OpenJDK startup");
     threads::start();

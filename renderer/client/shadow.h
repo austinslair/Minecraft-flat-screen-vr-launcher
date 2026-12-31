@@ -32,6 +32,11 @@ struct Shadow {
     GLuint arrayId=0,programId=0,buffer=0,framebuffer=0;
     int unit=0;
     State state{};
+    // How much memory each buffer was given. A crash note names it, see crash.h.
+    std::unordered_map<GLuint,GLsizeiptr> sizes;
+    struct Draw {GLenum mode;GLsizei count;GLenum type;GLintptr at;} draw{};
+    GLsizeiptr size(GLuint id) const {auto it=sizes.find(id);return it==sizes.end()?-1:it->second;}
+    GLuint bound(GLenum target) const {return target==GL_ARRAY_BUFFER?buffer:target==GL_ELEMENT_ARRAY_BUFFER?array->element:0;}
     // While both are set, whole draws are noted. Anything that cannot be sets broken.
     bool recording=false,broken=false;
     const char* why=nullptr; // The first thing that could not be noted.

@@ -29,7 +29,7 @@ final class ExitReport {
             if(place.isFile()) try(BufferedReader in=new BufferedReader(new InputStreamReader(new FileInputStream(place),"UTF-8"))){
                 out.write("\nWhere it crashed, "+time(place.lastModified())+"\n");
                 String line;
-                for(int i=0;i<40 && (line=in.readLine())!=null;i++) out.write(line.replaceAll("[^ -~]","?")+"\n");
+                for(int i=0;i<80 && (line=in.readLine())!=null;i++) out.write(line.replaceAll("[^ -~]","?")+"\n");
             }
             File crash=new File(root,"hotspot.log");
             if(!crash.isFile()) crash=new File(root,"hotspot-last.log"); // The game was started again since.

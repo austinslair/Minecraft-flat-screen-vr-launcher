@@ -5,19 +5,19 @@ import java.util.*;
 import java.util.regex.*;
 
 /**
- * What the mod Essential said about its connection, and why a world did not open, for the session
- * report. Only messages that are known to be about that, without names, account numbers, addresses and keys.
+ * What the mod Essential said about its connection, why a world did not open and whether there is
+ * sound, for the session report. Only messages that are known to be about that, without names, account numbers, addresses and keys.
  */
 final class ModReport {
     private ModReport(){}
     private static final int MOST=60;
     private static final Pattern WANTED=Pattern.compile(
-        "Terms Of Service to be accepted|Essential to be re-enabled|redirection rules for Mojang|hosts file|MC session token|Authenticating to Mojang"
+        "OpenAL|[Ss]ound ?(?:[Ee]ngine started|System)|Terms Of Service to be accepted|Essential to be re-enabled|redirection rules for Mojang|hosts file|MC session token|Authenticating to Mojang"
         +"|rate-limit by Mojang|Session token appears|access token has expired|not allowed to join multiplayer|unexpected reply from Mojang"
         +"|Connection ?Manager|connection management|no longer supported|Failed to connect \\(|before re-(?:trying|connecting)|Essential does not support"
         +"|Failed to load (?:level data or )?datapacks|Registry loading errors|Failed to (?:load|parse) (?:registr|local/remote pack)|Couldn't (?:load|parse) (?:registr|tag|data file)"
         +"|QUIC|PseudoTCP|\\bICE\\b|STUN server|TURN server|No valid pairs|Using (?:Default|Legacy)Jre|Error occurred fetching https://[a-z.]*essential\\.gg");
-    private static final Pattern START=Pattern.compile("^(\\[[^\\]]{1,40}\\]) \\[([^\\]]{1,80})/([A-Z]+)\\]: (.*)$");
+    private static final Pattern START=Pattern.compile("^(\\[[^\\]]{1,40}\\]) \\[([^\\]]{1,80})/([A-Z]+)\\](?: \\[[^\\]]{0,80}\\])?: (.*)$");
     private static final Pattern CAUSE=Pattern.compile("^(?:Caused by: )?[a-z][\\w$]*(?:\\.[\\w$]+)+(?:Exception|Error)\\b.*");
 
     /** The list that follows "Registry loading errors". */

@@ -1953,7 +1953,7 @@ public final class Home extends Activity {
         List<String> said;
         try(BufferedReader log=new BufferedReader(new InputStreamReader(new FileInputStream(file),"UTF-8"))){said=ModReport.read(log);}
         if(said.isEmpty()) return;
-        out.write("\nEssential's connection, and worlds that did not open\n".getBytes("UTF-8"));
+        out.write("\nSound, Essential's connection, and worlds that did not open\n".getBytes("UTF-8"));
         for(String line:said) out.write((line+"\n").getBytes("UTF-8"));
     }
     private File newest(String name){
@@ -1999,6 +1999,8 @@ public final class Home extends Activity {
                 append(out,"client-timing","Startup, seconds since Java started");
                 append(out,"window.log","Last window session");
                 append(out,"valley.log","Last VR session");
+                append(out,"sound.log","Sound files");
+                append(out,"openal.log","Sound device");
                 append(out,"openxr.log","Headset OpenXR check");
                 friends(out);
                 runOnUiThread(()->notifyUser("Session report saved."));
