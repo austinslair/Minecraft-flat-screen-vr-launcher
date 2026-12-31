@@ -812,4 +812,13 @@ if [[ $version != 26.4.1 ]]; then
   look 0 "0 .15" $part-lens.png
   python3 renderer/client/lens.py before.ppm left.ppm
 fi
+if [[ $part == older ]]; then
+  # A crash in native code has to leave a note, see crash.h.
+  crashed=$(adb shell pidof dev.voxyquest.voxygles:openjdk | tr -d '\r')
+  adb shell "run-as dev.voxyquest.voxygles kill -11 $crashed"
+  sleep 4
+  if adb shell pidof dev.voxyquest.voxygles:openjdk | grep -q "$crashed"; then echo "Still running"; exit 1; fi
+  game "cat native-crash.log" | tee crash-note.txt
+  grep -q "^Signal 11" crash-note.txt
+fi
 echo "Minecraft $version verified."

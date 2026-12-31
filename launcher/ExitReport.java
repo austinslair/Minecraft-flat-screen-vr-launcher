@@ -23,6 +23,14 @@ final class ExitReport {
     static void write(Context app,File root,Writer out) throws IOException {
         if(Build.VERSION.SDK_INT>=30) notes(app,out);
         if(root!=null){
+            // Written by crash.h.
+            File place=new File(root,"native-crash.log");
+            if(!place.isFile()) place=new File(root,"native-crash-last.log");
+            if(place.isFile()) try(BufferedReader in=new BufferedReader(new InputStreamReader(new FileInputStream(place),"UTF-8"))){
+                out.write("\nWhere it crashed, "+time(place.lastModified())+"\n");
+                String line;
+                for(int i=0;i<40 && (line=in.readLine())!=null;i++) out.write(line.replaceAll("[^ -~]","?")+"\n");
+            }
             File crash=new File(root,"hotspot.log");
             if(!crash.isFile()) crash=new File(root,"hotspot-last.log"); // The game was started again since.
             if(crash.isFile()) try(BufferedReader in=new BufferedReader(new InputStreamReader(new FileInputStream(crash),"UTF-8"))){

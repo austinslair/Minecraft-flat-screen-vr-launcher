@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <cstdio>
 #include <cstdlib>
+#include "crash.h"
 #include "threads.h"
 
 namespace {
@@ -163,6 +164,7 @@ string launch(const string& root,const string& home,const string& natives,std::v
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;
+    crash::record(root+"/native-crash.log");
     stage("OpenJDK startup");
     threads::start();
     int status=create(&vm,reinterpret_cast<void**>(&env),&args);
@@ -232,7 +234,7 @@ Java_dev_voxyquest_runtime_RuntimeService_startVM(JNIEnv* art,jclass,jstring pat
         }
     }
     // The game runs on this thread, and Android gives one only 1 MB of stack. Opening a world takes
-    // nearly all of that. Past the end the app was gone without a word. A computer gives it 8 MB.
+    // more than 640 KB of that. A computer gives it 8 MB.
     std::function<void()> job=[&]{result=launch(root,root+"/jre",natives,std::move(session));};
     pthread_attr_t size;
     pthread_t worker;

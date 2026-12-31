@@ -263,6 +263,7 @@ public final class RuntimeService extends Service {
             Files.deleteIfExists(root.resolve("client-timing"));
             // Kept for the next export. See ExitReport.
             if (Files.exists(root.resolve("hotspot.log"))) Files.move(root.resolve("hotspot.log"), root.resolve("hotspot-last.log"), StandardCopyOption.REPLACE_EXISTING);
+            if (Files.exists(root.resolve("native-crash.log"))) Files.move(root.resolve("native-crash.log"), root.resolve("native-crash-last.log"), StandardCopyOption.REPLACE_EXISTING);
             long begin=SystemClock.elapsedRealtime();
             // Each folder is complete by itself. What another loader has for the same Minecraft needs no second download.
             if(profile.contains("-")) beside=new Path[]{root,getDir("voxyclient-"+Mods.minecraft(profile),MODE_PRIVATE).toPath(),
