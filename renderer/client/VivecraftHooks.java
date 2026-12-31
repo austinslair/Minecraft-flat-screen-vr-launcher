@@ -253,6 +253,8 @@ public final class VivecraftHooks implements ClassFileTransformer {
                 planes[0]|=seen;
                 boolean grows=order && method.equals("method_31920") && desc.equals("(I)V");
                 boolean layers=classic && world && method.equals("method_3251");
+                // Here every layer of a section gets its vertex buffer, whether it will have anything in it or not.
+                boolean names=classic && section && method.equals("<init>");
                 var made=super.visitMethod(flags,method,desc,sig,exceptions);
                 // Essential works out how the player stands and adds its hats and wings, for each eye.
                 // An eye that repeats earlier drawing throws that away, so there it need not start.
@@ -309,6 +311,10 @@ public final class VivecraftHooks implements ClassFileTransformer {
                         super.visitLdcInsn(batch && value.equals(7000000.)?(Object)25000000.:value);
                     }
                     @Override public void visitInsn(int op){
+                        if(op==Opcodes.RETURN && names){
+                            super.visitInsn(Opcodes.ICONST_0);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","sectionNames","(Z)V",false);
+                        }
                         if(op==Opcodes.IRETURN && lamp && method.equals("method_15516")) super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"lightDone","()V",false);
                         if(op==Opcodes.RETURN && shapes && dust && method.equals("method_3049"))
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,SHAPES,"particlesDone","()V",false);
@@ -335,6 +341,10 @@ public final class VivecraftHooks implements ClassFileTransformer {
                     @Override public void visitMaxs(int stack,int locals){super.visitMaxs(layers?stack+8:seen || grows || buffer || classic && (section || chunks)?stack+3:body && method.equals("method_20736")?Math.max(stack,5):lists && method.equals(SECTIONS)?Math.max(stack,8):echo || world || game || client || dust?stack+3:stack,locals);}
                     @Override public void visitCode(){
                         super.visitCode();
+                        if(names){
+                            super.visitInsn(Opcodes.ICONST_1);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Gles","sectionNames","(Z)V",false);
+                        }
                         if(seen){
                             for(int i=0;i<3;i++) super.visitVarInsn(Opcodes.ALOAD,i);
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/QuestCull","combined","(Lnet/minecraft/class_1159;Lnet/minecraft/class_1159;)Ljava/lang/Object;",false);

@@ -26,6 +26,10 @@
 #include "shadow.h"
 bool foreignState=false,foreignCode=false;
 Shadow shadow;
+#include "ghosts.h"
+Ghosts ghosts;
+GLuint sectionGhost(GLenum target){return ghosts.bound(target);}
+GLuint sectionBuffer(GLuint id){return Ghosts::is(id)?ghosts.make(id):id;}
 bool drawBatch(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n,const GLint* base); // gpu.cpp
 // Chunk sections go to the large shared buffers of terrain.h, see classic.h.
 bool sectionData(GLenum target,GLsizeiptr size,const void* data);
@@ -61,7 +65,7 @@ void glActiveTexture(GLenum a){foreignState=true;shadow.unit=int(a-GL_TEXTURE0);
 void glBindTexture(GLenum a,GLuint b){foreignState=true;if(a==GL_TEXTURE_2D && shadow.unit<4) shadow.state.textures[shadow.unit]=b;else shadow.stop("glBindTexture");::glBindTexture(a,b);}
 PASS(glBindSampler,(GLuint a,GLuint b),(a,b))
 void glBindFramebuffer(GLenum a,GLuint b){foreignState=true;if(a!=GL_READ_FRAMEBUFFER) shadow.framebuffer=b;::glBindFramebuffer(a,b);}
-void glBindVertexArray(GLuint a){foreignState=true;shadow.bindArray(a);::glBindVertexArray(a);}
+void glBindVertexArray(GLuint a){foreignState=true;a=ghosts.bindArray(a);shadow.bindArray(a);::glBindVertexArray(a);}
 PASS(glBindBufferBase,(GLenum a,GLuint b,GLuint c),(a,b,c))
 PASS(glBindBufferRange,(GLenum a,GLuint b,GLuint c,GLintptr d,GLsizeiptr e),(a,b,c,d,e))
 void glUseProgram(GLuint a){foreignState=true;shadow.use(a);::glUseProgram(a);}
@@ -81,7 +85,25 @@ void glPolygonOffset(GLfloat a,GLfloat b){foreignState=true;shadow.state.factor=
 void glDeleteTextures(GLsizei a,const GLuint* b){foreignState=true;texturesGone(a,b);::glDeleteTextures(a,b);}
 PASS(glDeleteFramebuffers,(GLsizei a,const GLuint* b),(a,b))
 void glDeleteProgram(GLuint a){foreignState=true;shadow.unlinked(a);::glDeleteProgram(a);}
-void glDeleteBuffers(GLsizei a,const GLuint* b){foreignState=true;sectionsGone(a,b);for(GLsizei i=0;i<a;i++) shadow.sizes.erase(b[i]);::glDeleteBuffers(a,b);}
+void glDeleteBuffers(GLsizei a,const GLuint* b){
+    foreignState=true;
+    sectionsGone(a,b);
+    for(GLsizei i=0;i<a;i++){
+        GLuint id=b[i];
+        if(Ghosts::is(id)){
+            if(ghosts.vertex==id) ghosts.vertex=0;
+            if(ghosts.element==id) ghosts.element=0;
+            auto it=ghosts.buffers.find(id);
+            if(it==ghosts.buffers.end()) continue;
+            id=it->second;
+            ghosts.buffers.erase(it);
+        }
+        shadow.sizes.erase(id);
+        ::glDeleteBuffers(1,&id);
+    }
+}
+void glGenBuffers(GLsizei n,GLuint* out){if(ghosts.making) ghosts.give(n,out);else ::glGenBuffers(n,out);}
+void glGenVertexArrays(GLsizei n,GLuint* out){if(ghosts.making) ghosts.give(n,out);else ::glGenVertexArrays(n,out);}
 }
 // GLES has no switch for these. Enabling one would only leave an error behind.
 bool known(GLenum cap){
@@ -137,6 +159,7 @@ void getIntegerv(GLenum name,GLint* out){
 
 void bindBuffer(GLenum target,GLuint id){
     if(target==GL_PIXEL_UNPACK_BUFFER || target==GL_PIXEL_PACK_BUFFER) foreignState=true;
+    id=ghosts.bindBuffer(target,id);
     shadow.bindBuffer(target,id);
     glBindBuffer(target,id);
 }
@@ -249,6 +272,15 @@ void shaderSource(GLuint shader,GLsizei count,const GLchar* const* text,const GL
 }
 void bufferData(GLenum target,GLsizeiptr size,const void* data,GLenum usage){
     if(shadow.noting() && shapeData(target,size,data,usage)) return;
+    if(const GLuint ghost=ghosts.bound(target)){
+        if(sectionData(target,size,data)) return;
+        const GLuint real=ghosts.make(ghost);
+        shadow.bindBuffer(target,real);
+        shadow.sizes[real]=size;
+        glBindBuffer(target,real);
+        glBufferData(target,size,data,usage);
+        return;
+    }
     if(target==GL_ARRAY_BUFFER) shapeOwn(shadow.buffer);
     const GLuint name=shadow.bound(target);
     if(sectionData(target,size,data)){
@@ -281,7 +313,40 @@ void attribute(GLuint i,GLint size,GLenum type,bool normal,bool whole,GLsizei st
     auto& a=shadow.array->attributes[i];
     a={a.on,normal,whole,size,type,stride,reinterpret_cast<GLintptr>(at),shadow.buffer};
 }
+void enableAttrib(GLuint i);
+void attribPointer(GLuint i,GLint size,GLenum type,GLboolean norm,GLsizei stride,const void* at);
+void attribIPointer(GLuint i,GLint size,GLenum type,GLsizei stride,const void* at);
+/** A section is drawn by itself, because its data could not go to the shared buffers. False when it has none. */
+bool solid(){
+    if(!ghosts.array) return true;
+    auto it=ghosts.arrays.find(ghosts.array);
+    if(it==ghosts.arrays.end()) return false;
+    auto& a=it->second;
+    if(a.real) return true;
+    const GLuint vertex=ghosts.real(a.vertex),element=ghosts.real(a.element);
+    if(!vertex || !element) return false; // It has no data of its own.
+    // All sections have the same layout. The array that stands in for them has it.
+    const auto layout=shadow.array->attributes;
+    Shadow::Attribute from[16];
+    std::memcpy(from,layout,sizeof(from));
+    glGenVertexArrays(1,&a.real);
+    if(!a.real) return false;
+    glBindVertexArray(a.real);
+    shadow.bindArray(a.real);
+    glBindBuffer(GL_ARRAY_BUFFER,vertex);
+    shadow.bindBuffer(GL_ARRAY_BUFFER,vertex);
+    for(GLuint i=0;i<16;i++) if(from[i].on){
+        const auto& f=from[i];
+        enableAttrib(i);
+        if(f.whole) attribIPointer(i,f.size,f.type,f.stride,reinterpret_cast<const void*>(f.at));
+        else attribPointer(i,f.size,f.type,f.normal,f.stride,reinterpret_cast<const void*>(f.at));
+    }
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,element);
+    shadow.bindBuffer(GL_ELEMENT_ARRAY_BUFFER,element);
+    return true;
+}
 void drawElements(GLenum mode,GLsizei count,GLenum type,const void* at){
+    if(!solid()) return;
     shadow.draw={mode,count,type,reinterpret_cast<GLintptr>(at)};
     if(shadow.noting() && shapeDraw(mode,count,type,at)) return;
     glDrawElements(mode,count,type,at);
@@ -349,12 +414,20 @@ void enableAttrib(GLuint i){if(i<16) shadow.array->attributes[i].on=true;glEnabl
 void disableAttrib(GLuint i){if(i<16) shadow.array->attributes[i].on=false;glDisableVertexAttribArray(i);if(moves() && i<16) layout()[i].on=0;}
 void deleteArrays(GLsizei n,const GLuint* ids){
     foreignState=true;
-    for(GLsizei i=0;i<n;i++) if(ids[i]){
-        layouts.erase(ids[i]);
-        if(shadow.arrayId==ids[i]) shadow.bindArray(0);
-        shadow.arrays.erase(ids[i]);
+    for(GLsizei i=0;i<n;i++) if(GLuint id=ids[i]){
+        if(Ghosts::is(id)){
+            if(ghosts.array==id) shared::glBindVertexArray(0);
+            auto it=ghosts.arrays.find(id);
+            if(it==ghosts.arrays.end()) continue;
+            id=it->second.real;
+            ghosts.arrays.erase(it);
+            if(!id) continue;
+        }
+        layouts.erase(id);
+        if(shadow.arrayId==id) shadow.bindArray(0);
+        shadow.arrays.erase(id);
+        glDeleteVertexArrays(1,&id);
     }
-    glDeleteVertexArrays(n,ids);
 }
 void moveAttributes(const Layout& from,GLint base){
     for(GLuint i=0;i<16;i++){
@@ -544,7 +617,7 @@ const Entry TABLE[]={
     SHARED(glBindBufferBase),SHARED(glBindBufferRange),SHARED(glUseProgram),SHARED(glViewport),SHARED(glScissor),
     SHARED(glColorMask),SHARED(glDepthMask),SHARED(glDepthFunc),SHARED(glCullFace),SHARED(glFrontFace),SHARED(glBlendFunc),
     SHARED(glBlendFuncSeparate),SHARED(glBlendEquation),SHARED(glBlendEquationSeparate),SHARED(glDeleteTextures),
-    SHARED(glDeleteFramebuffers),SHARED(glDeleteProgram),SHARED(glDeleteBuffers),SHARED(glPixelStorei),SHARED(glPolygonOffset),OWN("glBindBuffer",bindBuffer),
+    SHARED(glDeleteFramebuffers),SHARED(glDeleteProgram),SHARED(glDeleteBuffers),SHARED(glGenBuffers),SHARED(glGenVertexArrays),SHARED(glPixelStorei),SHARED(glPolygonOffset),OWN("glBindBuffer",bindBuffer),
     OWN("glEnable",enable),OWN("glDisable",disable),OWN("glIsEnabled",isEnabled),
     OWN("glGetString",getString),OWN("glGetStringi",getStringi),OWN("glGetIntegerv",getIntegerv),
     OWN("glDrawElements",drawElements),OWN("glDrawArrays",drawArrays),OWN("glUniform1i",uniform1i),OWN("glUniform1f",uniform1f),
@@ -633,6 +706,7 @@ JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_keepState(JNIEnv*,jclass,
     if(save){kept.emplace_back();kept.back().save();}
     else if(!kept.empty()){kept.back().restore();kept.pop_back();}
 }
+JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_sectionNames(JNIEnv*,jclass,jboolean making){ghosts.making=making;}
 JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_Gles_setConverter(JNIEnv*,jclass,jlong call){
     converter=reinterpret_cast<Convert>(call);
     foreignCode=true;

@@ -232,6 +232,8 @@ public final class Gles implements AutoCloseable {
         double x,double y,double z,float margin,boolean relative,int part,float far,float[] view);
     /** Zero ends an upload. -1 leaves out what comes until -2. */
     public static native long sectionUpload(int kind);
+    /** While chunk sections are made: their buffers only become real once they are needed. */
+    public static native void sectionNames(boolean making);
     public static native void sectionsOff();
     // Notes what is drawn between these two, to draw it again for the other eye. See shapes.h.
     public static native boolean shapesBegin(int part);

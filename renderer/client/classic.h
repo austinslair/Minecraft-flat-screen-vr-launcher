@@ -30,8 +30,8 @@ struct Classic {
     bool take(GLenum target,GLsizeiptr size,const void* data){
         const bool index=target==GL_ELEMENT_ARRAY_BUFFER;
         if(!kind || paused || !data || size<=0 || (!index && target!=GL_ARRAY_BUFFER)) return false;
-        GLint name=0;
-        glGetIntegerv(index?GL_ELEMENT_ARRAY_BUFFER_BINDING:GL_ARRAY_BUFFER_BINDING,&name);
+        GLint name=GLint(sectionGhost(target));
+        if(!name) glGetIntegerv(index?GL_ELEMENT_ARRAY_BUFFER_BINDING:GL_ARRAY_BUFFER_BINDING,&name);
         auto& t=current->terrain;
         auto* bytes=static_cast<const unsigned char*>(data);
         const int id=!name || (!index && size%128)?-1:index?t.add(current->caps,bytes,size,1,-1,2):t.add(current->caps,bytes,size,32,24,kind-1);
@@ -56,8 +56,9 @@ struct Classic {
         off=true;kind=0;
         NOTE("Chunk sections use their own buffers");
         auto& t=current->terrain;
-        for(auto& [name,h]:held){
+        for(auto& [ghost,h]:held){
             auto& s=t.sections[h.section];
+            const GLuint name=sectionBuffer(ghost); // Now it needs a real one.
             glBindBuffer(GL_COPY_WRITE_BUFFER,name);
             glBufferData(GL_COPY_WRITE_BUFFER,h.bytes,nullptr,GL_STATIC_DRAW);
             shadow.sizes[name]=h.bytes;

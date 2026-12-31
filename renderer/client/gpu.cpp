@@ -792,6 +792,10 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
 #define NOTE(...) (std::fprintf(stderr,"VoxyGL " __VA_ARGS__),std::fputc('\n',stderr))
 #endif
 #endif
+}
+GLuint sectionGhost(GLenum target); // ghosts.h
+GLuint sectionBuffer(GLuint id);
+namespace {
 #include "classic.h"
 #include "shapes.h"
 }
