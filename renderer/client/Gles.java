@@ -256,6 +256,9 @@ public final class Gles implements AutoCloseable {
     public static native boolean shapesReplay(int part);
     public static native boolean classicSections(int[] sections,int size,int id,boolean ordered,double x,double y,double z,float pixels);
     public static native void blockAtlas(int texture);
+    /** A texture for the frames of moving pictures, and the draw that puts them on an atlas. See Flipbook. */
+    public static native int flipbookPage(int side,int levels);
+    public static native boolean flipbook(int atlas,int page,int levels,int[] data,int count);
     public static native void atlas(int texture,int width,int height);
     public static native boolean copy(int src,long from,int dst,long to,long size);
     public static native ByteBuffer map(int id,long offset,long bytes,boolean read,boolean write);

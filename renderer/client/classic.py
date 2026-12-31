@@ -91,7 +91,10 @@ if sections:
     sections[0].write_text(text)
 minecraft=':'.join(map(str,forge.jars)) if forge else f'{vr}/mc.jar'
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{minecraft}:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
-    *take([*(src/'vivecraft'/(n+'.java') for n in (*(['QuestStartup'] if not forge else []),'QuestFrame','QuestProvider','TouchInput','ModKeys')),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
+    *take([*(src/'vivecraft'/(n+'.java') for n in (*(['QuestStartup'] if not forge else []),'QuestFrame','QuestProvider','TouchInput','ModKeys')),*([src/'vivecraft/Messages.java'] if forge else []),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
+    *([src/'classic/Strongholds.java',src/'classic/OpenSky.java'] if version not in('1.18.2','1.19.2') else []),
+    # 1.18.2 and 1.19.2 keep these pictures in another way, and 1.21.5 has textures of its own.
+    *([source('classic/Flipbook.java',*([('i].method_4312(','i].method_22619('),('own.length>1,false);','false);')] if version=='1.21.4' else []))] if version not in('1.18.2','1.19.2','1.21.5') else []),
     eyes,fast,*sections,source('QuestLoop.java',('chunk.method_22777(region);','chunk.method_22777(builder,region);'),
         # Before 1.20 this call took arguments.
         *([('return engine.method_15516();','return 0;'),('(engine,most,sky,edges)->0;','net.minecraft.class_3568::method_15516;')] if version in('1.18.2','1.19.2','1.19.4') else []))]))

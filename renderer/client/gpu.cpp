@@ -1331,6 +1331,7 @@ JNIEXPORT jboolean JNICALL GPU(unmap)(JNIEnv*,jclass,jint id){
     glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     return ok;
 }
+#include "flipbook.h"
 // GLES reads colours only. Draws the four bytes of each depth into a picture and reads that.
 static bool readDepth(GLuint texture,GLint level,GLuint buffer,GLintptr offset,GLint x,GLint y,GLint width,GLint height){
     static GLuint program=0,vao=0,sampler=0;

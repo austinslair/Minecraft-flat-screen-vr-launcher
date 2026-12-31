@@ -110,6 +110,8 @@ class Forge:
         if name in ('Gles.java','ClientEntry.java','ClientPlatform.java','Preload.java','Warmup.java','Workers.java','FilePicker.java','Classic.java','ModHooks.java'):
             text=re.sub(r'^    (?=(?:volatile |final )*static (?!\{))','    public ',text,flags=re.M)
         if self.version!='1.20.1' and name in ('VivecraftHooks.java','ClientPlatform.java','FilePicker.java','Preload.java'): text=self.exact(text,name)
+        # The only name there that Mojang did not hide, so the lists do not have it. Forge changed it as well.
+        if self.version=='1.20.1' and name=='OpenSky.java': text=text.replace('.computeFluid(','.m_183538_(')
         # A class only finds files of its own module, but its loader knows all mods.
         text=re.sub(r'(\w+)\.class\.getResource\("/net/',r'\1.class.getClassLoader().getResource("net/',text)
         # Its own ASM stays, only the game's names change.

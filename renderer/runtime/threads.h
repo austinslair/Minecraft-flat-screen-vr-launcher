@@ -25,14 +25,16 @@ constexpr Rule RULES[]={
     {"Server thread",3},    // Has 50 ms per tick, a frame has 8.
     // Until Java has turned the game into fast code, everything takes longer, chunks as well. In
     // the first minute that kept these busy all the time, and chunk building took their turns.
+    // Forge has several minutes of that. Too far behind it, chunk building got next to nothing.
     {"C1 CompilerThre",0},
     {"C2 CompilerThre",0},
-    {"Worker-",6},          // Chunk building and world generation. Lower and mods can starve them.
-    {"Chunk Render",6},     // The same work in Sodium.
+    {"Worker-",2},          // Chunk building and world generation. Lower and mods can starve them.
+    {"Chunk Render",2},     // The same work in Sodium.
     {"IO-Worker",5},
     {"DH-",8},              // Distant Horizons.
     {"ColoredLight",6},     // The mod of that name spreads the colours of its lights over the world.
     {"Download-",8},
+    {"Strongholds",10},     // See Strongholds.java.
 };
 // Not every system lets an app put a thread in front. Then all the others step back as far.
 inline int behind(){

@@ -137,18 +137,20 @@ public final class VivecraftHooks implements ClassFileTransformer {
     private static byte[] pictures(byte[] bytes){
         var reader=new ClassReader(bytes);
         int[] found={0,0};
+        boolean[] older={false}; // Until 1.21.4 a picture takes the texture that is bound.
         reader.accept(new ClassVisitor(Opcodes.ASM9){
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
                 if(!method.equals("method_4612") || !desc.equals("()V")) return null;
                 return new MethodVisitor(Opcodes.ASM9){
                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
                         if(owner.equals("java/util/List") && call.equals("iterator")) found[0]++;
-                        if(owner.equals("net/minecraft/class_1058$class_7770")) found[1]++;
+                        if(owner.equals("net/minecraft/class_1058$class_7770")){found[1]++;older[0]=args.equals("()V");}
                     }
                 };
             }
         },ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
         if(found[0]!=1 || found[1]!=1) return null; // Another version, or a mod has a way of its own.
+        final boolean flips=older[0] && Boolean.getBoolean("voxy.classic");
         var writer=new ClassWriter(reader,0);
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
@@ -157,16 +159,199 @@ public final class VivecraftHooks implements ClassFileTransformer {
                 return new MethodVisitor(Opcodes.ASM9,out){
                     @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
                         if(!owner.equals("java/util/List") || !call.equals("iterator")){super.visitMethodInsn(op,owner,call,args,iface);return;}
+                        if(flips){
+                            super.visitInsn(Opcodes.DUP);
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitMethodInsn(Opcodes.INVOKEVIRTUAL,"net/minecraft/class_1059","method_4624","()I",false);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,FLIPS,"begin","(Ljava/util/List;Ljava/lang/Object;I)V",false);
+                        }
                         super.visitVarInsn(Opcodes.ALOAD,0);
                         super.visitLdcInsn(method);
                         super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"sprites","(Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;)Ljava/util/Iterator;",false);
                     }
-                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+2,locals);}
+                    @Override public void visitInsn(int op){
+                        if(flips && op==Opcodes.RETURN) super.visitMethodInsn(Opcodes.INVOKESTATIC,FLIPS,"end","()V",false);
+                        super.visitInsn(op);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+4,locals);}
                 };
             }
         },0);
         return writer.toByteArray();
     }
+    private static final String FLIPS="dev/voxyquest/vivecraft/Flipbook",PICTURE="net/minecraft/class_7764",MIXER="net/minecraft/class_7764$class_4728",
+        STATE="net/minecraft/class_7764$class_7765",FRAMES="net/minecraft/class_7764$class_5790",FRAME="net/minecraft/class_7764$class_5791",IMAGES="[Lnet/minecraft/class_1011;";
+    /** Lets Flipbook have a frame first, or the mix of two. The game's own way stays for what it refuses. */
+    private static byte[] flips(byte[] bytes,boolean mixed){
+        String method=mixed?"method_24128":"method_45811",desc=mixed?"(IIL"+STATE+";)V":"(IIII"+IMAGES+")V";
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        boolean[] found={false};
+        // Since 1.21.4 a frame is a record.
+        final boolean record=new String(bytes,java.nio.charset.StandardCharsets.ISO_8859_1).contains("comp_3445");
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String name,String takes,String sig,String[] errors){
+                var out=super.visitMethod(flags,name,takes,sig,errors);
+                if(!name.equals(method) || !takes.equals(desc)) return out;
+                found[0]=true;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    private void own(String field,String type){
+                        super.visitVarInsn(Opcodes.ALOAD,0);
+                        if(mixed) super.visitFieldInsn(Opcodes.GETFIELD,MIXER,"field_21757","L"+PICTURE+";");
+                        if(field!=null) super.visitFieldInsn(Opcodes.GETFIELD,PICTURE,field,type);
+                    }
+                    private void state(String field){
+                        super.visitVarInsn(Opcodes.ALOAD,3);
+                        super.visitFieldInsn(Opcodes.GETFIELD,STATE,field,"I");
+                    }
+                    private void frames(String field,String type){
+                        super.visitVarInsn(Opcodes.ALOAD,3);
+                        super.visitFieldInsn(Opcodes.GETFIELD,STATE,"field_40546","L"+FRAMES+";");
+                        super.visitFieldInsn(Opcodes.GETFIELD,FRAMES,field,type);
+                    }
+                    /** Which picture this frame shows, or for how long. */
+                    private void frame(boolean next,boolean time){
+                        frames("field_28472","Ljava/util/List;");
+                        state("field_40544");
+                        if(next){
+                            super.visitInsn(Opcodes.ICONST_1);
+                            super.visitInsn(Opcodes.IADD);
+                            frames("field_28472","Ljava/util/List;");
+                            super.visitMethodInsn(Opcodes.INVOKEINTERFACE,"java/util/List","size","()I",true);
+                            super.visitInsn(Opcodes.IREM);
+                        }
+                        super.visitMethodInsn(Opcodes.INVOKEINTERFACE,"java/util/List","get","(I)Ljava/lang/Object;",true);
+                        super.visitTypeInsn(Opcodes.CHECKCAST,FRAME);
+                        super.visitFieldInsn(Opcodes.GETFIELD,FRAME,record?time?"comp_3446":"comp_3445":time?"field_28476":"field_28475","I");
+                    }
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        own(null,null);
+                        own("field_40540",IMAGES);own("field_40537","I");own("field_40538","I");
+                        if(mixed) frames("field_28473","I");
+                        super.visitVarInsn(Opcodes.ILOAD,1);
+                        super.visitVarInsn(Opcodes.ILOAD,2);
+                        if(mixed){
+                            frame(false,false);frame(true,false);state("field_40545");frame(false,true);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,FLIPS,"mix","(Ljava/lang/Object;"+IMAGES+"IIIIIIIII)Z",false);
+                        }else{
+                            super.visitVarInsn(Opcodes.ILOAD,3);
+                            super.visitVarInsn(Opcodes.ILOAD,4);
+                            super.visitVarInsn(Opcodes.ALOAD,5);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,FLIPS,"frame","(Ljava/lang/Object;"+IMAGES+"IIIIII"+IMAGES+")Z",false);
+                        }
+                        var usual=new Label();
+                        super.visitJumpInsn(Opcodes.IFEQ,usual);
+                        super.visitInsn(Opcodes.RETURN);
+                        super.visitLabel(usual);
+                        super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(Math.max(stack,14),locals);}
+                };
+            }
+        },0);
+        return found[0]?writer.toByteArray():null;
+    }
+    private static final String WATER="net/minecraft/class_6350$class_5832",SKY="dev/voxyquest/vivecraft/OpenSky",PLACE="net/minecraft/class_6910$class_6912",BLOCK="Lnet/minecraft/class_2680;";
+    /** See OpenSky. Since 1.19.3 the game asks about the middle first, which that counts on. */
+    private static byte[] sky(byte[] bytes){
+        String asks="(L"+PLACE+";D)"+BLOCK;
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        int[] found={0,0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public void visitEnd(){super.visitField(Opcodes.ACC_PUBLIC,"voxySky","[Ljava/lang/Object;",null,null);super.visitEnd();}
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(method.equals("<init>")) return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitInsn(int op){
+                        if(op==Opcodes.RETURN){
+                            found[0]++;
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            super.visitFieldInsn(Opcodes.GETFIELD,WATER,"field_28817","[J");
+                            super.visitInsn(Opcodes.ARRAYLENGTH);
+                            super.visitTypeInsn(Opcodes.ANEWARRAY,"java/lang/Object");
+                            super.visitFieldInsn(Opcodes.PUTFIELD,WATER,"voxySky","[Ljava/lang/Object;");
+                        }
+                        super.visitInsn(op);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(Math.max(stack,2),locals);}
+                };
+                if(!method.equals("method_38317") || !desc.equals(asks)) return out;
+                found[1]++;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    private void own(String field,String type){super.visitVarInsn(Opcodes.ALOAD,0);super.visitFieldInsn(Opcodes.GETFIELD,WATER,field,type);}
+                    private void place(String axis){super.visitVarInsn(Opcodes.ALOAD,1);super.visitMethodInsn(Opcodes.INVOKEINTERFACE,PLACE,axis,"()I",true);}
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        Label usual=new Label(),none=new Label();
+                        super.visitVarInsn(Opcodes.DLOAD,2);
+                        super.visitInsn(Opcodes.DCONST_0);
+                        super.visitInsn(Opcodes.DCMPL);
+                        super.visitJumpInsn(Opcodes.IFGT,usual); // Rock.
+                        own("voxySky","[Ljava/lang/Object;");own("field_28817","[J");
+                        own("field_34579","Lnet/minecraft/class_6574;");own("field_34580","Lnet/minecraft/class_6350$class_6565;");own("field_34578","Lnet/minecraft/class_6568;");
+                        own("field_28822","I");own("field_28823","I");own("field_28824","I");own("field_28825","I");own("field_28826","I");
+                        place("comp_371");place("comp_372");place("comp_373");
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,SKY,"at","([Ljava/lang/Object;[JLnet/minecraft/class_6574;Lnet/minecraft/class_6350$class_6565;Lnet/minecraft/class_6568;IIIIIIII)"+BLOCK,false);
+                        super.visitInsn(Opcodes.DUP);
+                        super.visitJumpInsn(Opcodes.IFNULL,none);
+                        super.visitVarInsn(Opcodes.ALOAD,0);
+                        super.visitInsn(Opcodes.ICONST_0);
+                        super.visitFieldInsn(Opcodes.PUTFIELD,WATER,"field_28820","Z");
+                        super.visitInsn(Opcodes.ARETURN);
+                        super.visitLabel(none);
+                        super.visitFrame(Opcodes.F_SAME1,0,null,1,new Object[]{"net/minecraft/class_2680"});
+                        super.visitInsn(Opcodes.POP);
+                        super.visitLabel(usual);
+                        super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(Math.max(stack,14),locals);}
+                };
+            }
+        },0);
+        return found[0]==1 && found[1]==1?writer.toByteArray():null;
+    }
+    /** See Strongholds. Both calls have to be there, and the place that comes before them. */
+    private static byte[] strongholds(byte[] bytes){
+        String place="(Lnet/minecraft/class_6880;Lnet/minecraft/class_6871;)Ljava/util/concurrent/CompletableFuture;";
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        int[] found={0,0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(!method.equals("method_46710") || !desc.equals(place)) return out;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    private final java.util.ArrayList<Integer> at=new java.util.ArrayList<>(); // x, then z.
+                    private boolean rounded;
+                    @Override public void visitInsn(int op){super.visitInsn(op);rounded=op==Opcodes.L2I;}
+                    @Override public void visitVarInsn(int op,int slot){
+                        super.visitVarInsn(op,slot);
+                        if(rounded && op==Opcodes.ISTORE) at.add(slot);
+                        rounded=false;
+                    }
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        rounded=false;
+                        if(call.equals("supplyAsync") && args.equals("(Ljava/util/function/Supplier;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;") && at.size()==2){
+                            found[0]++;
+                            super.visitVarInsn(Opcodes.ILOAD,at.get(0));
+                            super.visitVarInsn(Opcodes.ILOAD,at.get(1));
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,RINGS,"one","(Ljava/util/function/Supplier;Ljava/util/concurrent/Executor;II)Ljava/util/concurrent/CompletableFuture;",false);
+                        }else if(call.equals("method_33791") && args.equals("(Ljava/util/List;)Ljava/util/concurrent/CompletableFuture;")){
+                            found[1]++;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,RINGS,"all","(Ljava/util/List;)Ljava/util/concurrent/CompletableFuture;",false);
+                        }else super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+2,locals);}
+                };
+            }
+        },0);
+        return found[0]==1 && found[1]==1?writer.toByteArray():null;
+    }
+    private static final String RINGS="dev/voxyquest/vivecraft/Strongholds";
     private static final String TURNS="net/minecraft/class_11285";
     /** Asks Gles.ready instead of waiting for the GPU. */
     private static byte[] turns(byte[] bytes){
@@ -201,6 +386,9 @@ public final class VivecraftHooks implements ClassFileTransformer {
         if(name.equals("net/minecraft/class_7196") || name.equals("net/minecraft/class_525")) return waits(bytes);
         if(name.equals(TURNS)) return turns(bytes);
         if(name.equals("net/minecraft/class_1059")) return pictures(bytes);
+        if(name.equals(WATER) && Boolean.getBoolean("voxy.classic") && !Boolean.getBoolean("voxy.allSky")) return sky(bytes);
+        if(name.equals("net/minecraft/class_7869") && Boolean.getBoolean("voxy.classic") && !Boolean.getBoolean("voxy.allStrongholds")) return strongholds(bytes);
+        if(Boolean.getBoolean("voxy.classic") && (name.equals(PICTURE) || name.equals(MIXER))) return flips(bytes,!name.equals(PICTURE));
         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
         boolean world=name.equals("net/minecraft/class_761");
         boolean chunks=name.equals("net/minecraft/class_846");

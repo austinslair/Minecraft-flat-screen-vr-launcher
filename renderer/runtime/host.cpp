@@ -166,6 +166,12 @@ string launch(const string& root,const string& home,const string& natives,std::v
         std::fclose(file);
     }
     for(auto& option:modules) flags.push_back({option.data(),nullptr});
+    // Java ends the process the way a C program does, which takes apart what other threads still use:
+    // Android's own and the headset's go on until the end. Then one of them crashed.
+    using End=void(JNICALL *)(jint);
+    const End end=[](jint code){std::fflush(nullptr);_exit(code);};
+    static char name[]="exit";
+    flags.push_back({name,reinterpret_cast<void*>(end)});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;

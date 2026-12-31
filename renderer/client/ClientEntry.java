@@ -98,7 +98,7 @@ public final class ClientEntry {
 
     }
     /** How much of the device's memory is still free, in MB, or -1. */
-    private static long free(){
+    public static long free(){
         try(var lines=Files.lines(Path.of("/proc/meminfo"))){
             return lines.filter(l->l.startsWith("MemAvailable:")).mapToLong(l->Long.parseLong(l.replaceAll("[^0-9]",""))/1024).findFirst().orElse(-1);
         }catch(java.io.IOException | RuntimeException hidden){return -1;}

@@ -6,6 +6,8 @@ net/minecraft/class_1041 changed 1
 net/minecraft/class_1041.<init> ClientPlatform.create 1
 net/minecraft/class_1041.method_4497 Gles.swapInterval 1
 net/minecraft/class_1059 changed 1
+net/minecraft/class_1059.method_4612 Flipbook.begin 1
+net/minecraft/class_1059.method_4612 Flipbook.end 1
 net/minecraft/class_1059.method_4612 QuestLoop.sprites 1
 net/minecraft/class_1065 refused 1
 net/minecraft/class_1297 changed 1
@@ -47,6 +49,8 @@ net/minecraft/class_525.method_31130 QuestLoop.hold 1
 net/minecraft/class_5798 changed 1
 net/minecraft/class_634 changed 1
 net/minecraft/class_634.method_11100 QuestLoop.change 1
+net/minecraft/class_6350$class_5832 changed 1
+net/minecraft/class_6350$class_5832.method_38317 OpenSky.at 1
 net/minecraft/class_638 changed 1
 net/minecraft/class_638.method_16109 QuestLoop.blockLooks 1
 net/minecraft/class_638.method_18646 QuestTicks.later 1
@@ -73,6 +77,13 @@ net/minecraft/class_761.method_3273 QuestCull.share 1
 net/minecraft/class_761.method_3279 QuestSections.reload 1
 net/minecraft/class_7669 changed 1
 net/minecraft/class_7669.newByteChannel Gles.resolveAsset 1
+net/minecraft/class_7764 changed 1
+net/minecraft/class_7764$class_4728 changed 1
+net/minecraft/class_7764$class_4728.method_24128 Flipbook.mix 1
+net/minecraft/class_7764.method_45811 Flipbook.frame 1
+net/minecraft/class_7869 changed 1
+net/minecraft/class_7869.method_46710 Strongholds.all 1
+net/minecraft/class_7869.method_46710 Strongholds.one 1
 net/minecraft/class_846 changed 1
 net/minecraft/class_846$class_851 changed 1
 net/minecraft/class_846$class_851.<init> Gles.sectionNames 2

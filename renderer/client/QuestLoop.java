@@ -745,14 +745,27 @@ public final class QuestLoop {
         }finally{painting=resting=false;}
     }
     // Java may use more memory for a far view. A near one keeps the headset's memory free.
-    private static boolean far;
-    private static void memory(int distance){
-        long most=Runtime.getRuntime().maxMemory();
-        if(distance>16==far || most<=1536L<<20) return;
-        far=distance>16;
+    // While a world arrives, cleaning up took a core that its chunks needed. With more room it is
+    // needed half as often, so Java gets what is free until then, but for what ClientEntry guards.
+    private static final long NEAR=1536L<<20,LEFT=450L<<20;
+    private static long allowed=NEAR,roomFor;
+    private static void memory(int distance,long now){
+        var vm=Runtime.getRuntime();
+        long most=vm.maxMemory(),want=NEAR;
+        if(most<=NEAR) return;
+        if(distance>16) want=most;
+        else if(((net.minecraft.class_310)client).field_1687!=null && now-joined<90_000_000_000L){
+            if(roomFor!=joined){ // Once for each world, before it fills.
+                roomFor=joined;
+                long free=ClientEntry.free()<<20;
+                want=Math.max(NEAR,Math.min(most,(free+vm.totalMemory()-LEFT)>>24<<24));
+            }else want=Math.max(NEAR,allowed);
+        }
+        if(want==allowed) return;
+        allowed=want;
         try{
             java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class)
-                .setVMOption("SoftMaxHeapSize",Long.toString(far?most:1536L<<20));
+                .setVMOption("SoftMaxHeapSize",Long.toString(want));
         }catch(RuntimeException fixed){System.err.println("VoxyClient memory: "+fixed);}
     }
     // What was on screen, and how long Java compiled meanwhile, for the exported log.
@@ -760,7 +773,7 @@ public final class QuestLoop {
     private static void describe(net.minecraft.class_310 game,long now){
         if(now-described<1_000_000_000L) return;
         described=now;
-        memory(game.field_1690.method_38521());
+        memory(game.field_1690.method_38521(),now);
         var screen=game.field_1755;
         long total=java.lang.management.ManagementFactory.getCompilationMXBean().getTotalCompilationTime();
         Gles.scene((screen!=null?screen.getClass().getName():game.field_1687!=null?"playing":"loading")+", compiling "+(total-compiled)+" ms/s");

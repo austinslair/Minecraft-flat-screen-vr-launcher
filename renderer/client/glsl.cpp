@@ -18,6 +18,21 @@ std::string convert(std::string source,bool fragment){
     // Replace the version line. Extensions stay directly below it.
     size_t at=source.find("#version");
     if(at!=std::string::npos) source.erase(0,source.find('\n',at));
+    // Nobody changes these two from zero and one, and ES through SPIR-V does not know their name.
+    bool ranged=false;
+    for(size_t i=0;(i=source.find("gl_DepthRange",i))!=std::string::npos;i+=14){source.replace(i,13,"voxyDepthRange");ranged=true;}
+    if(ranged){
+        // After what has to come first.
+        size_t first=0,line=0;
+        while(line<source.size()){
+            size_t end=source.find('\n',line);
+            if(end==std::string::npos) end=source.size()-1;
+            const size_t word=source.find_first_not_of(" \t",line);
+            if(word<=end && source.compare(word,10,"#extension")==0) first=end+1;
+            line=end+1;
+        }
+        source.insert(first,"struct VoxyDepth{float near,far,diff;};\nconst VoxyDepth voxyDepthRange=VoxyDepth(0.0,1.0,1.0);\n");
+    }
     source="#version 450 core\n"+source;
     // ES picks the precision of derivatives itself.
     for(const std::string name:{"dFdxFine","dFdyFine","fwidthFine","dFdxCoarse","dFdyCoarse","fwidthCoarse"})

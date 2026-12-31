@@ -94,8 +94,36 @@ public final class ClientPlatform implements ClassFileTransformer {
         },0);
         return writer.toByteArray();
     }
+    /** The Broken Script starts a second Java for its message boxes. Android does not let it. */
+    private static byte[] messages(String name,byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        var fields=new java.util.HashSet<String>();
+        reader.accept(new ClassVisitor(Opcodes.ASM9){
+            @Override public FieldVisitor visitField(int flags,String field,String desc,String sig,Object value){fields.add(field+desc);return null;}
+        },ClassReader.SKIP_CODE);
+        if(!fields.contains("titleLjava/lang/String;") || !fields.contains("messageLjava/lang/String;")) return null;
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(!method.equals("show") || !desc.equals("()V")) return out;
+                out.visitCode();
+                for(String field:new String[]{"title","message"}){
+                    out.visitVarInsn(Opcodes.ALOAD,0);
+                    out.visitFieldInsn(Opcodes.GETFIELD,name,field,"Ljava/lang/String;");
+                }
+                out.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Messages","show","(Ljava/lang/String;Ljava/lang/String;)V",false);
+                out.visitInsn(Opcodes.RETURN);
+                out.visitMaxs(2,1);
+                out.visitEnd();
+                return null;
+            }
+        },0);
+        return writer.toByteArray();
+    }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
+        if(FORGE && "net/thebrokenscript/brokencore/api/alert/AlertWindow".equals(name)) return messages(name,bytes);
         if(FORGE && "com/mojang/blaze3d/platform/GLX".equals(name)) return first(bytes);
         if(FORGE && "org/spongepowered/asm/launch/MixinLaunchPluginLegacy".equals(name)) return Preload.patchForge(bytes);
         if(FORGE && name!=null && name.endsWith("/client/loading/NoVizFallback")) return handed(bytes);

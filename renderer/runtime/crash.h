@@ -33,6 +33,15 @@ inline bool read(uintptr_t at,void* to,size_t bytes){
     iovec here{to,bytes},there{reinterpret_cast<void*>(at),bytes};
     return process_vm_readv(getpid(),&here,1,&there,1,0)==ssize_t(bytes);
 }
+/** As much as there is. A thread that does little is near the end of its stack. */
+inline size_t some(uintptr_t at,void* to,size_t bytes){
+    iovec here{to,bytes},there[2]{};
+    const size_t page=4096-at%4096;
+    there[0]={reinterpret_cast<void*>(at),std::min(page,bytes)};
+    there[1]={reinterpret_cast<void*>(at+page),bytes>page?bytes-page:0};
+    const ssize_t got=process_vm_readv(getpid(),&here,1,there,2,0);
+    return got>0?size_t(got):0;
+}
 /** Names a place in a library. Java's own compiled code belongs to none. */
 inline bool place(const char* what,uintptr_t at){
     Dl_info info{};
@@ -83,8 +92,9 @@ inline void note(int signal,siginfo_t* info,void* context){
     int found=0,same=0;
     void* library=nullptr;
     for(int part=0;part<24 && found<40;part++){
-        if(!read(sp+part*sizeof(words),words,sizeof(words))) break;
-        for(auto word:words) if(found<40 && word>4096){
+        const size_t got=some(sp+part*sizeof(words),words,sizeof(words))/sizeof(words[0]);
+        if(!got) break;
+        for(size_t i=0;i<got;i++) if(const auto word=words[i];found<40 && word>4096){
             Dl_info known{};
             if(!dladdr(reinterpret_cast<void*>(word),&known) || !known.dli_fname || !returns(word)) continue;
             if(known.dli_fbase!=library){library=known.dli_fbase;same=0;}

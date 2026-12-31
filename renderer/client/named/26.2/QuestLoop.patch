@@ -81,7 +81,7 @@
 @@ -471,7 +471,7 @@
          if(now-described<1_000_000_000L) return;
          described=now;
-         memory(game.options.getEffectiveRenderDistance());
+         memory(game.options.getEffectiveRenderDistance(),now);
 -        var screen=game.screen;
 +        var screen=game.gui.screen();
          long total=java.lang.management.ManagementFactory.getCompilationMXBean().getTotalCompilationTime();
