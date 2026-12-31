@@ -173,12 +173,30 @@ public final class VoxyDevice implements GpuDevice {
             if(!closed){
                 closed=true;
                 gl.check();
-                transfers.discard(this);
-                gpuWritten();
-                forgetName();
-                if(section>=0){SectionDraws.changes++;Gles.removeSection(section);section=-1;}
+                leave(this);
             }
         }
+        /** Closed, and the frame that could still draw from it is over. */
+        boolean gone(){return closed && name==0 && section<0;}
+        private void release(){
+            transfers.discard(this);
+            gpuWritten();
+            forgetName();
+            if(section>=0){SectionDraws.changes++;Gles.removeSection(section);section=-1;}
+        }
+    }
+    // The game's shared indices are replaced when they grow, also in the middle of a frame.
+    // Draws that were prepared before that still use the old ones, so the storage of a
+    // closed buffer stays until the next frame.
+    private final java.util.ArrayList<Buffer> leaving=new java.util.ArrayList<>();
+    private int leavingFrame;
+    private void leave(Buffer b){
+        if(leavingFrame!=Gles.frame){
+            leavingFrame=Gles.frame;
+            for(var old:leaving) old.release();
+            leaving.clear();
+        }
+        leaving.add(b);
     }
     // The plain block format: 32 bytes, with the light coordinates at 24. A shader
     // pack changes the format, so its sections keep separate buffers.

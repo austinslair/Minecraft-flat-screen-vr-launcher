@@ -203,6 +203,8 @@ public final class Gles implements AutoCloseable {
     private static native int integer(int key);
     private static native String string(int key);
     public static native int buffer(long bytes,ByteBuffer data);
+    /** Counts frames, those of loading screens too. Closed buffers go when the next one starts. */
+    public static int frame;
     public static native void releaseBuffer(int id);
     public static native int texture(int format,int width,int height,int layers,int levels,boolean cube);
     public static native void releaseTexture(int id);

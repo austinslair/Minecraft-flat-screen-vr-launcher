@@ -27,7 +27,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
     VoxyDevice.Buffer buffer(GpuBufferSlice slice){
         gl.check();
         var b=(VoxyDevice.Buffer)slice.buffer();
-        if(b.isClosed() || b.mapped || slice.offset()<0 || slice.length()<=0 ||
+        if(b.gone() || b.mapped || slice.offset()<0 || slice.length()<=0 ||
            slice.offset()>b.size()-slice.length()) throw new IllegalStateException("Invalid buffer slice");
         return b;
     }
@@ -60,7 +60,7 @@ final class Transfers implements CommandEncoder, GlBridge.Encoder, Echo.Keeper {
     }
     @Override public boolean ready(int part){
         for(var n:notes(part)){
-            for(var slice:n.uniforms.values()) if(slice.buffer().isClosed()) return false;
+            for(var slice:n.uniforms.values()) if(((VoxyDevice.Buffer)slice.buffer()).gone()) return false;
             for(var b:n.textures.values()) if(b.view().isClosed()) return false;
         }
         return true;

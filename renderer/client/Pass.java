@@ -311,13 +311,13 @@ final class Pass implements RenderPass, Echo.Player {
     // buffers need no temporary GpuBufferSlice for each chunk.
     private static int whole(GpuBuffer buffer){
         var b=(VoxyDevice.Buffer)buffer;
-        if(b.isClosed() || b.mapped || b.size()<=0)
+        if(b.gone() || b.mapped || b.size()<=0)
             throw new IllegalStateException("Invalid draw buffer");
         return b.id();
     }
     private static int indices(GpuBuffer buffer){
         var b=(VoxyDevice.Buffer)buffer;
-        if(b.isClosed() || b.mapped || b.size()<=0) throw new IllegalStateException("Invalid draw buffer");
+        if(b.gone() || b.mapped || b.size()<=0) throw new IllegalStateException("Invalid draw buffer");
         return b.indices();
     }
     private void vertices(int base){
@@ -433,7 +433,7 @@ final class Pass implements RenderPass, Echo.Player {
         encoder.flushUploads();
         next:for(var n:list){
             // Closed or written again since then, the notes still own what these had.
-            for(var slice:n.uniforms.values()) if(slice.buffer().isClosed()) continue next;
+            for(var slice:n.uniforms.values()) if(((VoxyDevice.Buffer)slice.buffer()).gone()) continue next;
             for(var b:n.textures.values()) if(b.view.isClosed()) continue next;
             pipeline=n.pipeline;
             var program=programs.compile(pipeline,null);
@@ -456,11 +456,6 @@ final class Pass implements RenderPass, Echo.Player {
             throw new IllegalArgumentException("Index buffer range");
         if(waiting && batch==null && isEye(color) && finished()) return;
         facesUsed=(first+count)/2; // Six indices for each.
-        if(MODS && (index.isClosed() || vertex!=null && vertex.isClosed())){
-            // One that let the shared indices grow in the middle of a frame. The next frame has the new ones.
-            report("A draw of "+pipeline.getLocation()+" had lost its buffer");
-            return;
-        }
         if(batch==null){if(!prepare(base)) return;}
         else if(vertex!=batchVertex){
             // drawMultipleIndexed always uses base zero and one pipeline.
