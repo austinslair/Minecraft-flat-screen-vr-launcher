@@ -203,6 +203,8 @@ public final class Gles implements AutoCloseable {
     private static native int integer(int key);
     private static native String string(int key);
     public static native int buffer(long bytes,ByteBuffer data);
+    /** QuestLoop, which calls this library and is called by it. See questLoop in gpu.cpp. */
+    public static Class<?> loop;
     /** Counts frames, those of loading screens too. Closed buffers go when the next one starts. */
     public static int frame;
     public static native void releaseBuffer(int id);

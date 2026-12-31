@@ -17,6 +17,13 @@
 
 #include <android/native_window_jni.h>
 #include "attach.h"
+// Forge keeps libraries apart from the game, and there a library cannot find QuestLoop by its name.
+// So it introduces itself, see Gles.loop. Null with an exception when it has not.
+static jclass questLoop(JNIEnv* env){
+    auto gles=env->FindClass("dev/voxyquest/runtime/Gles");
+    auto field=gles?env->GetStaticFieldID(gles,"loop","Ljava/lang/Class;"):nullptr;
+    return field?static_cast<jclass>(env->GetStaticObjectField(gles,field)):nullptr;
+}
 #include "flat_power.h"
 #ifdef VOXY_XR
 #include "../quest/session.h"

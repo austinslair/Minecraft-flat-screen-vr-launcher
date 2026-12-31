@@ -110,12 +110,35 @@ class Forge:
         if name in ('Gles.java','ClientEntry.java','ClientPlatform.java','Preload.java','Warmup.java','Workers.java','FilePicker.java','Classic.java','ModHooks.java'):
             text=re.sub(r'^    (?=(?:volatile |final )*static (?!\{))','    public ',text,flags=re.M)
         if self.version!='1.20.1' and name in ('VivecraftHooks.java','ClientPlatform.java','FilePicker.java','Preload.java'): text=self.exact(text,name)
+        # A class only finds files of its own module, but its loader knows all mods.
+        text=re.sub(r'(\w+)\.class\.getResource\("/net/',r'\1.class.getClassLoader().getResource("net/',text)
         # Its own ASM stays, only the game's names change.
         keep='jdk.internal.org.objectweb.asm'
         return self.names.translate(text.replace(keep,'jdk\0asm')).replace('jdk\0asm',keep)
+    def check(self,run,runtime):
+        """Every hook has to land where it does with Fabric. hooks-*.txt is what HookCheck says there."""
+        agent='--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED'
+        out=self.dst/'check'
+        out.mkdir(exist_ok=True)
+        cp=f'{runtime}:{self.dst}/libraries/*'
+        run('javac',agent,'-proc:none','-cp',cp,'-d',out,Path(__file__).parent/'HookCheck.java')
+        with (self.dst/'hooks.txt').open('w') as said:
+            run('java',agent,'-cp',f'{out}:{cp}','dev.voxyquest.runtime.HookCheck',self.names.classes['net/minecraft/class_1041'],'forge',
+                *self.jars,self.dst/'vivecraft/vivecraft.jar',stdout=said)
+        # How often one is in a method may differ, and what a lambda is called, as javac and Mojang's tools write a return in different ways.
+        read=lambda text:{l.rsplit(' ',1)[0] for l in re.sub(r'\.lambda\$\S+ ','.lambda ',text).splitlines() if not l.rsplit(' ',1)[0].endswith(('changed','refused'))}
+        fabric=read(self.translate((Path(__file__).parent/f'hooks-{self.version}.txt').read_text()))
+        ours=read((self.dst/'hooks.txt').read_text())
+        window='com/mojang/blaze3d/platform/Window.<init> ClientPlatform.create'
+        handed=[h for h in ours if h.endswith('/client/loading/NoVizFallback.lambda ClientPlatform.create')]
+        first='com/mojang/blaze3d/platform/GLX._initGlfw ClientEntry.initializePlatform'
+        missing,more=fabric-ours-{window},ours-fabric-{*handed,first}
+        if missing or more or len(handed)!=1 or first not in ours: raise ValueError(f'Hooks differ from Fabric. Missing {missing}, more {more}, window {handed}')
+        print('Same',len(fabric),'hooks as Fabric')
     def finish(self,run,runtime,game):
         """Writes the lists for the headset, and packs what is ours."""
         dst,assets,install=self.dst,self.dst/'assets',self.install
+        self.check(run,runtime)
         artifact=lambda name:re.sub(r'-\d.*$','',name)
         from install import path
         brought={artifact(Path(path(lib['name'])).name) for lib in install.version['libraries']}

@@ -26,13 +26,13 @@ final class Packs {
         Unversioned(){super("Pick the Minecraft version of this instance");}
     }
     private static final String[] UIDS={"net.fabricmc.fabric-loader","net.minecraftforge","net.neoforged"}; // As in Mods.LOADERS.
-    /** The builds of the loaders that this launcher brings. */
+    /** The builds of the loaders that this launcher brings, as in renderer/client/forge/install.py. */
     private static String build(String target){
         switch(target){
-            case "1.21.1-neoforge": return "@NEO211@";
-            case "1.20.1-neoforge": return "@NEO201@";
-            case "1.21.1-forge": return "@FORGE211@";
-            case "1.20.1-forge": return "@FORGE201@";
+            case "1.21.1-neoforge": return "21.1.269";
+            case "1.20.1-neoforge": return "47.1.106";
+            case "1.21.1-forge": return "52.1.24";
+            case "1.20.1-forge": return "47.4.32";
             default: return "0.20.1";
         }
     }

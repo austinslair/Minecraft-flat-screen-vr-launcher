@@ -145,6 +145,19 @@ string launch(const string& root,const string& home,const string& natives,std::v
     // one gets its turn, and the game needs its code there.
     string quick[]={"-XX:TieredStopAtLevel=1","-XX:CICompilerCount=2","-Dvoxy.quick=true"};
     if(auto window=std::getenv("VOXY_WINDOW");window && *window=='1') for(auto& option:quick) flags.push_back({option.data(),nullptr});
+    // Forge and NeoForge run as modules, which Java has to know from the start. See forge/target.py.
+    std::vector<string> modules;
+    if(auto file=std::fopen((root+"/jvm.txt").c_str(),"r")){
+        string line;
+        for(int c;(c=std::fgetc(file))!=EOF;){
+            if(c!='\n'){line+=char(c);continue;}
+            for(size_t at;(at=line.find("{root}"))!=string::npos;) line.replace(at,6,root);
+            if(!line.empty()) modules.push_back(line);
+            line.clear();
+        }
+        std::fclose(file);
+    }
+    for(auto& option:modules) flags.push_back({option.data(),nullptr});
     JavaVMInitArgs args{JNI_VERSION_1_6,jint(flags.size()),flags.data(),JNI_FALSE};
     JavaVM* vm=nullptr;
     JNIEnv* env=nullptr;

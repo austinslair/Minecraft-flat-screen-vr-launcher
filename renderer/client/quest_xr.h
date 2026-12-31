@@ -171,7 +171,7 @@ struct LiveSession : Session<LiveSession> {
         if(!copier.init(env,ci.format==GL_SRGB8_ALPHA8)) return false;
         foveation.load();gpuTime.load();heat.start();
         INFO("%s, foveation %s",reinterpret_cast<const char*>(glGetString(GL_RENDERER)),foveation.available()?"available":"not offered");
-        auto cls=env->FindClass("dev/voxyquest/runtime/QuestLoop");
+        auto cls=questLoop(env);
         if(!cls) return false;
         bridge=static_cast<jclass>(env->NewGlobalRef(cls));
         render=env->GetStaticMethodID(bridge,"render","(II[F[F)[J");

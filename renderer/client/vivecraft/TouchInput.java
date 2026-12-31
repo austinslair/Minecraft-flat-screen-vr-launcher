@@ -188,7 +188,7 @@ final class TouchInput {
         slots.clear();origins.clear();
         if(!original) questBindings();
         String file="/assets/vivecraft/input/oculus_defaults"+(swap?"_reversed":"")+".json";
-        try(var reader=new InputStreamReader(Objects.requireNonNull(TouchInput.class.getResourceAsStream(file),file),StandardCharsets.UTF_8)){
+        try(var reader=new InputStreamReader(Objects.requireNonNull(org.vivecraft.client_vr.VRState.class.getResourceAsStream(file),file),StandardCharsets.UTF_8)){
             var bindings=JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("bindings");
             for(var entry:bindings.entrySet()){
                 // Keep upstream UI, keyboard, climbing and contextual interaction sets.

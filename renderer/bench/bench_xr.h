@@ -152,7 +152,7 @@ static bool benchFrame(JNIEnv* env){
     benchPending=true;
     static jmethodID draw=nullptr;
     if(!draw){
-        auto found=env->FindClass("dev/voxyquest/runtime/QuestLoop");
+        auto found=questLoop(env);
         if(!found) return false;
         benchLoop=static_cast<jclass>(env->NewGlobalRef(found));
         draw=env->GetStaticMethodID(benchLoop,"render","(II[F[F)[J");

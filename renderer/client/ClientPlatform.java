@@ -60,6 +60,22 @@ public final class ClientPlatform implements ClassFileTransformer {
         if(made!=null && FORGE && module.isNamed() && loader!=null) introduce(module,loader);
         return made;
     }
+    /** With Forge the window comes from a class of its own. */
+    private static byte[] handed(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                return new MethodVisitor(Opcodes.ASM9,super.visitMethod(flags,method,desc,sig,errors)){
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        boolean made=owner.equals("org/lwjgl/glfw/GLFW") && call.equals("glfwCreateWindow") && args.equals(CREATE);
+                        super.visitMethodInsn(op,made?PLATFORM:owner,made?"create":call,args,iface);
+                    }
+                };
+            }
+        },0);
+        return writer.toByteArray();
+    }
     /** Fabric has a moment before the game starts. With Forge this is the first that the game does with GLFW. */
     private static byte[] first(byte[] bytes){
         var reader=new ClassReader(bytes);
@@ -81,6 +97,7 @@ public final class ClientPlatform implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
         if(FORGE && "com/mojang/blaze3d/platform/GLX".equals(name)) return first(bytes);
+        if(FORGE && name!=null && name.endsWith("/client/loading/NoVizFallback")) return handed(bytes);
         if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
         if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);
         if(name!=null && name.startsWith("org/lwjgl/glfw/GLFWNative")) return windowless(bytes);
@@ -101,9 +118,7 @@ public final class ClientPlatform implements ClassFileTransformer {
         boolean flip=classic && (RENDER.equals(name) || "net/minecraft/class_10865".equals(name));
         boolean splash="net/minecraft/class_425".equals(name);
         boolean clipboard="net/minecraft/class_3674".equals(name);
-        // With Forge the window comes from a class of its own.
-        boolean handed=FORGE && name!=null && name.endsWith("/client/loading/NoVizFallback");
-        if(!splash && !clipboard && !backend && !indexed && !screen && !files && !flip && !handed && !windowClass.equals(name)) return null;
+        if(!splash && !clipboard && !backend && !indexed && !screen && !files && !flip && !windowClass.equals(name)) return null;
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
         if(splash){

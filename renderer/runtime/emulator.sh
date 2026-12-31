@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise the same app on a clean CI emulator, including service isolation.
-# emulator.sh launcher|game|sodium|older|newest|previous|second26|first26|essential: parts that run side by side, each on its own machine.
+# emulator.sh launcher|game|sodium|older|newest|previous|second26|first26|essential|neoforge|neoforge20|forge|forge20: parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
 # A crashed emulator never answers, so say what it printed last instead of waiting for it.
@@ -674,6 +674,13 @@ if [[ $part == newest ]]; then version=26.4.1; fi
 if [[ $part == previous ]]; then version=26.3; fi
 if [[ $part == second26 ]]; then version=26.2; fi
 if [[ $part == first26 ]]; then version=26.1.2; fi
+loader=
+case $part in
+  neoforge) version=1.21.1; loader=NeoForge;;
+  neoforge20) loader=NeoForge;;
+  forge) version=1.21.1; loader=Forge;;
+  forge20) loader=Forge;;
+esac
 tap_label Discover
 tap_label "Choose version"
 adb exec-out screencap -p > dropdown.png
@@ -685,9 +692,16 @@ for more in 1 2 3; do
   snapshot
 done
 tap_label "Minecraft $version"
+if [[ -n $loader ]]; then
+  # The button for the mod loader. The mods on offer change with it.
+  tap_label "$loader"
+  sleep 4; snapshot
+  adb exec-out screencap -p > $part-mods.png
+fi
 tap_label Library
+if [[ -n $loader ]]; then grep -q "text=\"$loader $version" screen.xml; fi
 adb exec-out screencap -p > library.png
-folder=app_voxyclient-$version
+folder=app_voxyclient-$version${loader:+-${loader,,}}
 if [[ $part == previous ]]; then
   # Nearly every mod needs Fabric API, which adds its own code to the game's list of chunks. Once
   # that made every block invisible. 26.2 runs the same renderer without any mod.
@@ -709,7 +723,10 @@ if [[ $part == previous ]]; then
   adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > $folder/demo/mods/filetest.jar' < /data/local/tmp/filetest.jar"
 fi
 tap_label "Play demo"
-for wait in {1..150}; do
+# Forge also makes its game jar first.
+tries=150
+if [[ -n $loader ]]; then tries=300; fi
+for (( wait=0; wait<tries; wait++ )); do
   sleep 2
   if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
 done

@@ -48,6 +48,18 @@ jobs:
           - abi: x86_64
             target: x86_64
             part: essential
+          - abi: x86_64
+            target: x86_64
+            part: neoforge
+          - abi: x86_64
+            target: x86_64
+            part: neoforge20
+          - abi: x86_64
+            target: x86_64
+            part: forge
+          - abi: x86_64
+            target: x86_64
+            part: forge20
     env:
       ABI: ${{ matrix.abi }}
       TARGET: ${{ matrix.target }}
@@ -129,10 +141,10 @@ jobs:
           key: java25-${{ matrix.abi }}-${{ hashFiles('renderer/runtime/prepare.py') }}
       - uses: actions/cache@v4
         id: ready
-        if: matrix.part == '' || matrix.part == 'older' || matrix.part == 'newest' || matrix.part == 'previous' || matrix.part == 'second26' || matrix.part == 'first26'
+        if: matrix.part == '' || contains(matrix.part, 'forge') || matrix.part == 'older' || matrix.part == 'newest' || matrix.part == 'previous' || matrix.part == 'second26' || matrix.part == 'first26'
         with:
           path: ${{ runner.temp }}/ready
-          key: ready-${{ matrix.part }}-${{ hashFiles('renderer/client/**/*.java', 'renderer/client/**/*.py', 'renderer/client/named/**', 'renderer/client/build.sh', 'renderer/runtime/prepare.py', '!renderer/client/ClientActivity.java', '!renderer/client/tap.py', '!renderer/client/eyes.py', '!renderer/client/ground.py') }}
+          key: ready-${{ matrix.part }}-${{ hashFiles('renderer/client/**/*.java', 'renderer/client/**/*.py', 'renderer/client/named/**', 'renderer/client/forge/**', 'renderer/client/build.sh', 'renderer/runtime/prepare.py', '!renderer/client/ClientActivity.java', '!renderer/client/tap.py', '!renderer/client/eyes.py', '!renderer/client/ground.py') }}
       - uses: actions/cache@v4
         if: matrix.part == '' && steps.ready.outputs.cache-hit != 'true'
         with:
@@ -178,6 +190,8 @@ jobs:
             second26-*.png
             first26-*.png
             essential-*.png
+            neoforge*.png
+            forge*.png
             library.png
             dropdown.png
             modpack*.png

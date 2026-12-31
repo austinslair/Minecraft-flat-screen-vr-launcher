@@ -92,6 +92,8 @@ final class Mods {
         if(slug.equals("vivecraft") || slug.equals("fabric-loader") || slug.equals("forge") || slug.equals("neoforge")) return "Included";
         // Sodium has Indium's features built in from 1.21 on. Older ones need it for some mods.
         if(slug.equals("indium") && !version.startsWith("1.21")) return null;
+        // What Sodium is for Forge 1.20.1.
+        if(slug.equals("embeddium") && !loader(version).equals("fabric")) return null;
         // It works on the inside of Minecraft's own renderer, which these versions do not have here.
         if(slug.equals("physicsmod") && OWN_WORLD.contains(version)) return "Won't work here";
         return BLOCKED.contains(slug)?"Won't work here":null;

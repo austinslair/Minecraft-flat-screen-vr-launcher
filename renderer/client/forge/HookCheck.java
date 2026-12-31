@@ -32,7 +32,7 @@ public final class HookCheck {
                     @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
                         return new MethodVisitor(Opcodes.ASM9){
                             @Override public void visitMethodInsn(int op,String owner,String call,String descriptor,boolean iface){
-                                if(owner.startsWith("dev/voxyquest/")) out.merge(name+"."+(method.contains("$")?"lambda":method)+" "+owner.substring(owner.lastIndexOf('/')+1)+"."+call,1,Integer::sum);
+                                if(owner.startsWith("dev/voxyquest/")) out.merge(name+"."+(method.startsWith("lambda") || method.contains("$")?"lambda":method)+" "+owner.substring(owner.lastIndexOf('/')+1)+"."+call,1,Integer::sum);
                             }
                         };
                     }

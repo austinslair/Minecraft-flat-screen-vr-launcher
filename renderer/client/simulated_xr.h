@@ -70,7 +70,7 @@ JNIEXPORT jboolean JNICALL GPU(xrFrame)(JNIEnv* env,jclass loop){
         data[32+i*8]-=.35f*std::cos(2*yaw*rad);
     }
     float input[16]={1};
-    auto cls=env->FindClass("dev/voxyquest/runtime/QuestLoop");
+    auto cls=questLoop(env);
     auto render=cls?env->GetStaticMethodID(cls,"render","(II[F[F)[J"):nullptr;
     if(!render) return false;
     auto values=env->NewFloatArray(61),controls=env->NewFloatArray(16);

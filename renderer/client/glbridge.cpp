@@ -520,6 +520,8 @@ void texParameteri(GLenum t,GLenum n,GLint v){
     glTexParameteri(t,n,v);
 }
 void texParameterf(GLenum t,GLenum n,GLfloat v){if(parameter(n)) glTexParameterf(t,n,v);}
+// A desktop knows more of these. They are only wishes, and an error here ends mods that look for one.
+void hint(GLenum target,GLenum mode){if(target==GL_GENERATE_MIPMAP_HINT || target==GL_FRAGMENT_SHADER_DERIVATIVE_HINT) glHint(target,mode);}
 intptr_t nothing(){return 0;}
 
 struct Entry{const char* name;void* call;};
@@ -545,6 +547,7 @@ const Entry TABLE[]={
     OWN("glDrawElementsBaseVertex",drawBase),OWN("glMultiDrawElementsBaseVertex",multiDrawBase),
     OWN("glMultiDrawElements",multiDrawElements),OWN("glMultiDrawArrays",multiDrawArrays),
     OWN("glTexImage2D",texImage2D),OWN("glTexSubImage2D",texSubImage2D),OWN("glGetTexImage",getTexImage),OWN("glReadPixels",readPixels),
+    OWN("glHint",hint),
     OWN("glTexParameteri",texParameteri),OWN("glTexParameterf",texParameterf)
 };
 }

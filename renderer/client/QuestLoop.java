@@ -499,7 +499,7 @@ public final class QuestLoop {
         else if(!enabled) Gles.exitVr();
     }
     public static void step(Object mc,boolean delta) throws Throwable {
-        Gles.frame++;
+        Gles.loop=QuestLoop.class;Gles.frame++;
         if(tick==null){
             tick=mc.getClass().getDeclaredMethod("method_1523",boolean.class);
             tick.setAccessible(true);

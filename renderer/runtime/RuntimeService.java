@@ -132,6 +132,7 @@ public final class RuntimeService extends Service {
                             // Now, because a world opened from the launcher starts to load at once.
                             if(monitoring) report(ui,0,startup);
                         }
+                        else if(stage.startsWith("Installing ")) current=stage;
                         else if(stage.startsWith("GLES presented")) current="Loading Minecraft resources";
                         else if(stage.startsWith("GLES linked")) current="Preparing shaders";
                         else if(stage.startsWith("GLES ready")) current="Preparing graphics";
@@ -263,6 +264,9 @@ public final class RuntimeService extends Service {
             // Kept for the next export. See ExitReport.
             if (Files.exists(root.resolve("hotspot.log"))) Files.move(root.resolve("hotspot.log"), root.resolve("hotspot-last.log"), StandardCopyOption.REPLACE_EXISTING);
             long begin=SystemClock.elapsedRealtime();
+            // Each folder is complete by itself. What another loader has for the same Minecraft needs no second download.
+            if(profile.contains("-")) beside=new Path[]{root,getDir("voxyclient-"+Mods.minecraft(profile),MODE_PRIVATE).toPath(),
+                getDir("voxyclient-"+Mods.minecraft(profile)+(profile.contains("neoforge")?"-forge":"-neoforge"),MODE_PRIVATE).toPath()};
             prepare(root,ui);
             long ready=SystemClock.elapsedRealtime()-begin;
             android.util.Log.i("VoxySetup","Verified files and Java ready in "+ready+" ms");
@@ -367,6 +371,8 @@ public final class RuntimeService extends Service {
             try(InputStream mod=asset("voxyxr.jar")){
                 Files.copy(mod,root.resolve("voxyxr.jar"),StandardCopyOption.REPLACE_EXISTING);
             }
+            Files.deleteIfExists(root.resolve("jvm.txt"));
+            if(profile.contains("forge")) try(InputStream options=asset("jvm.txt")){Files.copy(options,root.resolve("jvm.txt"));}
             install(root);
             long lastUpdate=0;
             for(int count=0;count<total;){
@@ -471,9 +477,17 @@ public final class RuntimeService extends Service {
         }
         if(!expected.equals(hex(hash))) throw new IOException("Client verification failed");
     }
+    private static Path[] beside={};
     private static void download(Path jar,URL url,String expected) throws Exception {
         Path partial = jar.resolveSibling(jar.getFileName()+".part");
         if (Files.isRegularFile(jar) && expected.equals(digest(jar))) return;
+        for(int i=1;i<beside.length;i++){
+            Path other=beside[i].resolve(beside[0].relativize(jar));
+            if(!Files.isRegularFile(other) || !expected.equals(digest(other))) continue;
+            Files.deleteIfExists(jar);
+            try{Files.createLink(jar,other);}catch(IOException | UnsupportedOperationException single){Files.copy(other,jar);}
+            return;
+        }
         // First launch fetches hundreds of files. One dropped connection must not
         // discard the whole setup.
         for(int attempt=1;;attempt++){
