@@ -45,6 +45,7 @@ public final class ClientPlatform implements ClassFileTransformer {
                                       ProtectionDomain domain,byte[] bytes) {
         if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
         if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);
+        if(name!=null && name.startsWith("org/lwjgl/glfw/GLFWNative")) return windowless(bytes);
         // Since 26.2 the game loads every native library when it starts, also those that it never
         // uses here. Each is still loaded with the first call that needs it.
         if("com/mojang/blaze3d/platform/NativeLibrariesBootstrap".equals(name)) return without(bytes,"loadLibraries","()V");
@@ -227,6 +228,24 @@ public final class ClientPlatform implements ClassFileTransformer {
                 out.visitMethodInsn(Opcodes.INVOKESTATIC,PLATFORM,key?"keyDown":"buttonDown","(I)I",false);
                 out.visitInsn(Opcodes.IRETURN);
                 out.visitMaxs(1,3);
+                out.visitEnd();
+                return null;
+            }
+        },0);
+        return writer.toByteArray();
+    }
+    /** Mods look for the window of a desktop system, and take zero for an answer. GLFW would end the game. */
+    private static byte[] windowless(byte[] bytes){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(!method.startsWith("glfwGet") || !desc.endsWith(")J")) return out;
+                out.visitCode();
+                out.visitInsn(Opcodes.LCONST_0);
+                out.visitInsn(Opcodes.LRETURN);
+                out.visitMaxs(2,Type.getArgumentsAndReturnSizes(desc)>>2);
                 out.visitEnd();
                 return null;
             }

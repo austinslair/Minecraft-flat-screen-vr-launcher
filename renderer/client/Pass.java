@@ -456,6 +456,11 @@ final class Pass implements RenderPass, Echo.Player {
             throw new IllegalArgumentException("Index buffer range");
         if(waiting && batch==null && isEye(color) && finished()) return;
         facesUsed=(first+count)/2; // Six indices for each.
+        if(MODS && (index.isClosed() || vertex!=null && vertex.isClosed())){
+            // One that let the shared indices grow in the middle of a frame. The next frame has the new ones.
+            report("A draw of "+pipeline.getLocation()+" had lost its buffer");
+            return;
+        }
         if(batch==null){if(!prepare(base)) return;}
         else if(vertex!=batchVertex){
             // drawMultipleIndexed always uses base zero and one pipeline.
