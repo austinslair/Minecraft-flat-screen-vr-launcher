@@ -40,6 +40,9 @@ public final class Home extends Activity {
     private void notifyUser(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        // Android puts a second library on top of the running game when the icon is pressed, if the
+        // first one was not started by the icon. Without it the game is in front again.
+        if(state==null && !isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction())){finish();return;}
         prefs=getSharedPreferences("home",0);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         auth=new Microsoft(this);
