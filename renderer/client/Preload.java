@@ -31,6 +31,9 @@ public final class Preload {
     private static Path file;
     private record Entry(String name,String[] parents){}
     private static Map<String,Entry> known=Map.of();
+    // The same goes for Forge and NeoForge, where Mixin sees every class at another place. See
+    // aside. A list for the first start comes with the app.
+    static boolean forge;
     private Preload(){}
 
     static byte[] patch(byte[] bytes){
@@ -70,6 +73,47 @@ public final class Preload {
         if(!could || plain.contains(name)) return false;
         if(target()!=null) throw new NoClassDefFoundError(name);
         return true;
+    }
+    // Forge has this class twice. The one that watches belongs to Java's own loader.
+    private static volatile java.lang.reflect.Method watching;
+    /** Whether Mixin need not look at a class of Forge or NeoForge. Called in its place. */
+    public static boolean aside(Object type){
+        try{
+            if(watching==null) watching=ClassLoader.getSystemClassLoader().loadClass("dev.voxyquest.runtime.Preload").getMethod("mixin",boolean.class,String.class);
+            return !(boolean)watching.invoke(null,true,type.toString().replace('/','.').replaceAll("^L|;$",""));
+        }catch(java.lang.reflect.InvocationTargetException given){
+            if(given.getCause() instanceof Error e) throw e;
+            throw new IllegalStateException(given);
+        }catch(ReflectiveOperationException failed){throw new IllegalStateException(failed);}
+    }
+    static byte[] patchForge(byte[] bytes){
+        ClassReader reader=new ClassReader(bytes);
+        ClassWriter writer=new ClassWriter(reader,ClassWriter.COMPUTE_MAXS);
+        int[] found={0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,method,desc,sig,errors);
+                if(!method.equals("processClass") || !desc.endsWith("Lorg/objectweb/asm/Type;Ljava/lang/String;)Z")) return out;
+                found[0]++;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        var look=new Label();
+                        super.visitVarInsn(Opcodes.ALOAD,3);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Preload","aside","(Ljava/lang/Object;)Z",false);
+                        super.visitJumpInsn(Opcodes.IFEQ,look);
+                        super.visitInsn(Opcodes.ICONST_0);
+                        super.visitInsn(Opcodes.IRETURN);
+                        super.visitLabel(look);
+                        super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                        super.visitInsn(Opcodes.NOP);
+                    }
+                };
+            }
+        },0);
+        if(found[0]!=1) return null; // Another Mixin. Start without this.
+        patched=true;
+        return writer.toByteArray();
     }
     /** Fabric is about to take the lock of this class. */
     public static void enter(String name){
@@ -120,7 +164,7 @@ public final class Preload {
             }
             if(Files.deleteIfExists(used)){failed=Math.min(failed+1,10);wait=1<<failed;}
             if(wait>0) Files.writeString(trouble,failed+" "+(wait-1));
-            else if(Files.isRegularFile(file)){
+            else if(Files.isRegularFile(file) || forge && given(file)){
                 Files.move(file,used,StandardCopyOption.REPLACE_EXISTING);
                 var into=start;
                 known=new HashMap<>();
@@ -157,6 +201,13 @@ public final class Preload {
             }
         });
     }
+    private static boolean given(Path file) throws java.io.IOException {
+        try(var in=Preload.class.getResourceAsStream("/classes.txt")){
+            if(in==null) return false;
+            Files.copy(in,file);
+            return true;
+        }
+    }
     private interface Job{void run() throws Exception;}
     private static void run(String name,Job job){
         Thread t=new Helper(()->{try{job.run();}catch(Exception | LinkageError stop){System.err.println("VoxyClient preload: "+stop);}},name);
@@ -165,6 +216,27 @@ public final class Preload {
     }
     /** Ask Mixin itself which classes it leaves alone. No other lock is held here. */
     private static void sort(ClassLoader loader) throws Exception {
+        if(forge){
+            var mixins=Class.forName("org.spongepowered.asm.mixin.Mixins",true,loader);
+            var all=new HashSet<String>();
+            var packages=new ArrayList<String>();
+            var ours=Set.of(Preload.class.getModule());
+            vm.redefineModule(mixins.getModule(),Set.of(),Map.of(),Map.of("org.spongepowered.asm.mixin",ours,"org.spongepowered.asm.mixin.transformer",ours,"org.spongepowered.asm.mixin.extensibility",ours),Set.of(),Map.of());
+            for(Object config:(Set<?>)mixins.getMethod("getConfigs").invoke(null)){
+                var get=config.getClass().getMethod("getConfig");
+                get.setAccessible(true);
+                Object inside=get.invoke(config);
+                var api=Class.forName("org.spongepowered.asm.mixin.extensibility.IMixinConfig",false,mixins.getClassLoader());
+                for(Object target:(Set<?>)api.getMethod("getTargets").invoke(inside)) all.add(((String)target).replace('/','.'));
+                packages.add((String)api.getMethod("getMixinPackage").invoke(inside));
+            }
+            if(all.isEmpty()) return; // Not known. Then nothing is loaded ahead.
+            next:for(String name:known.keySet()){
+                for(String p:packages) if(name.startsWith(p)) continue next;
+                if(!all.contains(name)) plain.add(name);
+            }
+            return;
+        }
         Object delegate=null;
         for(var f:loader.getClass().getDeclaredFields()) if(f.getType().getName().equals(DELEGATE.replace('/','.'))){
             f.setAccessible(true);delegate=f.get(loader);

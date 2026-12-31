@@ -164,6 +164,8 @@ class Forge:
         extra.mkdir()
         (extra/'install.txt').write_text('\n'.join(self.steps)+'\n')
         (extra/'classpath.txt').write_text('\n'.join([*wanted,'voxyquest-runtime.jar'])+'\n')
+        ahead=Path(__file__).parent/f'classes-{self.target}.txt' # What a start without mods loads. See Preload.
+        shutil.copyfile(ahead,extra/'classes.txt') if ahead.is_file() else (extra/'classes.txt').write_text('')
         finder=self.target=='1.21.1-forge'
         if finder:
             service=extra/'META-INF/services/net.minecraftforge.forgespi.locating.IModLocator'
@@ -183,4 +185,4 @@ class Forge:
         manifest=dst/'client.mf'
         lines=['Premain-Class: dev.voxyquest.runtime.ClientPlatform','Can-Redefine-Classes: true','Can-Retransform-Classes: true','Automatic-Module-Name: voxyquest.runtime']
         manifest.write_text('\n'.join(lines)+'\nClass-Path: '+' \n '.join(wanted)+'\n')
-        run('jar','cfm',assets/'bootstrap.jar',manifest,'-C',runtime,'dev','-C',dst,'client.properties','-C',extra,'install.txt','-C',extra,'classpath.txt',*(('-C',extra,'META-INF/services') if finder else ()))
+        run('jar','cfm',assets/'bootstrap.jar',manifest,'-C',runtime,'dev','-C',dst,'client.properties','-C',extra,'install.txt','-C',extra,'classpath.txt','-C',extra,'classes.txt',*(('-C',extra,'META-INF/services') if finder else ()))

@@ -735,6 +735,17 @@ if [[ $part == previous ]]; then
   adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > $folder/demo/mods/filetest.jar' < /data/local/tmp/filetest.jar"
 fi
 tap_label "Play demo"
+if [[ $part == forge ]]; then
+  # The player looks at something else while it loads. The window is gone when the game wants to draw.
+  sleep 6
+  adb shell input keyevent KEYCODE_HOME
+  for wait in {1..120}; do
+    sleep 2
+    if game "cat client-history" 2>/dev/null | grep -q "^GLES ready"; then break; fi
+  done
+  game "cat client-history" | grep "^GLES ready"
+  adb shell monkey -p dev.voxyquest.voxygles -c android.intent.category.LAUNCHER 1
+fi
 # Forge also makes its game jar first.
 tries=150
 if [[ -n $loader ]]; then tries=300; fi

@@ -276,8 +276,10 @@ struct Context {
         surface=next;
         interval=-1;
         detached=!window;
+        waiting=false;
         return true;
     }
+    bool waiting=false; // Started without a window. The next one that Android gives is taken in present.
     bool start(){
         display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if(!display || !eglInitialize(display,nullptr,nullptr) || !eglBindAPI(EGL_OPENGL_ES_API)) return false;
@@ -286,11 +288,26 @@ struct Context {
             EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE};
         EGLint count=0;
         if(!eglChooseConfig(display,attrs,&config,1,&count) || count!=1) return false;
-        if(!output) return false;
-        surface=eglCreateWindowSurface(display,config,output,nullptr);
         const EGLint version[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
         context=eglCreateContext(display,config,EGL_NO_CONTEXT,version);
-        return context && surface && eglMakeCurrent(display,surface,surface,context);
+        if(!context) return false;
+        // Loading takes a while. Android may have hidden the window since, or made another one.
+        std::lock_guard<std::mutex> lock(displayLock);
+        if(!output) return false;
+        if(replacement){
+            ANativeWindow_release(output);
+            output=replacement;replacement=nullptr;
+            flatReplacement=false;
+        }
+        if(!flatHidden) surface=eglCreateWindowSurface(display,config,output,nullptr);
+        if(!surface || !eglMakeCurrent(display,surface,surface,context)){
+            if(surface) eglDestroySurface(display,surface);
+            eglGetError();
+            const EGLint size[]={EGL_WIDTH,16,EGL_HEIGHT,16,EGL_NONE};
+            surface=eglCreatePbufferSurface(display,config,size);
+            waiting=true;
+        }
+        return surface && (!waiting || eglMakeCurrent(display,surface,surface,context));
     }
     // Asking for errors after every call kept the driver busy hundreds of times per
     // frame. The headset asks during one frame in 64. The emulator tests always ask.
@@ -928,7 +945,7 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
     if(current && !current->detached && flatReplacement.exchange(false)){
         std::lock_guard<std::mutex> lock(displayLock);
         if(replacement){
-            if(replacement!=output && current->changeSurface(replacement)){
+            if((replacement!=output || current->waiting) && current->changeSurface(replacement)){
                 ANativeWindow_release(output);
                 output=replacement;
             }else ANativeWindow_release(replacement);
@@ -939,7 +956,7 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
     if(current && benchWindowFrame(GLuint(texture),w,h)) return true;
 #endif
     if(current && (current->detached || simulating)){flatPower.pause();return true;}
-    if(flatHidden){
+    if(flatHidden || (current && current->waiting)){
         flatPower.pause();
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         return true;

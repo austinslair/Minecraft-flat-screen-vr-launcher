@@ -5,6 +5,8 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include <thread>
+#include <functional>
+#include <pthread.h>
 #include <cstdio>
 #include <cstdlib>
 #include "threads.h"
@@ -229,8 +231,17 @@ Java_dev_voxyquest_runtime_RuntimeService_startVM(JNIEnv* art,jclass,jstring pat
             art->DeleteLocalRef(item);
         }
     }
-    std::thread worker([&]{result=launch(root,root+"/jre",natives,std::move(session));});
-    worker.join();
+    // The game runs on this thread, and Android gives one only 1 MB of stack. Opening a world takes
+    // nearly all of that. Past the end the app was gone without a word. A computer gives it 8 MB.
+    std::function<void()> job=[&]{result=launch(root,root+"/jre",natives,std::move(session));};
+    pthread_attr_t size;
+    pthread_t worker;
+    pthread_attr_init(&size);
+    pthread_attr_setstacksize(&size,16<<20);
+    if(pthread_create(&worker,&size,[](void* job)->void*{(*static_cast<std::function<void()>*>(job))();return nullptr;},&job)!=0)
+        return art->NewStringUTF("Could not start the game's thread");
+    pthread_join(worker,nullptr);
+    pthread_attr_destroy(&size);
     return art->NewStringUTF(result.c_str());
 }
 #endif

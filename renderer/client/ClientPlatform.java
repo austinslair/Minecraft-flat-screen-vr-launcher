@@ -33,7 +33,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             names.load(in);
         }
         if(Boolean.parseBoolean(names.getProperty("classic"))) System.setProperty(CLASSIC,"true");
-        FORGE=names.getProperty("loader")!=null;
+        FORGE=Preload.forge=names.getProperty("loader")!=null;
         Preload.vm=vm;
         Warmup.begin();
         vm.addTransformer(new FilePicker());
@@ -97,6 +97,7 @@ public final class ClientPlatform implements ClassFileTransformer {
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
         if(FORGE && "com/mojang/blaze3d/platform/GLX".equals(name)) return first(bytes);
+        if(FORGE && "org/spongepowered/asm/launch/MixinLaunchPluginLegacy".equals(name)) return Preload.patchForge(bytes);
         if(FORGE && name!=null && name.endsWith("/client/loading/NoVizFallback")) return handed(bytes);
         if(Preload.DELEGATE.equals(name)) return Preload.patch(bytes);
         if("org/lwjgl/glfw/GLFW".equals(name)) return polled(bytes);

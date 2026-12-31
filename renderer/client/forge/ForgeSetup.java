@@ -7,6 +7,7 @@ import java.net.URLClassLoader;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.ZipFile;
+import jdk.internal.org.objectweb.asm.*;
 
 /**
  * Prepares Forge or NeoForge and finds its start. The game jar they need has Minecraft's code in it,
@@ -17,6 +18,46 @@ final class ForgeSetup {
     private ForgeSetup(){}
     private static List<String> lines(String resource) throws IOException {
         try(var in=ForgeSetup.class.getResourceAsStream(resource)){return new String(in.readAllBytes(),"UTF-8").lines().toList();}
+    }
+    /**
+     * The tools read and write their jars a few bytes at a time, each a call to Android, and compress
+     * them as well as they can. That was most of the wait. They get buffers and compress quickly.
+     */
+    private static final class Quicker implements java.lang.instrument.ClassFileTransformer {
+        private static final String OUT="java/util/zip/ZipOutputStream",JAR_OUT="java/util/jar/JarOutputStream",IN="java/util/zip/ZipInputStream",JAR_IN="java/util/jar/JarInputStream";
+        @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,java.security.ProtectionDomain domain,byte[] bytes){
+            if(name==null || !(name.startsWith("net/minecraftforge/") || name.startsWith("net/neoforged/"))) return null;
+            var reader=new ClassReader(bytes);
+            var writer=new ClassWriter(reader,ClassWriter.COMPUTE_MAXS);
+            reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+                @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
+                    var out=super.visitMethod(flags,method,desc,sig,errors);
+                    if(method.equals("<init>")) return out; // It may be the parent's constructor there.
+                    return new MethodVisitor(Opcodes.ASM9,out){
+                        @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                            boolean make=op==Opcodes.INVOKESPECIAL && call.equals("<init>");
+                            boolean writes=make && (owner.equals(OUT) || owner.equals(JAR_OUT)) && args.equals("(Ljava/io/OutputStream;)V");
+                            boolean reads=make && (owner.equals(IN) || owner.equals(JAR_IN)) && args.equals("(Ljava/io/InputStream;)V");
+                            if(writes || reads){
+                                String buffer="java/io/Buffered"+(writes?"Output":"Input")+"Stream";
+                                super.visitTypeInsn(Opcodes.NEW,buffer);
+                                super.visitInsn(Opcodes.DUP_X1);
+                                super.visitInsn(Opcodes.SWAP);
+                                super.visitLdcInsn(1<<18);
+                                super.visitMethodInsn(Opcodes.INVOKESPECIAL,buffer,"<init>",args.replace(")","I)"),false);
+                            }
+                            super.visitMethodInsn(op,owner,call,args,iface);
+                            if(writes){
+                                super.visitInsn(Opcodes.DUP);
+                                super.visitInsn(Opcodes.ICONST_1);
+                                super.visitMethodInsn(Opcodes.INVOKEVIRTUAL,OUT,"setLevel","(I)V",false);
+                            }
+                        }
+                    };
+                }
+            },0);
+            return writer.toByteArray();
+        }
     }
     private static void install(Path root,String name,String made) throws Exception {
         Path marker=root.resolve("installed");
@@ -37,6 +78,26 @@ final class ForgeSetup {
                 try(var in=zip.getInputStream(e)){Files.copy(in,to,StandardCopyOption.REPLACE_EXISTING);}
             }
         }
+        var quicker=new Quicker();
+        Preload.vm.addTransformer(quicker);
+        // They also say what they do with every class. Errors still come through.
+        var said=System.out;
+        System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
+        try{run(root,name);}
+        finally{System.setOut(said);Preload.vm.removeTransformer(quicker);}
+        if(!Files.isRegularFile(game)) throw new IOException(name+" could not be installed");
+        Files.writeString(marker,name+" "+Files.size(game));
+        // Java looked through its list of jars before this one was there, and does not look twice.
+        // Instrumentation has a call for that, but its native half crashes in the Java for Android.
+        // This is what it would end up in.
+        var system=ClassLoader.getSystemClassLoader();
+        Preload.vm.redefineModule(Object.class.getModule(),Set.of(),Map.of(),Map.of("jdk.internal.loader",Set.of(ForgeSetup.class.getModule())),Set.of(),Map.of());
+        var append=system.getClass().getDeclaredMethod("appendToClassPathForInstrumentation",String.class);
+        append.setAccessible(true);
+        append.invoke(system,game.toString());
+        ClientEntry.time(name+" is installed");
+    }
+    private static void run(Path root,String name) throws Exception {
         var before=Thread.currentThread().getContextClassLoader();
         int count=0;
         var steps=lines("/install.txt");
@@ -51,17 +112,6 @@ final class ForgeSetup {
                 loader.loadClass(step[0]).getMethod("main",String[].class).invoke(null,(Object)Arrays.copyOfRange(step,2,step.length));
             }finally{Thread.currentThread().setContextClassLoader(before);}
         }
-        if(!Files.isRegularFile(game)) throw new IOException(name+" could not be installed");
-        Files.writeString(marker,name+" "+Files.size(game));
-        // Java looked through its list of jars before this one was there, and does not look twice.
-        // Instrumentation has a call for that, but its native half crashes in the Java for Android.
-        // This is what it would end up in.
-        var system=ClassLoader.getSystemClassLoader();
-        Preload.vm.redefineModule(Object.class.getModule(),Set.of(),Map.of(),Map.of("jdk.internal.loader",Set.of(ForgeSetup.class.getModule())),Set.of(),Map.of());
-        var append=system.getClass().getDeclaredMethod("appendToClassPathForInstrumentation",String.class);
-        append.setAccessible(true);
-        append.invoke(system,game.toString());
-        ClientEntry.time(name+" is installed");
     }
     /** Its loading window belongs to a desktop. There is one window here, and the game makes it. */
     private static void withoutWindow(Path game) throws IOException {
