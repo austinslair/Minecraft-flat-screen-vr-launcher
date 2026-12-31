@@ -261,6 +261,17 @@ sleep 1; snapshot
 for turn in 1 2 3; do adb shell input swipe 700 200 700 700; done
 sleep 1; snapshot
 test "$(colour)" = "$dark"
+# A new instance with a loader of its own. 1.21.11 has no NeoForge, so the version follows.
+tap_label Library
+tap_label "New instance"
+tap_label NeoForge
+sleep 1; snapshot
+adb exec-out screencap -p > custom-new.png
+grep -q 'text="Minecraft 1.21.1"' screen.xml
+tap_label Create
+sleep 1; snapshot
+grep -q 'text="NeoForge 1.21.1' screen.xml
+adb exec-out screencap -p > custom-made.png
 echo "Launcher verified."
 exit 0
 fi
@@ -692,6 +703,7 @@ for more in 1 2 3; do
   snapshot
 done
 tap_label "Minecraft $version"
+if [[ $part == *forge20 ]]; then tap_label Library; fi # The same buttons are there.
 if [[ -n $loader ]]; then
   # The button for the mod loader. The mods on offer change with it.
   tap_label "$loader"
