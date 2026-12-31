@@ -22,7 +22,11 @@ public final class ModTest implements net.fabricmc.api.ClientModInitializer {
                     game=(Executor)minecraft.getMethod("method_1551").invoke(null);
                 }
                 game.execute(()->{
-                    try{texture();}
+                    try{
+                        // The second one mostly gets the number of the first, which is gone by then.
+                        int first=texture(),second=texture();
+                        say("Mod test passed: the renderer took a mod's own textures "+first+" and "+second);
+                    }
                     catch(Throwable error){
                         var trace=new StringWriter();
                         error.printStackTrace(new PrintWriter(trace));
@@ -34,7 +38,7 @@ public final class ModTest implements net.fabricmc.api.ClientModInitializer {
         thread.setDaemon(true);
         thread.start();
     }
-    private static void texture() throws Exception {
+    private static int texture() throws Exception {
         String ours="gg.essential.universal.render.";
         Object rgba=null,usage=Class.forName(ours+"UGpuTexture$Usage").getConstructor(int.class).newInstance(15);
         var formats=Class.forName(ours+"UGpuFormat").getField("Companion").get(null);
@@ -55,13 +59,16 @@ public final class ModTest implements net.fabricmc.api.ClientModInitializer {
         Object gpu=Class.forName(blaze+"systems.RenderSystem").getMethod("getDevice").invoke(null);
         Object encoder=Class.forName(blaze+"systems.GpuDevice").getMethod("createCommandEncoder").invoke(gpu);
         Class.forName(blaze+"systems.CommandEncoder").getMethod("clearColorTexture",kind,int.class).invoke(encoder,texture,0xff336699);
-        var gl=Class.forName("org.lwjgl.opengl.GL11");
-        gl.getMethod("glBindTexture",int.class,int.class).invoke(null,0x0de1,id);
+        var gl=Class.forName("org.lwjgl.opengl.GL30C");
+        int reader=(int)gl.getMethod("glGenFramebuffers").invoke(null);
+        gl.getMethod("glBindFramebuffer",int.class,int.class).invoke(null,0x8ca8,reader);
+        gl.getMethod("glFramebufferTexture2D",int.class,int.class,int.class,int.class,int.class).invoke(null,0x8ca8,0x8ce0,0x0de1,id,0);
         var pixels=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder());
-        gl.getMethod("glGetTexImage",int.class,int.class,int.class,int.class,ByteBuffer.class).invoke(null,0x0de1,0,0x1908,0x1401,pixels);
+        gl.getMethod("glReadPixels",int.class,int.class,int.class,int.class,int.class,int.class,ByteBuffer.class).invoke(null,0,0,4,4,0x1908,0x1401,pixels);
+        gl.getMethod("glDeleteFramebuffers",int.class).invoke(null,reader);
         String color=String.format("%02x%02x%02x",pixels.get(0),pixels.get(1),pixels.get(2));
         made.getClass().getMethod("close").invoke(made);
-        if(!color.equals("336699")) throw new IllegalStateException("The texture holds "+color);
-        say("Mod test passed: the renderer took a mod's own texture");
+        if(!color.equals("336699")) throw new IllegalStateException("The texture "+id+" holds "+color);
+        return id;
     }
 }

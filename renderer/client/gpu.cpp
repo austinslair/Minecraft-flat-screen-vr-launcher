@@ -778,6 +778,8 @@ void shapeFill(GLuint buffer,GLenum target){shapes.fill(buffer,target);}
 void shapeOwn(GLuint buffer){if(!shapes.hollow.empty()) shapes.hollow.erase(buffer);}
 bool shapeDraw(GLenum mode,GLsizei count,GLenum type,const void* at){return shapes.draw(mode,count,type,at);}
 void sectionsGone(GLsizei n,const GLuint* ids){classic.gone(n,ids);shapes.gone(n,ids);}
+// A mod deletes a texture of its own. The next one may get the same number.
+void texturesGone(GLsizei n,const GLuint* ids){if(current && ids) for(GLsizei i=0;i<n;i++) if(ids[i]) current->forgetTexture(ids[i]);}
 void sectionProgram(GLuint program,const std::string& vertex,const std::string& fragment){classic.program(program,vertex,fragment);}
 extern "C" {
 // Called wherever Minecraft calls glfwSwapInterval. Applied at the next present.

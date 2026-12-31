@@ -30,6 +30,7 @@ bool drawBatch(GLenum mode,const GLsizei* count,GLenum type,const void* const* f
 bool sectionData(GLenum target,GLsizeiptr size,const void* data);
 bool sectionWhole();
 void sectionsGone(GLsizei n,const GLuint* ids);
+void texturesGone(GLsizei n,const GLuint* ids);
 void sectionProgram(GLuint program,const std::string& vertex,const std::string& fragment);
 namespace {
 using Convert=char*(*)(const char*,int);
@@ -76,7 +77,7 @@ void glBlendEquation(GLenum a){foreignState=true;shadow.state.equation=GLint(a);
 void glBlendEquationSeparate(GLenum a,GLenum b){foreignState=true;shadow.state.equation=GLint(a);if(a!=b) shadow.stop("glBlendEquationSeparate");::glBlendEquationSeparate(a,b);}
 PASS(glPixelStorei,(GLenum a,GLint b),(a,b))
 void glPolygonOffset(GLfloat a,GLfloat b){foreignState=true;shadow.state.factor=a;shadow.state.units=b;::glPolygonOffset(a,b);}
-PASS(glDeleteTextures,(GLsizei a,const GLuint* b),(a,b))
+void glDeleteTextures(GLsizei a,const GLuint* b){foreignState=true;texturesGone(a,b);::glDeleteTextures(a,b);}
 PASS(glDeleteFramebuffers,(GLsizei a,const GLuint* b),(a,b))
 void glDeleteProgram(GLuint a){foreignState=true;shadow.unlinked(a);::glDeleteProgram(a);}
 void glDeleteBuffers(GLsizei a,const GLuint* b){foreignState=true;sectionsGone(a,b);::glDeleteBuffers(a,b);}
