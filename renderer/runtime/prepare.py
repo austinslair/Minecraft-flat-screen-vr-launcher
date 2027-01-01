@@ -131,7 +131,9 @@ def resolve(lib):
     return f"{name} {item['url']} {hashlib.sha256(data).hexdigest()}"
 
 with ThreadPoolExecutor(6) as pool:
-    lines = list(filter(None,pool.map(resolve,version['libraries'])))
+    # Mojang's list for 1.18.2 names some files again for their desktop half. The app takes each name once.
+    lines = list(dict.fromkeys(filter(None,pool.map(resolve,version['libraries']))))
+if len({line.split()[0] for line in lines})!=len(lines): raise ValueError('Two different libraries with one name')
 (assets/'libraries.txt').write_text('\n'.join(lines)+'\n')
 print('Java dependencies',len(lines))
 if 'client' in sys.argv[3:] and mc_version=='1.21.11':
