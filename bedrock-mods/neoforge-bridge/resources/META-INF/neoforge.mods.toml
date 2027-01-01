@@ -1,0 +1,10 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="voxybridge"
+version="1.0.0"
+displayName="Bedrock Bridge"
+description="Lets Bedrock players into a modded world."
+[[mixins]]
+config="voxybridge.mixins.json"
