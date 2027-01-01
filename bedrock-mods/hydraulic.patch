@@ -1,0 +1,308 @@
+diff --git a/shared/src/main/java/org/geysermc/hydraulic/entity/EntityPackModule.java b/shared/src/main/java/org/geysermc/hydraulic/entity/EntityPackModule.java
+index 06352a6..89d9bfe 100644
+--- a/shared/src/main/java/org/geysermc/hydraulic/entity/EntityPackModule.java
++++ b/shared/src/main/java/org/geysermc/hydraulic/entity/EntityPackModule.java
+@@ -13,6 +13,7 @@ import org.geysermc.hydraulic.entity.animation.AnimationCompiler.CompiledAnimati
+ import org.geysermc.hydraulic.entity.animation.AnimationCompiler.KeyframeAnimation;
+ import org.geysermc.hydraulic.entity.animation.StateProperty;
+ import org.geysermc.hydraulic.entity.geckolib.GeckoLibEntities;
++import org.geysermc.hydraulic.entity.geckolib.GeckoLibEntity;
+ import org.geysermc.hydraulic.entity.runtime.PropertySync;
+ import org.geysermc.hydraulic.pack.PackModule;
+ import org.geysermc.hydraulic.platform.mod.ModInfo;
+@@ -89,15 +90,23 @@ public class EntityPackModule extends TexturePackModule<EntityPackModule> {
+         } catch (IOException e) {
+             throw new UncheckedIOException(e);
+         }
++        List<GeckoLibEntity> geckoLib = new ArrayList<>();
++        Set<Identifier> once = new java.util.HashSet<>();
++        // A mod may register the same renderer twice, which Geyser refuses together with every entity after it
++        scanner.geckoLibEntities().stream().filter(entity -> once.add(entity.id())).forEach(geckoLib::add);
++        entities = new ArrayList<>(entities);
++        entities.removeIf(entity -> !once.add(entity.id()));
++        scanner.entityClasses().forEach(CustomEntityTypes::remember);
++        if (!context.hydraulic().server().isDedicatedServer()) {
++            LiveEntities.add(List.of(context.mod().id(), context.mod().namespace()), entities, geckoLib, context.logger());
++        }
+         this.entities.put(context.mod().id(), entities);
+ 
+         for (CustomEntity entity : entities) {
+             context.logger().info("Found entity {} with {} texture(s): {}", entity.id(), entity.textures().size(), entity.textures());
+         }
+ 
+-        scanner.entityClasses().forEach(CustomEntityTypes::remember);
+-
+-        this.geckoLib.preProcess(context.mod().id(), scanner.geckoLibEntities(), context.logger());
++        this.geckoLib.preProcess(context.mod().id(), geckoLib, context.logger());
+     }
+ 
+     private void postProcess(@NotNull PackPostProcessContext<EntityPackModule> context) {
+diff --git a/shared/src/main/java/org/geysermc/hydraulic/entity/LiveEntities.java b/shared/src/main/java/org/geysermc/hydraulic/entity/LiveEntities.java
+new file mode 100644
+index 0000000..400df6c
+--- /dev/null
++++ b/shared/src/main/java/org/geysermc/hydraulic/entity/LiveEntities.java
+@@ -0,0 +1,184 @@
++package org.geysermc.hydraulic.entity;
++
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.model.geom.ModelPart;
++import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
++import net.minecraft.client.renderer.entity.EntityRenderer;
++import net.minecraft.client.renderer.entity.LivingEntityRenderer;
++import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
++import net.minecraft.core.registries.BuiltInRegistries;
++import net.minecraft.resources.Identifier;
++import net.minecraft.world.entity.EntityType;
++import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
++import org.geysermc.hydraulic.entity.geckolib.GeckoLibEntity;
++import org.geysermc.hydraulic.entity.geckolib.LiveGeckoLib;
++import org.slf4j.Logger;
++
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++/**
++ * Reads entities from the running game rather than from a mod's code. Only a world hosted by a player has
++ * the renderers, but there none can be missed, however a mod registers them. These stand still, unless
++ * they are animated by GeckoLib.
++ */
++final class LiveEntities {
++    private LiveEntities() {
++    }
++
++    static void add(Collection<String> namespaces, List<CustomEntity> entities, List<GeckoLibEntity> geckoLib, Logger logger) {
++        Set<Identifier> known = new HashSet<>();
++        entities.forEach(entity -> known.add(entity.id()));
++        geckoLib.forEach(entity -> known.add(entity.id()));
++        for (Map.Entry<EntityType<?>, EntityRenderer<?, ?>> entry : renderers().entrySet()) {
++            Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entry.getKey());
++            if (!namespaces.contains(id.getNamespace()) || known.contains(id)) {
++                continue;
++            }
++
++            try {
++                GeckoLibEntity animated = gecko(entry.getValue()) ? LiveGeckoLib.read(id, entry.getValue()) : null;
++                CustomEntity still = animated == null && entry.getValue() instanceof LivingEntityRenderer<?, ?, ?> living ? read(id, living) : null;
++                if (animated != null) {
++                    geckoLib.add(animated);
++                } else if (still != null) {
++                    entities.add(still);
++                } else {
++                    logger.info("Entity {} is drawn by {}, which cannot be converted", id, entry.getValue().getClass().getName());
++                    continue;
++                }
++
++                if (DefaultAttributes.hasSupplier(entry.getKey())) {
++                    CustomEntityTypes.remember(id, "net.minecraft.world.entity.Mob");
++                }
++            } catch (RuntimeException | LinkageError e) {
++                logger.warn("Could not read entity {} from the game", id, e);
++            }
++        }
++    }
++
++    @SuppressWarnings("unchecked")
++    private static Map<EntityType<?>, EntityRenderer<?, ?>> renderers() {
++        try {
++            Field field = EntityRenderDispatcher.class.getDeclaredField("renderers");
++            field.setAccessible(true);
++            return (Map<EntityType<?>, EntityRenderer<?, ?>>) field.get(Minecraft.getInstance().getEntityRenderDispatcher());
++        } catch (ReflectiveOperationException e) {
++            throw new IllegalStateException(e);
++        }
++    }
++
++    private static boolean gecko(EntityRenderer<?, ?> renderer) {
++        for (Class<?> type = renderer.getClass(); type != null; type = type.getSuperclass()) {
++            if (type.getName().equals("com.geckolib.renderer.GeoEntityRenderer")) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    @SuppressWarnings({"unchecked", "rawtypes"})
++    private static CustomEntity read(Identifier id, LivingEntityRenderer renderer) {
++        ModelPart root = renderer.getModel().root();
++        int[] size = {0, 0};
++        measure(root, size);
++        if (size[0] == 0 || size[1] == 0) {
++            return null;
++        }
++
++        List<JavaEntityModel.Part> parts = List.of(part("root", root, size));
++        List<String> textures = List.of();
++        try {
++            textures = List.of(renderer.getTextureLocation((LivingEntityRenderState) renderer.createRenderState()).toString());
++        } catch (RuntimeException unknownWithoutEntity) {
++            // Falls back to the texture named after the entity
++        }
++
++        JavaEntityModel model = new JavaEntityModel(id.getNamespace(), id.getPath(), "live", size[0], size[1], parts, 1f);
++        return new CustomEntity(id, model, textures, null, null, null, List.of());
++    }
++
++    // A cube's texture covers 2 * (width + depth) by depth + height pixels, which tells how big the whole texture is
++    private static void measure(ModelPart part, int[] size) {
++        for (ModelPart.Cube cube : cubes(part)) {
++            float[] uv = uv(cube);
++            float across = 2 * (cube.maxX - cube.minX + cube.maxZ - cube.minZ), down = cube.maxZ - cube.minZ + cube.maxY - cube.minY;
++            if (cube.polygons.length == 6 && across > 0 && down > 0 && uv[2] > uv[0] && uv[3] > uv[1]) {
++                size[0] = Math.max(size[0], Math.round(across / (uv[2] - uv[0])));
++                size[1] = Math.max(size[1], Math.round(down / (uv[3] - uv[1])));
++            }
++        }
++        children(part).values().forEach(child -> measure(child, size));
++    }
++
++    private static JavaEntityModel.Part part(String name, ModelPart part, int[] size) {
++        List<JavaEntityModel.Cube> cubes = new ArrayList<>();
++        for (ModelPart.Cube cube : cubes(part)) {
++            float[] uv = uv(cube);
++            float left = Float.MAX_VALUE, lowest = Float.MAX_VALUE;
++            for (ModelPart.Polygon polygon : cube.polygons) {
++                for (ModelPart.Vertex vertex : polygon.vertices()) {
++                    left = Math.min(left, vertex.x());
++                }
++            }
++            // The side that faces minus x has the texture's left edge, unless the cube is mirrored
++            for (ModelPart.Polygon polygon : cube.polygons) {
++                boolean side = true;
++                float u = Float.MAX_VALUE;
++                for (ModelPart.Vertex vertex : polygon.vertices()) {
++                    side &= Math.abs(vertex.x() - left) < 0.001f;
++                    u = Math.min(u, vertex.u());
++                }
++                if (side) {
++                    lowest = Math.min(lowest, u);
++                }
++            }
++            boolean mirror = lowest != Float.MAX_VALUE && cube.polygons.length == 6 && cube.maxZ > cube.minZ && lowest - uv[0] > 0.0001f;
++            cubes.add(new JavaEntityModel.Cube(Math.round(uv[0] * size[0]), Math.round(uv[1] * size[1]), cube.minX, cube.minY, cube.minZ,
++                    cube.maxX - cube.minX, cube.maxY - cube.minY, cube.maxZ - cube.minZ, cube.polygons.length == 0 ? 0 : cube.minX - left, mirror));
++        }
++
++        List<JavaEntityModel.Part> children = new ArrayList<>();
++        children(part).forEach((key, child) -> children.add(part(key, child, size)));
++        var pose = part.getInitialPose();
++        return new JavaEntityModel.Part(name, new JavaEntityModel.Pose(pose.x(), pose.y(), pose.z(), pose.xRot(), pose.yRot(), pose.zRot()), cubes, children);
++    }
++
++    private static float[] uv(ModelPart.Cube cube) {
++        float[] uv = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
++        for (ModelPart.Polygon polygon : cube.polygons) {
++            for (ModelPart.Vertex vertex : polygon.vertices()) {
++                uv[0] = Math.min(uv[0], vertex.u());
++                uv[1] = Math.min(uv[1], vertex.v());
++                uv[2] = Math.max(uv[2], vertex.u());
++                uv[3] = Math.max(uv[3], vertex.v());
++            }
++        }
++        return uv;
++    }
++
++    @SuppressWarnings("unchecked")
++    private static List<ModelPart.Cube> cubes(ModelPart part) {
++        return (List<ModelPart.Cube>) field(part, "cubes");
++    }
++
++    @SuppressWarnings("unchecked")
++    private static Map<String, ModelPart> children(ModelPart part) {
++        return (Map<String, ModelPart>) field(part, "children");
++    }
++
++    private static Object field(ModelPart part, String name) {
++        try {
++            Field field = ModelPart.class.getDeclaredField(name);
++            field.setAccessible(true);
++            return field.get(part);
++        } catch (ReflectiveOperationException e) {
++            throw new IllegalStateException(e);
++        }
++    }
++}
+diff --git a/shared/src/main/java/org/geysermc/hydraulic/entity/geckolib/GeckoLibScanner.java b/shared/src/main/java/org/geysermc/hydraulic/entity/geckolib/GeckoLibScanner.java
+index 1d842a7..6ae22b2 100644
+--- a/shared/src/main/java/org/geysermc/hydraulic/entity/geckolib/GeckoLibScanner.java
++++ b/shared/src/main/java/org/geysermc/hydraulic/entity/geckolib/GeckoLibScanner.java
+@@ -301,12 +301,17 @@ public final class GeckoLibScanner {
+ 
+     @Nullable
+     private static JsonObject read(@NotNull ConduitContext context, @NotNull Identifier id, @NotNull String folder, @NotNull String extension) {
++        return read(context.classLoader(), id, folder, extension);
++    }
++
++    @Nullable
++    static JsonObject read(@NotNull ClassLoader loader, @NotNull Identifier id, @NotNull String folder, @NotNull String extension) {
+         String path = id.getPath();
+         path = path.startsWith("geckolib/") ? path.substring("geckolib/".length()) : path;
+         path = path.startsWith(folder) ? path.substring(folder.length()) : path;
+         path = path.endsWith(extension) ? path.substring(0, path.length() - extension.length()) : path;
+ 
+-        try (InputStream stream = context.classLoader().getResourceAsStream("assets/" + id.getNamespace() + "/geckolib/" + folder + path + extension)) {
++        try (InputStream stream = loader.getResourceAsStream("assets/" + id.getNamespace() + "/geckolib/" + folder + path + extension)) {
+             return stream == null ? null : JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+         } catch (IOException | RuntimeException e) {
+             return null;
+diff --git a/shared/src/main/java/org/geysermc/hydraulic/entity/geckolib/LiveGeckoLib.java b/shared/src/main/java/org/geysermc/hydraulic/entity/geckolib/LiveGeckoLib.java
+new file mode 100644
+index 0000000..0b16b97
+--- /dev/null
++++ b/shared/src/main/java/org/geysermc/hydraulic/entity/geckolib/LiveGeckoLib.java
+@@ -0,0 +1,50 @@
++package org.geysermc.hydraulic.entity.geckolib;
++
++import com.geckolib.model.GeoModel;
++import com.geckolib.renderer.GeoEntityRenderer;
++import com.geckolib.renderer.base.GeoRenderState;
++import com.google.gson.JsonObject;
++import net.minecraft.client.renderer.entity.EntityRenderer;
++import net.minecraft.resources.Identifier;
++import org.geysermc.hydraulic.entity.geckolib.GeckoLibEntity.Variants;
++
++import java.util.List;
++
++/**
++ * Asks a GeckoLib renderer of the running game what it draws its entity with.
++ */
++public final class LiveGeckoLib {
++    private LiveGeckoLib() {
++    }
++
++    @SuppressWarnings({"unchecked", "rawtypes"})
++    public static GeckoLibEntity read(Identifier id, EntityRenderer<?, ?> renderer) {
++        GeoModel model = ((GeoEntityRenderer) renderer).getGeoModel();
++        GeoRenderState state = (GeoRenderState) (Object) renderer.createRenderState();
++        Identifier geometry = or(() -> model.getModelResource(state), id.withPrefix("entity/"));
++        Identifier texture = or(() -> model.getTextureResource(state), id.withPath(path -> "textures/entity/" + path + ".png"));
++        Identifier animation = or(() -> model.getAnimationResource(null), geometry);
++        ClassLoader loader = LiveGeckoLib.class.getClassLoader();
++        JsonObject geo = GeckoLibScanner.read(loader, geometry, "models/", ".geo.json");
++        if (geo == null) {
++            return null;
++        }
++
++        JsonObject animations = GeckoLibScanner.read(loader, animation, "animations/", ".animation.json");
++        if (animations == null) {
++            animations = new JsonObject();
++            animations.add(GeckoLibEntity.ANIMATIONS, new JsonObject());
++        }
++        return new GeckoLibEntity(id, List.of(geo), new Variants(List.of(geometry.toString()), null), new Variants(List.of(texture.toString()), null), animations, List.of());
++    }
++
++    // Some models only answer for an entity
++    private static Identifier or(java.util.function.Supplier<Identifier> asked, Identifier usual) {
++        try {
++            Identifier answer = asked.get();
++            return answer == null ? usual : answer;
++        } catch (RuntimeException unknownWithoutEntity) {
++            return usual;
++        }
++    }
++}

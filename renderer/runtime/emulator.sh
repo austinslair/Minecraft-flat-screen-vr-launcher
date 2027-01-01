@@ -900,6 +900,50 @@ if [[ $part == newest ]]; then
   adb logcat -d -s VoxySetup | grep "Listening for Bedrock players"
   adb shell dumpsys wifi | grep -q "VoxyQuest Bedrock"
   adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+  # Once more with a horror mod and Hydraulic, which turns its monsters into ones for Bedrock.
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/1kP3RkHq/versions/vrMntFwx/void_horrors_fabric-26.4.1-3.1.1.jar -o horrors.jar
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/8BmcQJ2H/versions/bIvIVKMZ/geckolib-fabric-26.4.1-5.6.jar -o geckolib.jar
+  sha256sum -c - <<'SUMS'
+7166f3657a3de03b7543563bf1962b0a669548720ece1e06745f55340adcb30e  horrors.jar
+e8d4e9e1bb10521a3f78158755da56f212693827be190df2bb3da2fac5f31a3f  geckolib.jar
+SUMS
+  cp bedrock-mods/hydraulic-fabric-144-voxyquest.jar hydraulic.jar
+  adb shell am force-stop dev.voxyquest.voxygles
+  for mod in horrors geckolib hydraulic; do
+    adb push $mod.jar /data/local/tmp/$mod.jar
+    adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > $folder/demo/mods/$mod.jar' < /data/local/tmp/$mod.jar"
+  done
+  game "rm -f client-timing client-history client-stage logs/latest.log demo/bedrock-go"
+  adb shell am start -W -n dev.voxyquest.voxygles/dev.voxyquest.runtime.Home
+  sleep 3
+  snapshot
+  tap_label "Play demo"
+  for wait in {1..150}; do
+    sleep 2
+    if game "cat client-timing" 2>/dev/null | grep -q "Minecraft menu ready"; then break; fi
+    if (( wait>20 )) && ! adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null; then break; fi
+  done
+  sleep 8
+  adb exec-out screencap -p > horror-menu.png
+  # Minecraft's welcome screen comes again when it was not finished.
+  read -r px py < <(python3 renderer/client/tap.py world)
+  adb shell input tap "$px" "$py"
+  game "touch demo/bedrock-go"
+  for wait in {1..150}; do
+    sleep 2
+    game "cat logs/latest.log" > horror.log 2>/dev/null || true
+    if grep -Eq "Bedrock test failed|Showing .* to Bedrock players|Could not show|could not be reached" horror.log; then break; fi
+  done
+  sleep 3
+  adb exec-out screencap -p > horror-world.png
+  grep -E "void_horrors|custom (blocks|items|entities)|World opened|Showing|ydraulic.*(ERROR|WARN)|Error processing" horror.log | cut -c1-240 | head -60
+  grep -E "[Ee]xception|LinkageError|UnsatisfiedLink|NoClassDef" horror.log | sort | uniq -c | head -20 || true
+  grep -q "GeckoLib entities to convert: 9 in mod void_horrors" horror.log
+  grep -Eq "Registered 9 custom entities" horror.log
+  grep -q "World opened: true" horror.log
+  grep -q 'Showing .* to Bedrock players on this network' horror.log
+  if grep -E "Failed to (convert|export|pre-process)|Error processing|UnsatisfiedLinkError|NoClassDefFoundError" horror.log; then exit 1; fi
+  adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
 fi
 if [[ $part == older ]]; then
   # A crash in native code has to leave a note, see crash.h.
