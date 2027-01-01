@@ -130,16 +130,18 @@ public final class ClientPlatform implements ClassFileTransformer {
     }
     /** Leaves a method of a mod at once if Extras says that nobody would see what it does. See there. */
     private static byte[] unseen(byte[] bytes,String method,String question){
+        boolean filter=question.equals("chain");
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
         boolean[] found={false};
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public MethodVisitor visitMethod(int flags,String name,String desc,String sig,String[] errors){
                 var out=super.visitMethod(flags,name,desc,sig,errors);
-                if(!name.endsWith(method) || !desc.endsWith(")V")) return out;
+                if(!name.endsWith(method) || !desc.endsWith(filter?"PostShaderManager$PostShader;)Z":")V")) return out;
                 int slot=(flags&Opcodes.ACC_STATIC)!=0?0:1,glyph=-1;
                 for(var part:Type.getArgumentTypes(desc)){
                     if(part.getDescriptor().equals("Lnet/minecraft/class_382;")) glyph=slot;
+                    if(filter) glyph=slot; // The last one is the effect.
                     slot+=part.getSize();
                 }
                 if(question.equals("boxed") && glyph<0) return out;
@@ -149,10 +151,11 @@ public final class ClientPlatform implements ClassFileTransformer {
                     @Override public void visitCode(){
                         super.visitCode();
                         var seen=new Label();
-                        if(question.equals("boxed")) visitVarInsn(Opcodes.ALOAD,asked);
-                        visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Extras",question,question.equals("boxed")?"(Ljava/lang/Object;)Z":"()Z",false);
+                        if(asked>=0) visitVarInsn(Opcodes.ALOAD,asked);
+                        visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Extras",question,asked>=0?"(Ljava/lang/Object;)Z":"()Z",false);
                         visitJumpInsn(Opcodes.IFNE,seen);
-                        visitInsn(Opcodes.RETURN);
+                        if(filter) visitInsn(Opcodes.ICONST_0);
+                        visitInsn(filter?Opcodes.IRETURN:Opcodes.RETURN);
                         visitLabel(seen);
                         visitFrame(Opcodes.F_SAME,0,null,0,null);
                     }
@@ -166,6 +169,7 @@ public final class ClientPlatform implements ClassFileTransformer {
         if(FORGE && "net/thebrokenscript/brokencore/api/alert/AlertWindow".equals(name)) return messages(name,bytes);
         if(FORGE && "net/minecraft/class_327$class_5232".equals(name)) return unseen(bytes,"tbs$drawBox","boxed");
         if(FORGE && "net/thebrokenscript/client/renderer/world/WindowRenderer".equals(name)) return unseen(bytes,"render","windows");
+        if(FORGE && "net/thebrokenscript/brokencore/api/client/shader/PostShaderManager".equals(name)) return unseen(bytes,"forStage$lambda$0","chain");
         if(FORGE && "com/mojang/blaze3d/platform/GLX".equals(name)) return first(bytes);
         if(FORGE && "org/spongepowered/asm/launch/MixinLaunchPluginLegacy".equals(name)) return Preload.patchForge(bytes);
         if(FORGE && name!=null && name.endsWith("/client/loading/NoVizFallback")) return handed(bytes);

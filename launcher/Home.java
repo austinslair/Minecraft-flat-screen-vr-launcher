@@ -2115,6 +2115,9 @@ public final class Home extends Activity {
         worker.submit(()->{
             try(InputStream in=openFileInput("voxy-gles.txt");OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
                 if(out==null)throw new IOException();
+                // Which update this was. Without it, a log of the one before looks the same.
+                try{out.write(("VoxyQuest, updated "+new java.text.SimpleDateFormat("d MMM yyyy, HH:mm",Locale.ROOT).format(new Date(getPackageManager().getPackageInfo(getPackageName(),0).lastUpdateTime))+"\n").getBytes("UTF-8"));}
+                catch(android.content.pm.PackageManager.NameNotFoundException self){}
                 byte[] buf=new byte[4096];int n;
                 while((n=in.read(buf))!=-1)out.write(buf,0,n);
                 // Frame timing and headset hints, and how a mod's connection went. See ModReport.

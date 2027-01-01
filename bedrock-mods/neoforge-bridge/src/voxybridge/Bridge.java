@@ -108,7 +108,14 @@ public final class Bridge {
         return other == null ? null : registry.get(ResourceLocation.withDefaultNamespace(other));
     }
 
+    private static final Map<Item, Item> ITEMS = new ConcurrentHashMap<>();
     static Item item(Item item) {
+        Item known = ITEMS.get(item);
+        if (known == null) ITEMS.put(item, known = likely(item));
+        return known;
+    }
+
+    private static Item likely(Item item) {
         if (item instanceof BlockItem block) return alike(block.getBlock().defaultBlockState()).getBlock().asItem() instanceof Item same && same != Items.AIR ? same : Items.STONE;
         if (item instanceof SwordItem) return Items.IRON_SWORD;
         if (item instanceof PickaxeItem) return Items.IRON_PICKAXE;
