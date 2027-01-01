@@ -53,6 +53,11 @@ final class ReliableMessages extends ChannelInboundHandlerAdapter {
             heard(packet, data);
             if (data != null) {
                 try {
+                    // No world is open, so there is none to show. One that cannot be joined stayed in the list otherwise.
+                    if (data.readableBytes() >= 2 && data.getUnsignedShortLE(data.readerIndex()) == 0 && System.getProperty("voxybridge.world") == null) {
+                        packet.release();
+                        return;
+                    }
                     if (data.readableBytes() >= 2 && data.getUnsignedShortLE(data.readerIndex()) == RELIABLE_MESSAGE) {
                         try {
                             unwrap(context, packet, data);

@@ -29,10 +29,15 @@ final class Opener {
         // A file named always-open in the folder bedrock opens every world by itself.
         if (server != null && !server.isPublished() && game.player != null && opened != server && ++ticks % 40 == 39
             && java.nio.file.Files.exists(game.gameDirectory.toPath().resolve("bedrock/always-open"))) server.publishServer(server.getDefaultGameType(), false, HttpUtil.getAvailablePort());
+        if (server == null && opened != null) {
+            opened = null;
+            System.clearProperty("voxybridge.world");
+        }
         if (server == null || !server.isPublished() || game.player == null) return;
         System.setProperty("voxybridge.world", game.getUser().getName() + "\n" + server.getWorldData().getLevelName() + "\n" + server.getPlayerCount() + "\n" + server.getMaxPlayers());
         if (opened == server) return;
         opened = server;
+        tell("Getting ready for Bedrock players. Stay in the world, this takes up to a minute and may stutter. I will say when they can join.");
         var work = new Thread(() -> {
             try {
                 Translator.open(game.gameDirectory.toPath().toAbsolutePath(), server.getPort(), Opener::tell);

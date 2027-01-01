@@ -39,6 +39,14 @@ final class Looks {
         }
         looks.sounds();
         System.getProperties().put("voxybridge.blocks", Cubes.make(looks.files));
+        Screens.make(looks.files);
+        Moods.make(looks.files);
+        System.getProperties().put("voxybridge.items", game.submit(() -> {
+            try { return Icons.make(looks.files); } catch (Throwable error) { // Items stay the similar ones.
+                System.out.println("Bedrock Bridge: no pictures of items, " + error);
+                return List.of();
+            }
+        }).join());
         if (looks.files.isEmpty()) return List.of();
         var random = UUID.nameUUIDFromBytes((Arrays.hashCode(looks.files.values().stream().mapToInt(Arrays::hashCode).toArray()) + " " + looks.large.keySet().hashCode()).getBytes()).toString();
         looks.json("manifest.json", Map.of("format_version", 2,
@@ -53,11 +61,25 @@ final class Looks {
             out.setLevel(Deflater.NO_COMPRESSION);
             for (var file : looks.large.entrySet()) try (InputStream in = game.getResourceManager().open(file.getValue())) {
                 out.putNextEntry(new ZipEntry(file.getKey()));
-                in.transferTo(out);
+                byte[] sound = in.readAllBytes();
+                out.write(sound, 0, whole(sound));
             }
         }
         return looks.made;
     }
+
+    /** Players get all of the pack before they join. Music of several megabytes therefore ends early, after one of the pages that Ogg files are made of. */
+    private static int whole(byte[] sound) {
+        int end = 0;
+        while (end + 27 <= sound.length && sound[end] == 'O' && sound[end + 1] == 'g' && sound[end + 2] == 'g' && sound[end + 3] == 'S') {
+            int parts = sound[end + 26] & 255, next = end + 27 + parts;
+            for (int part = 0; part < parts && end + 27 + part < sound.length; part++) next += sound[end + 27 + part] & 255;
+            if (next > sound.length || next > LONGEST && end > 0) break;
+            end = next;
+        }
+        return end == 0 ? sound.length : end;
+    }
+    private static final int LONGEST = 1 << 20;
 
     /** Under the names that the game asks for, see Bridge.packet. */
     private void sounds() {
@@ -171,7 +193,9 @@ final class Looks {
         return from.deepCopy();
     }
 
-    private void json(String path, Object content) {
+    private void json(String path, Object content) { json(files, path, content); }
+
+    static void json(Map<String, byte[]> files, String path, Object content) {
         files.put(path, GSON.toJson(content).getBytes(StandardCharsets.UTF_8));
     }
 

@@ -38,6 +38,8 @@ public final class Bridge {
         if (side.isClient()) {
             net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(Opener::screen);
             net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(Opener::tick);
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(Moods::tick);
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(Moods::left);
         }
     }
 
@@ -55,7 +57,7 @@ public final class Bridge {
         return connection != null && !connection.isMemoryConnection() && ChannelAttributes.getConnectionType(connection) == ConnectionType.OTHER;
     }
 
-    private static boolean modded(ResourceLocation id) {
+    static boolean modded(ResourceLocation id) {
         return id != null && !id.getNamespace().equals("minecraft");
     }
 
@@ -106,7 +108,7 @@ public final class Bridge {
         return other == null ? null : registry.get(ResourceLocation.withDefaultNamespace(other));
     }
 
-    private static Item item(Item item) {
+    static Item item(Item item) {
         if (item instanceof BlockItem block) return alike(block.getBlock().defaultBlockState()).getBlock().asItem() instanceof Item same && same != Items.AIR ? same : Items.STONE;
         if (item instanceof SwordItem) return Items.IRON_SWORD;
         if (item instanceof PickaxeItem) return Items.IRON_PICKAXE;
@@ -114,7 +116,7 @@ public final class Bridge {
         if (item instanceof ArmorItem armor) return switch (armor.getType()) {
             case HELMET -> Items.IRON_HELMET; case CHESTPLATE -> Items.IRON_CHESTPLATE; case LEGGINGS -> Items.IRON_LEGGINGS; default -> Items.IRON_BOOTS;
         };
-        return Items.PAPER;
+        return item.components().has(net.minecraft.core.component.DataComponents.FOOD) ? Items.BREAD : Items.PAPER;
     }
 
     private static EntityType<?> entity(EntityType<?> type) {
@@ -123,20 +125,24 @@ public final class Bridge {
         return EntityType.ZOMBIE;
     }
 
+    public static ItemStack stack(ItemStack stack) { return Icons.plain(stack); }
+
     public static BlockState state(BlockState state) {
         return modded(BuiltInRegistries.BLOCK.getKey(state.getBlock())) ? BLOCKS.computeIfAbsent(state, Bridge::similar) : state;
     }
 
-    private static volatile Map<Block, BlockState> carriers = Map.of();
+    /** What each state of a block with its own look travels as. */
+    private static volatile Map<Block, java.util.function.UnaryOperator<BlockState>> carriers = Map.of();
 
-    static void carry(Map<Block, BlockState> all) {
+    static void carry(Map<Block, java.util.function.UnaryOperator<BlockState>> all) {
         carriers = all;
         BLOCKS.clear();
     }
 
     private static BlockState similar(BlockState state) {
-        BlockState carrier = carriers.get(state.getBlock());
-        return carrier != null ? carrier : alike(state);
+        var carrier = carriers.get(state.getBlock());
+        BlockState own = carrier == null ? null : carrier.apply(state);
+        return own != null ? own : alike(state);
     }
 
     private static BlockState alike(BlockState state) {
@@ -170,6 +176,13 @@ public final class Bridge {
         try { return state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).col; } catch (RuntimeException needsWorld) { return 0x707070; }
     }
 
+    /** Another block in the same state, as far as it has the same properties. */
+    static BlockState as(Block block, BlockState state) {
+        BlockState like = block.defaultBlockState();
+        for (Property<?> property : state.getProperties()) like = copy(like, state, property);
+        return like;
+    }
+
     private static <T extends Comparable<T>> BlockState copy(BlockState to, BlockState from, Property<T> property) {
         return to.hasProperty(property) ? to.setValue(property, from.getValue(property)) : to;
     }
@@ -183,10 +196,14 @@ public final class Bridge {
                 for (Packet<?> one : bundle.subPackets()) { Packet<?> clean = packet(listener, one); if (clean != null) inside.add(clean); }
                 return new ClientboundBundlePacket(inside);
             }
-            case ClientboundCustomPayloadPacket payload -> { return modded(payload.payload().type().id()) && !listener.hasChannel(payload.payload().type()) ? null : packet; }
+            case ClientboundCustomPayloadPacket payload -> {
+                if (!modded(payload.payload().type().id()) || listener.hasChannel(payload.payload().type())) return packet;
+                if (listener instanceof ServerGamePacketListenerImpl game) Screens.told(game.player, payload.payload());
+                return null;
+            }
             case ClientboundAddEntityPacket add -> {
                 var type = BuiltInRegistries.ENTITY_TYPE.getKey(add.getType());
-                if (!modded(type)) return packet;
+                if (!modded(type)) { REAL.remove(add.getId()); return packet; }
                 if (!DefaultLiving.is(add.getType())) return null;
                 REAL.put(add.getId(), type.toString());
                 return packet;
@@ -194,7 +211,9 @@ public final class Bridge {
             case ClientboundSetEntityDataPacket data when listener instanceof ServerGamePacketListenerImpl game -> {
                 Entity entity = game.player.level().getEntity(data.id());
                 // A player has 20 in Minecraft itself, and mods add to that.
-                int last = !modded(entity) ? entity instanceof net.minecraft.world.entity.player.Player ? 20 : 255 : entity instanceof LivingEntity ? 14 : 7;
+                // It may have told of itself before it is in the world.
+                boolean known = modded(entity) || entity == null && REAL.containsKey(data.id());
+                int last = !known ? entity instanceof net.minecraft.world.entity.player.Player ? 20 : 255 : entity == null || entity instanceof LivingEntity ? 14 : 7;
                 var kept = data.packedItems().stream().filter(value -> value.id() <= last && net.minecraft.network.syncher.EntityDataSerializers.getSerializedId(value.serializer()) < 31).toList();
                 return kept.size() == data.packedItems().size() ? packet : new ClientboundSetEntityDataPacket(data.id(), kept);
             }

@@ -42,6 +42,7 @@ public final class Lan implements Extension {
             // By default only 2048 bytes of a message are read, and the join of a console is longer.
             search.config().setRecvByteBufAllocator(new io.netty.channel.FixedRecvByteBufAllocator(65535));
             search.pipeline().addFirst(new ReliableMessages(id));
+            group.scheduleAtFixedRate(this::fog, 1, 1, java.util.concurrent.TimeUnit.SECONDS);
             System.setProperty("voxybridge.state", "ready");
         } catch (Throwable error) {
             logger().error("Could not show this world to Bedrock players", error);
@@ -69,19 +70,26 @@ public final class Lan implements Extension {
     @Subscribe
     public void blocks(org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomBlocksEvent event) {
         if (!(System.getProperties().get("voxybridge.blocks") instanceof java.util.List<?> blocks)) return;
-        String[] faces = {"up", "down", "north", "south", "east", "west"};
         for (Object each : blocks) {
             var block = (String[]) each;
             boolean cube = block[2].equals("cube");
             var parts = org.geysermc.geyser.api.block.custom.component.CustomBlockComponents.builder()
-                .geometry(org.geysermc.geyser.api.block.custom.component.GeometryComponent.builder().identifier(cube ? "minecraft:geometry.full_block" : "minecraft:geometry.cross").build())
-                .lightEmission(Integer.parseInt(block[15]));
+                .geometry(org.geysermc.geyser.api.block.custom.component.GeometryComponent.builder().identifier(cube ? "minecraft:geometry.full_block" : block[2].equals("cross") ? "minecraft:geometry.cross" : block[2]).build())
+                .lightEmission(Integer.parseInt(block[3]));
+            int x = Integer.parseInt(block[4]), y = Integer.parseInt(block[5]);
+            if (x != 0 || y != 0) parts.transformation(new org.geysermc.geyser.api.block.custom.component.TransformationComponent(x, y, 0));
             if (block[0].startsWith("minecraft:tripwire")) parts.collisionBoxes(org.geysermc.geyser.api.block.custom.component.BoxComponent.emptyBox());
-            for (int face = 0; face < (cube ? 6 : 1); face++) {
-                boolean holes = block[4 + face * 2].equals("1");
-                var look = org.geysermc.geyser.api.block.custom.component.MaterialInstance.builder().texture(block[3 + face * 2]).renderMethod(holes ? "alpha_test" : "opaque").faceDimming(cube).build();
-                parts.materialInstance(cube ? faces[face] : "*", look);
-                if (face == 0 && cube) parts.materialInstance("*", look);
+            else if (!block[6].isEmpty()) {
+                var box = new float[6];
+                for (int at = 0; at < 6; at++) box[at] = Float.parseFloat(block[6].split(" ")[at]);
+                var whole = new org.geysermc.geyser.api.block.custom.component.BoxComponent(box[0], box[1], box[2], box[3], box[4], box[5]);
+                parts.collisionBoxes(whole);
+                parts.selectionBox(whole);
+            }
+            for (int part = 7; part < block.length; part += 3) {
+                var look = org.geysermc.geyser.api.block.custom.component.MaterialInstance.builder().texture(block[part + 1]).renderMethod(block[part + 2].equals("1") ? "alpha_test" : "opaque").faceDimming(cube).build();
+                parts.materialInstance(block[part], look);
+                if (part == 7 && cube) parts.materialInstance("*", look);
             }
             try {
                 var data = org.geysermc.geyser.api.block.custom.CustomBlockData.builder().name(block[1]).includedInCreativeInventory(false).components(parts.build()).build();
@@ -92,6 +100,35 @@ public final class Lan implements Extension {
             }
         }
     }
+
+    /** Items of mods travel as a similar one with a number in it, see Icons in the mod. */
+    @Subscribe
+    public void items(org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomItemsEvent event) {
+        if (!(System.getProperties().get("voxybridge.items") instanceof java.util.List<?> items)) return;
+        for (Object each : items) {
+            var item = (String[]) each;
+            try {
+                var like = org.geysermc.geyser.api.util.Identifier.of(item[0]);
+                event.register(like, org.geysermc.geyser.api.item.custom.v2.CustomItemDefinition.builder(org.geysermc.geyser.api.util.Identifier.of("voxy", item[2]), like).displayName(item[4])
+                    .predicate(org.geysermc.geyser.api.predicate.item.ItemRangeDispatchPredicate.legacyCustomModelData(Integer.parseInt(item[1])))
+                    .bedrockOptions(org.geysermc.geyser.api.item.custom.v2.CustomItemBedrockOptions.builder().icon(item[3]).displayHandheld(item[5].equals("1")).allowOffhand(true)).build());
+            } catch (RuntimeException refused) {
+                logger().warning("No item " + item[2] + ", " + refused);
+            }
+        }
+    }
+
+    /** Players see the fog of the biome of a mod they are in, see Moods in the mod. */
+    private void fog() {
+        if (!(System.getProperties().get("voxybridge.fog") instanceof java.util.Map<?, ?> now)) return;
+        for (var player : geyserApi().onlineConnections()) try {
+            String fog = (String) now.get(player.javaUsername()), last = fogs.get(player);
+            if (java.util.Objects.equals(fog, last)) continue;
+            if (last != null) player.camera().removeFog(last);
+            if (fog != null) { player.camera().sendFog(fog); fogs.put(player, fog); } else fogs.remove(player);
+        } catch (RuntimeException leaving) { }
+    }
+    private final java.util.Map<Object, String> fogs = new java.util.WeakHashMap<>();
 
     /** The translator only knows the similar creature of Minecraft. The mod in the game tells what it really is. */
     @Subscribe

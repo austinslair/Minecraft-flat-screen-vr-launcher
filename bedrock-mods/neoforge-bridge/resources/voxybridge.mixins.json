@@ -1,1 +1,1 @@
-{"required":true,"package":"voxybridge.mixin","compatibilityLevel":"JAVA_21","mixins":["Negotiation","Sending","Writing","Chunks","States","Things","Login","Words"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"voxybridge.mixin","compatibilityLevel":"JAVA_21","mixins":["Negotiation","Sending","Writing","Chunks","States","Things","Login","Words","Stacks"],"injectors":{"defaultRequire":1}}
