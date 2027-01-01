@@ -193,10 +193,12 @@ public final class Home extends Activity {
         String name=title(v),loader=Mods.loaderName(target(v));
         return loader.equals("Fabric") || name.contains(loader)?name:name+" · "+loader;
     }
-    private boolean used(String v){
-        File game=game(v);
-        return prefs.contains("played."+v) || prefs.contains("label."+v) || worlds(v).length>0 || Mods.files(new File(game,"mods"),".jar")>0
-            || Mods.files(new File(game,"resourcepacks"),".zip")>0 || new File(game,"voxyquest-loader").isFile();
+    private boolean used(String v){return prefs.contains("played."+v) || prefs.contains("label."+v) || holds(game(v),3);}
+    /** Anything of the player's, also a mod that is turned off. Empty folders are made along the way. */
+    private static boolean holds(File folder,int deep){
+        File[] inside=folder.listFiles();
+        if(inside!=null) for(File f:inside) if(f.isFile() || deep>0 && holds(f,deep-1)) return true;
+        return false;
     }
     /** The chosen one is always one that is there. */
     private void fallBack(){
@@ -296,6 +298,7 @@ public final class Home extends Activity {
         });
     }
     private void library(LinearLayout body){
+        fallBack();
         FrameLayout hero=new FrameLayout(this);
         hero.addView(new Ui.Banner(this,art),new FrameLayout.LayoutParams(-1,-1));
         LinearLayout front=roomy?Ui.row(this):Ui.column(this);
