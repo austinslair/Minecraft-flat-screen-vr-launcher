@@ -29,6 +29,7 @@ final class Translator {
         if (!Files.exists(proxy) || !Files.exists(plugins.resolve("Geyser.jar"))) tell.accept("Getting Geyser and ViaProxy, about 100 MB. This is only needed once.");
         get(VIAPROXY, VIAPROXY_SUM, proxy);
         get(GEYSER, GEYSER_SUM, plugins.resolve("Geyser.jar"));
+        Extensions.copy(game.resolve("mods"), extensions);
         try (InputStream own = Translator.class.getResourceAsStream("/voxylan.jar")) {
             Files.copy(own, extensions.resolve("voxylan.jar"), StandardCopyOption.REPLACE_EXISTING);
         }
@@ -65,6 +66,12 @@ final class Translator {
         Class<?> main = loader.loadClass("net.raphimc.viaproxy.ViaProxy");
         PrintStream out = System.out, err = System.err;
         // Where ViaProxy keeps its files. It only asks for this while it starts.
+        // Its own settings also write down every packet.
+        Path logs = folder.resolve("log4j2.xml");
+        Files.writeString(logs, "<Configuration><Appenders><RollingRandomAccessFile name=\"F\" fileName=\"" + folder.resolve("logs/latest.log") + "\" filePattern=\"" + folder.resolve("logs/old-%i.log")
+            + "\"><PatternLayout pattern=\"[%d{HH:mm:ss}] [%t/%level] (%logger{1}) %msg{nolookups}%n\"/><Policies><OnStartupTriggeringPolicy/><SizeBasedTriggeringPolicy size=\"2MB\"/></Policies><DefaultRolloverStrategy max=\"1\"/>"
+            + "</RollingRandomAccessFile></Appenders><Loggers><Root level=\"info\"><AppenderRef ref=\"F\"/></Root></Loggers></Configuration>");
+        String usual = System.setProperty("log4j2.configurationFile", logs.toUri().toString());
         String here = System.setProperty("user.dir", folder.toString());
         var failed = new Throwable[1];
         // Its start does not return.
@@ -89,6 +96,7 @@ final class Translator {
             }
         } finally {
             System.setProperty("user.dir", here);
+            if (usual == null) System.clearProperty("log4j2.configurationFile"); else System.setProperty("log4j2.configurationFile", usual);
             System.setOut(out);
             System.setErr(err);
         }

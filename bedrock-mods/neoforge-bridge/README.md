@@ -11,3 +11,5 @@ What Bedrock players get of a mod:
 - Not its screens, effects on the picture, or particles
 
 Tried on a PC with The Broken Script 2.0.5 and a Bedrock test player. `build.sh` builds it.
+
+Extensions of Geyser in the mods folder are loaded too, such as PoseLink, and can speak to mods like Vivecraft.

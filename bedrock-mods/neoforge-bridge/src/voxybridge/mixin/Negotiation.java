@@ -8,7 +8,7 @@ abstract class Negotiation {
     // Geyser tells about channels of its own, which NeoForge would disconnect it for.
     @Inject(method="handleModdedPayload(Lnet/minecraft/network/protocol/common/ServerCommonPacketListener;Lnet/minecraft/network/protocol/common/ServerboundCustomPayloadPacket;)V",at=@At("HEAD"),cancellable=true)
     private static void voxybridge$ignore(net.minecraft.network.protocol.common.ServerCommonPacketListener listener,net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket packet,org.spongepowered.asm.mixin.injection.callback.CallbackInfo info){
-        if(voxybridge.Bridge.plain(listener.getConnection())) info.cancel();
+        if(voxybridge.Bridge.plain(listener.getConnection())){info.cancel();voxybridge.Bridge.received(listener,packet.payload());}
     }
     // For them NeoForge negotiates once more when the world is entered.
     @Redirect(method="initializeNeoForgeConnection(Lnet/minecraft/network/protocol/configuration/ServerConfigurationPacketListener;Ljava/util/Map;)V",at=@At(value="INVOKE",target="Lnet/neoforged/neoforge/network/negotiation/NegotiationResult;success()Z"))

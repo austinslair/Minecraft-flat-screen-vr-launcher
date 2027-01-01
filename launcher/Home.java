@@ -2066,6 +2066,23 @@ public final class Home extends Activity {
         out.write("\nSound, Essential's connection, and worlds that did not open\n".getBytes("UTF-8"));
         for(String line:said) out.write((line+"\n").getBytes("UTF-8"));
     }
+    /** From the game's own log, and from the translator that the mod Bedrock Bridge runs beside older versions. */
+    private void bedrock(OutputStream out) throws IOException {
+        File apart=null;
+        File[] games=new File(getFilesDir(),"instances").listFiles();
+        if(games!=null) for(File game:games){
+            File log=new File(game,"bedrock/logs/latest.log");
+            if(log.isFile() && (apart==null || log.lastModified()>apart.lastModified())) apart=log;
+        }
+        for(File file:new File[]{newest("logs/latest.log"),apart}){
+            if(file==null) continue;
+            List<String> said;
+            try(BufferedReader log=new BufferedReader(new InputStreamReader(new FileInputStream(file),"UTF-8"))){said=ModReport.bedrock(log);}
+            if(said.isEmpty()) continue;
+            out.write((file==apart?"\nBedrock players, by the translator\n":"\nBedrock players\n").getBytes("UTF-8"));
+            for(String line:said) out.write((line+"\n").getBytes("UTF-8"));
+        }
+    }
     private File newest(String name){
         File file=null;
         for(String v:VERSIONS) for(String loader:Mods.LOADERS) if(Mods.loads(v,loader)){
@@ -2113,6 +2130,7 @@ public final class Home extends Activity {
                 append(out,"openal.log","Sound device");
                 append(out,"openxr.log","Headset OpenXR check");
                 friends(out);
+                bedrock(out);
                 runOnUiThread(()->notifyUser("Session report saved."));
             }catch(Exception e){runOnUiThread(()->notifyUser("Could not save the report."));}
         });

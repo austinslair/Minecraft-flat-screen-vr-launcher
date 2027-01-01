@@ -34,6 +34,41 @@ final class ModReport {
             .replaceAll("(?:/data/|\\bsaves/|\\./).*","<file>") // It may hold the name of a world.
             .replaceAll("[A-Za-z0-9_+/=-]{28,}","<long>");
     }
+    private static final Pattern BEDROCK_THREAD=Pattern.compile("NetherNet|Geyser|Open to Bedrock|ViaProxy|clientNetworkSession|Netty .*(?:Client|Server Child) IO");
+    private static final Pattern BEDROCK=Pattern.compile("Geyser|NetherNet|Bedrock|juice|rtc::|libdatachannel|Floodgate");
+    private static final Pattern BEDROCK_LINE=Pattern.compile("^(\\[[\\d:.]+\\]) \\[([^\\]]{1,80})/([A-Z]+)\\](?: [(\\[][^)\\]]{0,80}[)\\]])?:? (.*)$");
+    /** How Bedrock players got on, as Geyser tells it. Which home network an address is in stays, as both sides need the same. */
+    static List<String> bedrock(BufferedReader log) throws IOException {
+        ArrayDeque<String> found=new ArrayDeque<>();
+        String line,last=null;
+        int causes=0;
+        while((line=log.readLine())!=null){
+            line=line.replaceAll("\u001b\\[[0-9;]*m","");
+            Matcher start=BEDROCK_LINE.matcher(line);
+            if(start.find()){
+                causes=0;
+                String words=start.group(4);
+                if(words.contains("[CHAT]") || words.startsWith("<") || !BEDROCK_THREAD.matcher(start.group(2)).find() && !BEDROCK.matcher(words).find()) continue;
+                if(start.group(2).startsWith("Server thread") || words.startsWith("System chat") || words.startsWith("Missing ") || words.startsWith("Registered ") || words.startsWith("****") || words.contains("Could not find parent model") || words.contains("Converting pack")) continue;
+                causes=4;
+                line=start.group(1)+" "+start.group(3)+": "+words;
+            }else if(causes==0 || !CAUSE.matcher(line).matches()) continue;
+            else{causes--;line="    "+line;}
+            line=clean(line
+                .replaceAll("\\b(192\\.168|10\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01]))\\.(\\d{1,3})\\.\\d{1,3}\\b","home network $1_$2")
+                .replaceAll("(?:Showing \".*\"|\\.\\S+\\[/)","Showing the world")
+                .replaceAll("(?i)(username |logged in as:? |players?:? named? )[^()]{1,40}","$1<name> ")
+                .replaceAll("(ERROR|INFO|WARN): .{1,40}? (\\(logged in as|has (?:dis)?connected|joined|left)","$1: <name> $2")
+                .replaceAll("\\| [^ |)]{1,40}\\)","| <name>)"));
+            if(line.length()>300) line=line.substring(0,300);
+            String said=line.replaceFirst("^\\[[^\\]]*\\] ","");
+            if(said.equals(last)) continue;
+            last=said;
+            found.add(line);
+            if(found.size()>120) found.remove();
+        }
+        return new ArrayList<>(found);
+    }
     /** Reads the end of the game's log. Returns nothing when all went well. */
     static List<String> read(BufferedReader log) throws IOException {
         ArrayDeque<String> found=new ArrayDeque<>();

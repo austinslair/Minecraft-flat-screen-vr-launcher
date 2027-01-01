@@ -57,8 +57,32 @@ public final class Bridge {
         return id != null && !id.getNamespace().equals("minecraft");
     }
 
+    /** Mods may add to Minecraft's ten kinds of sound, up to voices. */
+    private static net.minecraft.sounds.SoundSource source(net.minecraft.sounds.SoundSource source) {
+        return source.ordinal() > net.minecraft.sounds.SoundSource.VOICE.ordinal() ? net.minecraft.sounds.SoundSource.MASTER : source;
+    }
+
+    /** By its name, as its number means nothing without the mod. */
+    private static Holder<net.minecraft.sounds.SoundEvent> named(Holder<net.minecraft.sounds.SoundEvent> sound) {
+        return modded(sound.value().getLocation()) ? Holder.direct(sound.value()) : sound;
+    }
+
     private static boolean modded(Entity entity) {
         return entity != null && modded(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()));
+    }
+
+    /** Extensions of Geyser may speak to a mod, as PoseLink does to Vivecraft. NeoForge only listens to players with the mod. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static void received(net.minecraft.network.protocol.common.ServerCommonPacketListener listener, net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+        try {
+            var field = net.neoforged.neoforge.network.registration.NetworkRegistry.class.getDeclaredField("PAYLOAD_REGISTRATIONS");
+            field.setAccessible(true);
+            var known = ((Map<?, Map<?, ?>>) field.get(null)).get(listener.protocol());
+            if (known == null || !(known.get(payload.type().id()) instanceof net.neoforged.neoforge.network.registration.PayloadRegistration one)) return;
+            one.handler().handle(payload, new net.neoforged.neoforge.network.handling.ServerPayloadContext(listener, payload.type().id()));
+        } catch (ReflectiveOperationException | RuntimeException refused) {
+            System.out.println("Bedrock Bridge: a message for " + payload.type().id() + " was not understood, " + refused);
+        }
     }
 
     /** What a thing of a mod is sent as, or null to leave it. */
@@ -155,17 +179,19 @@ public final class Bridge {
             }
             case ClientboundSetEntityDataPacket data when listener instanceof ServerGamePacketListenerImpl game -> {
                 Entity entity = game.player.level().getEntity(data.id());
-                int last = !modded(entity) ? 255 : entity instanceof LivingEntity ? 14 : 7;
+                // A player has 20 in Minecraft itself, and mods add to that.
+                int last = !modded(entity) ? entity instanceof net.minecraft.world.entity.player.Player ? 20 : 255 : entity instanceof LivingEntity ? 14 : 7;
                 var kept = data.packedItems().stream().filter(value -> value.id() <= last && net.minecraft.network.syncher.EntityDataSerializers.getSerializedId(value.serializer()) < 31).toList();
                 return kept.size() == data.packedItems().size() ? packet : new ClientboundSetEntityDataPacket(data.id(), kept);
             }
             case ClientboundUpdateRecipesPacket recipes -> {
                 return new ClientboundUpdateRecipesPacket(recipes.getRecipes().stream().filter(one -> !modded(one.id()) && !modded(BuiltInRegistries.RECIPE_SERIALIZER.getKey(one.value().getSerializer()))).toList());
             }
-            case ClientboundSoundPacket sound when modded(sound.getSound().value().getLocation()) -> { return new ClientboundSoundPacket(Holder.direct(sound.getSound().value()), sound.getSource(), sound.getX(), sound.getY(), sound.getZ(), sound.getVolume(), sound.getPitch(), sound.getSeed()); }
-            case ClientboundSoundEntityPacket sound when modded(sound.getSound().value().getLocation()) && listener instanceof ServerGamePacketListenerImpl game && game.player.level().getEntity(sound.getId()) instanceof Entity source -> {
-                return new ClientboundSoundEntityPacket(Holder.direct(sound.getSound().value()), sound.getSource(), source, sound.getVolume(), sound.getPitch(), sound.getSeed());
+            case ClientboundSoundPacket sound when modded(sound.getSound().value().getLocation()) || sound.getSource() != source(sound.getSource()) -> { return new ClientboundSoundPacket(named(sound.getSound()), source(sound.getSource()), sound.getX(), sound.getY(), sound.getZ(), sound.getVolume(), sound.getPitch(), sound.getSeed()); }
+            case ClientboundSoundEntityPacket sound when (modded(sound.getSound().value().getLocation()) || sound.getSource() != source(sound.getSource())) && listener instanceof ServerGamePacketListenerImpl game && game.player.level().getEntity(sound.getId()) instanceof Entity from -> {
+                return new ClientboundSoundEntityPacket(named(sound.getSound()), source(sound.getSource()), from, sound.getVolume(), sound.getPitch(), sound.getSeed());
             }
+            case ClientboundStopSoundPacket stop when stop.getSource() != null && stop.getSource() != source(stop.getSource()) -> { return new ClientboundStopSoundPacket(stop.getName(), source(stop.getSource())); }
             case ClientboundLevelParticlesPacket particles -> { return modded(BuiltInRegistries.PARTICLE_TYPE.getKey(particles.getParticle().getType())) ? null : packet; }
             case ClientboundUpdateMobEffectPacket effect -> { return modded(effect.getEffect().unwrapKey().map(key -> key.location()).orElse(null)) ? null : packet; }
             case ClientboundRemoveMobEffectPacket effect -> { return modded(effect.effect().unwrapKey().map(key -> key.location()).orElse(null)) ? null : packet; }
