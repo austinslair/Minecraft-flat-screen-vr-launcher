@@ -38,6 +38,7 @@ final class Looks {
             }).join();
         }
         looks.sounds();
+        System.getProperties().put("voxybridge.blocks", Cubes.make(looks.files));
         if (looks.files.isEmpty()) return List.of();
         var random = UUID.nameUUIDFromBytes((Arrays.hashCode(looks.files.values().stream().mapToInt(Arrays::hashCode).toArray()) + " " + looks.large.keySet().hashCode()).getBytes()).toString();
         looks.json("manifest.json", Map.of("format_version", 2,

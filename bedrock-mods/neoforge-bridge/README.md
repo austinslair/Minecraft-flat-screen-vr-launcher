@@ -7,7 +7,8 @@ The first time it gets Geyser and ViaProxy from their makers, about 100 MB. Both
 What Bedrock players get of a mod:
 
 - Creatures with their own shape, picture, one animation for standing and one for walking, and all sounds
-- Blocks and items as the most similar ones of Minecraft
+- Blocks that are a whole cube or a plant with their own pictures. Others, such as stairs, and items as the most similar ones of Minecraft
+- All its dimensions
 - Not its screens, effects on the picture, or particles
 
 Tried on a PC with The Broken Script 2.0.5 and a Bedrock test player. `build.sh` builds it.

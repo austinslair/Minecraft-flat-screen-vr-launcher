@@ -956,7 +956,7 @@ if [[ $part == neoforge ]]; then
   for wait in {1..120}; do
     sleep 2
     game "cat logs/latest.log" > bridge.log
-    if grep -q "Bedrock players" bridge.log; then break; fi
+    if grep -Eq "can now join|cannot join" bridge.log; then break; fi
   done
   adb exec-out screencap -p > bridge-world.png
   adb shell dumpsys meminfo dev.voxyquest.voxygles:openjdk | grep -E "TOTAL" | head -2 || true

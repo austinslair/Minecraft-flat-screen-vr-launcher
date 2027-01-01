@@ -105,7 +105,7 @@ public final class Bridge {
     }
 
     private static Item item(Item item) {
-        if (item instanceof BlockItem block) return state(block.getBlock().defaultBlockState()).getBlock().asItem() instanceof Item same && same != Items.AIR ? same : Items.STONE;
+        if (item instanceof BlockItem block) return alike(block.getBlock().defaultBlockState()).getBlock().asItem() instanceof Item same && same != Items.AIR ? same : Items.STONE;
         if (item instanceof SwordItem) return Items.IRON_SWORD;
         if (item instanceof PickaxeItem) return Items.IRON_PICKAXE;
         if (item instanceof AxeItem) return Items.IRON_AXE;
@@ -125,7 +125,19 @@ public final class Bridge {
         return modded(BuiltInRegistries.BLOCK.getKey(state.getBlock())) ? BLOCKS.computeIfAbsent(state, Bridge::similar) : state;
     }
 
+    private static volatile Map<Block, BlockState> carriers = Map.of();
+
+    static void carry(Map<Block, BlockState> all) {
+        carriers = all;
+        BLOCKS.clear();
+    }
+
     private static BlockState similar(BlockState state) {
+        BlockState carrier = carriers.get(state.getBlock());
+        return carrier != null ? carrier : alike(state);
+    }
+
+    private static BlockState alike(BlockState state) {
         if (state.isAir()) return Blocks.AIR.defaultBlockState();
         if (!state.getFluidState().isEmpty() && state.getBlock() instanceof LiquidBlock) return Blocks.WATER.defaultBlockState();
         int color = color(state);
