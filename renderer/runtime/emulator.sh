@@ -267,10 +267,10 @@ tap_label "New instance"
 tap_label NeoForge
 sleep 1; snapshot
 adb exec-out screencap -p > custom-new.png
-grep -q 'text="Minecraft 1.21.1"' screen.xml
+grep -q 'text="Minecraft 1.21.5"' screen.xml
 tap_label Create
 sleep 1; snapshot
-grep -q 'text="NeoForge 1.21.1' screen.xml
+grep -q 'text="NeoForge 1.21.5' screen.xml
 adb exec-out screencap -p > custom-made.png
 echo "Launcher verified."
 exit 0
