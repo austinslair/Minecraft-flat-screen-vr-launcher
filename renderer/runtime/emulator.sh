@@ -774,7 +774,7 @@ if [[ $part == previous ]]; then
   grep -q "File test tiny: voxytone.mp3, $size bytes" files.log
   snapshot
 fi
-read -r px py < <(python3 renderer/client/tap.py $(if [[ $part == neoforge ]]; then echo higher; else echo world; fi))
+read -r px py < <(python3 renderer/client/tap.py $(if [[ $part == neoforge || $part == neoforge21 ]]; then echo higher; else echo world; fi))
 # With a mouse this time.
 adb shell input mouse tap "$px" "$py"
 for wait in {1..150}; do
