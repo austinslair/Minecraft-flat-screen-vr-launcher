@@ -20,11 +20,19 @@
                          target.visitEnd();
                          return null;
                      }
-@@ -310,6 +312,61 @@
+@@ -310,6 +312,91 @@
          },0);
          return writer.toByteArray();
      }
 +    private static final String QUADS="dev/voxyquest/vivecraft/QuestQuads",QUAD="Lnet/minecraft/client/resources/model/geometry/BakedQuad;";
++    private static void count(MethodVisitor out,String name){
++        out.visitVarInsn(Opcodes.ALOAD,0);
++        out.visitInsn(Opcodes.DUP);
++        out.visitFieldInsn(Opcodes.GETFIELD,name,"vertices","I");
++        out.visitInsn(Opcodes.ICONST_4);
++        out.visitInsn(Opcodes.IADD);
++        out.visitFieldInsn(Opcodes.PUTFIELD,name,"vertices","I");
++    }
 +    /** Shaders are read as they are written, and blocks have plain corners. See VoxyDevice.compile and QuestQuads. */
 +    private static byte[] ours(byte[] bytes,String name){
 +        var reader=new ClassReader(bytes);
@@ -35,10 +43,12 @@
 +                var out=super.visitMethod(flags,method,desc,sig,errors);
 +                boolean compile=method.equals("compilePipeline") && desc.endsWith("ShaderSource;)Lcom/mojang/renderpearl/api/pipeline/CompiledRenderPipeline$Pending;");
 +                boolean add=method.equals("addQuad") && desc.equals("("+QUAD+"FFFIIJ)V");
++                // Fabric API brings a writer of its own, for the blocks of mods. Every block goes through it.
++                boolean mod=method.equals("addQuad") && desc.endsWith("/mesh/QuadView;FFFIIJ)V");
 +                boolean side=method.equals("vertexBufferFaceSize"),none=method.equals("vertexBufferBakedFaceSize"); // How many bytes.
 +                boolean middles=method.equals("decodeQuadCentroidsFromPerFaceData");
-+                if(!compile && !add && !middles && !side && !none) return out;
-+                found[0]++;
++                if(!compile && !add && !mod && !middles && !side && !none) return out;
++                if(!mod) found[0]++;
 +                out.visitCode();
 +                if(side || none){
 +                    out.visitIntInsn(Opcodes.BIPUSH,side?112:0);
@@ -47,13 +57,33 @@
 +                    for(int i=1;i<4;i++) out.visitVarInsn(Opcodes.ALOAD,i);
 +                    out.visitMethodInsn(Opcodes.INVOKESTATIC,"VoxyDevice","compile",desc,false);
 +                    out.visitInsn(Opcodes.ARETURN);
-+                }else if(add){
++                }else if(mod){
++                    count(out,name);
 +                    out.visitVarInsn(Opcodes.ALOAD,0);
-+                    out.visitInsn(Opcodes.DUP);
-+                    out.visitFieldInsn(Opcodes.GETFIELD,name,"vertices","I");
-+                    out.visitInsn(Opcodes.ICONST_4);
-+                    out.visitInsn(Opcodes.IADD);
-+                    out.visitFieldInsn(Opcodes.PUTFIELD,name,"vertices","I");
++                    out.visitFieldInsn(Opcodes.GETFIELD,name,"buffer","Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;");
++                    out.visitMethodInsn(Opcodes.INVOKESTATIC,QUADS,"room","(Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;)J",false);
++                    out.visitVarInsn(Opcodes.LSTORE,9);
++                    String view=Type.getArgumentTypes(desc)[0].getInternalName();
++                    for(int i=0;i<4;i++){
++                        out.visitVarInsn(Opcodes.LLOAD,9);
++                        out.visitIntInsn(Opcodes.BIPUSH,i);
++                        for(String part:new String[]{"x","y","z","u","v","color"}){
++                            out.visitVarInsn(Opcodes.ALOAD,1);
++                            out.visitIntInsn(Opcodes.BIPUSH,i);
++                            out.visitMethodInsn(Opcodes.INVOKEINTERFACE,view,part,part.equals("color")?"(I)I":"(I)F",true);
++                            int at="xyz".indexOf(part);
++                            if(at<0) continue;
++                            out.visitVarInsn(Opcodes.FLOAD,2+at);
++                            out.visitInsn(Opcodes.FADD);
++                        }
++                        out.visitVarInsn(Opcodes.ILOAD,5);
++                        out.visitVarInsn(Opcodes.ILOAD,6);
++                        out.visitVarInsn(Opcodes.LLOAD,7);
++                        out.visitMethodInsn(Opcodes.INVOKESTATIC,QUADS,"corner","(JIFFFFFIIIJ)V",false);
++                    }
++                    out.visitInsn(Opcodes.RETURN);
++                }else if(add){
++                    count(out,name);
 +                    out.visitVarInsn(Opcodes.ALOAD,0);
 +                    out.visitFieldInsn(Opcodes.GETFIELD,name,"buffer","Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;");
 +                    out.visitVarInsn(Opcodes.ALOAD,1);
@@ -71,7 +101,7 @@
 +                    out.visitMethodInsn(Opcodes.INVOKESTATIC,QUADS,"middles","(Ljava/nio/ByteBuffer;ILcom/mojang/blaze3d/vertex/CompactVectorArray;I)V",false);
 +                    out.visitInsn(Opcodes.RETURN);
 +                }
-+                out.visitMaxs(10,Type.getArgumentsAndReturnSizes(desc)>>2);
++                out.visitMaxs(16,(Type.getArgumentsAndReturnSizes(desc)>>2)+2);
 +                out.visitEnd();
 +                return null;
 +            }

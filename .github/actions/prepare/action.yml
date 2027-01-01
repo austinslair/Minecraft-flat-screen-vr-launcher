@@ -1,0 +1,81 @@
+name: What the app and its tests are built with
+description: Java, the game to compile against, and the native libraries, which are kept between builds.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        # The last one is the default.
+        java-version: |
+          25
+          21
+    - name: Verify official demo dependencies
+      shell: bash
+      run: python3 renderer/runtime/prepare.py build/client "$ABI" client
+    - name: Inspect graphics contracts before compiling the Android device
+      shell: bash
+      run: bash renderer/client/contracts.sh build/client/client.jar
+    - uses: actions/cache@v4
+      id: audio
+      with:
+        path: ${{ runner.temp }}/audio-${{ env.ABI }}
+        key: android-audio-${{ env.ABI }}-${{ hashFiles('renderer/client/audio.sh') }}
+    - name: Build OpenAL Soft with the Android OpenSL audio backend
+      if: steps.audio.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/audio-$ABI"
+        bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
+    - uses: actions/cache@v4
+      id: fonts
+      with:
+        path: ${{ runner.temp }}/fonts-${{ env.ABI }}
+        key: android-fonts-${{ env.ABI }}-${{ hashFiles('renderer/client/fonts.sh') }}
+    - name: Build FreeType for the fonts of mods and resource packs
+      if: steps.fonts.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/fonts-$ABI"
+        bash renderer/client/fonts.sh "$RUNNER_TEMP/fonts-$ABI" "$ABI"
+    - uses: actions/cache@v4
+      id: quic
+      with:
+        path: ${{ runner.temp }}/quic-${{ env.ABI }}
+        key: android-quic-${{ env.ABI }}-${{ hashFiles('renderer/client/quic.sh', 'renderer/client/quic/Cargo.lock') }}
+    - name: Build the QUIC library for worlds shared with friends
+      if: steps.quic.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/quic-$ABI"
+        bash renderer/client/quic.sh "$RUNNER_TEMP/quic-$ABI" "$ABI"
+    - uses: actions/cache@v4
+      id: bindings
+      with:
+        path: ${{ runner.temp }}/bindings-${{ env.ABI }}
+        key: android-bindings-${{ env.ABI }}-${{ hashFiles('renderer/client/core.sh', 'renderer/client/events.py') }}
+    - name: Build pinned event and JNI bindings
+      if: steps.bindings.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/bindings-$ABI"
+        bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
+    - uses: actions/cache@v4
+      id: glsl
+      with:
+        path: ${{ runner.temp }}/glsl-${{ env.ABI }}
+        key: android-glsl-${{ env.ABI }}-${{ hashFiles('renderer/client/glsl.sh', 'renderer/client/glsl.cpp') }}
+    - name: Build the shader converter for mods
+      if: steps.glsl.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/glsl-$ABI"
+        bash renderer/client/glsl.sh "$RUNNER_TEMP/glsl-$ABI" "$TARGET"
+    - uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/remap
+        key: remap-${{ hashFiles('renderer/client/vivecraft/resolve.py', 'renderer/runtime/prepare.py') }}
+    - uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/tools
+        key: tools-xz-1.10

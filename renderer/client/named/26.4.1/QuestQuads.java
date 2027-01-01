@@ -28,6 +28,18 @@ public final class QuestQuads {
             MemoryUtil.memPutInt(to+24,l&255|(l&0xff00)<<8);
         }
     }
+    /** For one side of a block that a mod made. ClientPlatform writes its corners one by one. */
+    public static long room(ByteBufferBuilder buffer){return buffer.reserve(CORNER*4);}
+    /** Here each corner has a colour of its own as well, and may be see-through. */
+    public static void corner(long to,int i,float x,float y,float z,float u,float v,int own,int color,int brightness,long light){
+        to+=i*CORNER;
+        MemoryUtil.memPutFloat(to,x);MemoryUtil.memPutFloat(to+4,y);MemoryUtil.memPutFloat(to+8,z);
+        int shade=brightness>>>i*8&255,l=(int)(light>>>i*16);
+        int r=scaled(color>>16&255,own>>16&255),g=scaled(color>>8&255,own>>8&255),b=scaled(color&255,own&255),a=scaled(color>>>24,own>>>24);
+        MemoryUtil.memPutInt(to+12,a<<24|scaled(b,shade)<<16|scaled(g,shade)<<8|scaled(r,shade));
+        MemoryUtil.memPutFloat(to+16,u);MemoryUtil.memPutFloat(to+20,v);
+        MemoryUtil.memPutInt(to+24,l&255|(l&0xff00)<<8);
+    }
     private static int scaled(int a,int b){return (a*b+127)/255;}
     /** The middle of every side, for sorting what is see-through. */
     public static void middles(ByteBuffer vertices,int count,CompactVectorArray out,int first){

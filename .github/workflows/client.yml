@@ -10,71 +10,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # The first entry is the app. The others test it in an emulator, all at the same time.
-  client:
-    name: ${{ matrix.part && format('test ({0})', matrix.part) || 'app' }}
+  # The app has more than 30 versions of Minecraft. These machines make them side by side.
+  versions:
+    name: versions (${{ matrix.number }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
-      fail-fast: false
       matrix:
-        include:
-          - abi: arm64-v8a
-            target: aarch64
-          - abi: x86_64
-            target: x86_64
-            part: launcher
-          - abi: x86_64
-            target: x86_64
-            part: game
-          - abi: x86_64
-            target: x86_64
-            part: sodium
-          - abi: x86_64
-            target: x86_64
-            part: older
-          - abi: x86_64
-            target: x86_64
-            part: newest
-          - abi: x86_64
-            target: x86_64
-            part: previous
-          - abi: x86_64
-            target: x86_64
-            part: second26
-          - abi: x86_64
-            target: x86_64
-            part: first26
-          - abi: x86_64
-            target: x86_64
-            part: essential
-          - abi: x86_64
-            target: x86_64
-            part: neoforge
-          - abi: x86_64
-            target: x86_64
-            part: neoforge20
-          - abi: x86_64
-            target: x86_64
-            part: forge
-          - abi: x86_64
-            target: x86_64
-            part: forge20
-          - abi: x86_64
-            target: x86_64
-            part: forge18
-          - abi: x86_64
-            target: x86_64
-            part: neoforge21
+        number: [0, 1, 2, 3, 4]
     env:
-      ABI: ${{ matrix.abi }}
-      TARGET: ${{ matrix.target }}
-      PART: ${{ matrix.part }}
+      ABI: arm64-v8a
+      TARGET: aarch64
     steps:
       - uses: actions/checkout@v4
-      - name: Start the emulator in the background
-        if: matrix.part
-        run: nohup bash renderer/runtime/boot.sh > emulator.log 2>&1 &
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -82,95 +30,94 @@ jobs:
           java-version: |
             25
             21
-      - name: Verify official demo dependencies
-        run: python3 renderer/runtime/prepare.py build/client "$ABI" client
-      - name: Inspect graphics contracts before compiling the Android device
-        run: bash renderer/client/contracts.sh build/client/client.jar
-      - uses: actions/cache@v4
-        id: audio
-        with:
-          path: ${{ runner.temp }}/audio-${{ matrix.abi }}
-          key: android-audio-${{ matrix.abi }}-${{ hashFiles('renderer/client/audio.sh') }}
-      - name: Build OpenAL Soft with the Android OpenSL audio backend
-        if: steps.audio.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/audio-$ABI"
-          bash renderer/client/audio.sh "$RUNNER_TEMP/audio-$ABI" "$ABI"
-      - uses: actions/cache@v4
-        id: fonts
-        with:
-          path: ${{ runner.temp }}/fonts-${{ matrix.abi }}
-          key: android-fonts-${{ matrix.abi }}-${{ hashFiles('renderer/client/fonts.sh') }}
-      - name: Build FreeType for the fonts of mods and resource packs
-        if: steps.fonts.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/fonts-$ABI"
-          bash renderer/client/fonts.sh "$RUNNER_TEMP/fonts-$ABI" "$ABI"
-      - uses: actions/cache@v4
-        id: quic
-        with:
-          path: ${{ runner.temp }}/quic-${{ matrix.abi }}
-          key: android-quic-${{ matrix.abi }}-${{ hashFiles('renderer/client/quic.sh', 'renderer/client/quic/Cargo.lock') }}
-      - name: Build the QUIC library for worlds shared with friends
-        if: steps.quic.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/quic-$ABI"
-          bash renderer/client/quic.sh "$RUNNER_TEMP/quic-$ABI" "$ABI"
-      - uses: actions/cache@v4
-        id: bindings
-        with:
-          path: ${{ runner.temp }}/bindings-${{ matrix.abi }}
-          key: android-bindings-${{ matrix.abi }}-${{ hashFiles('renderer/client/core.sh', 'renderer/client/events.py') }}
-      - name: Build pinned event and JNI bindings
-        if: steps.bindings.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/bindings-$ABI"
-          bash renderer/client/core.sh "$RUNNER_TEMP/bindings-$ABI" "$TARGET"
-      - uses: actions/cache@v4
-        id: glsl
-        with:
-          path: ${{ runner.temp }}/glsl-${{ matrix.abi }}
-          key: android-glsl-${{ matrix.abi }}-${{ hashFiles('renderer/client/glsl.sh', 'renderer/client/glsl.cpp') }}
-      - name: Build the shader converter for mods
-        if: steps.glsl.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/glsl-$ABI"
-          bash renderer/client/glsl.sh "$RUNNER_TEMP/glsl-$ABI" "$TARGET"
-      - uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/remap
-          key: remap-${{ hashFiles('renderer/client/vivecraft/resolve.py', 'renderer/runtime/prepare.py') }}
-      - uses: actions/cache@v4
-        if: matrix.part == '' || matrix.part == 'newest' || matrix.part == 'previous' || matrix.part == 'second26' || matrix.part == 'first26'
-        with:
-          path: ${{ runner.temp }}/java25
-          key: java25-${{ matrix.abi }}-${{ hashFiles('renderer/runtime/prepare.py') }}
       - uses: actions/cache@v4
         id: ready
-        if: matrix.part == '' || contains(matrix.part, 'forge') || matrix.part == 'older' || matrix.part == 'newest' || matrix.part == 'previous' || matrix.part == 'second26' || matrix.part == 'first26'
         with:
           path: ${{ runner.temp }}/ready
-          key: ready-${{ matrix.part }}-${{ hashFiles('renderer/client/**/*.java', 'renderer/client/**/*.py', 'renderer/client/named/**', 'renderer/client/forge/**', 'renderer/client/build.sh', 'renderer/runtime/prepare.py', '!renderer/client/ClientActivity.java', '!renderer/client/tap.py', '!renderer/client/eyes.py', '!renderer/client/ground.py') }}
+          key: ready-${{ matrix.number }}of5-${{ hashFiles('renderer/client/**/*.java', 'renderer/client/**/*.py', 'renderer/client/named/**', 'renderer/client/forge/**', 'renderer/client/build.sh', 'renderer/client/versions.sh', 'renderer/runtime/prepare.py', '!renderer/client/ClientActivity.java', '!renderer/client/tap.py', '!renderer/client/eyes.py', '!renderer/client/ground.py') }}
       - uses: actions/cache@v4
-        if: matrix.part == '' && steps.ready.outputs.cache-hit != 'true'
+        if: steps.ready.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/java25
+          key: java25-${{ env.ABI }}-${{ hashFiles('renderer/runtime/prepare.py') }}
+      - uses: actions/cache@v4
+        if: steps.ready.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/remap-older
-          key: remap-older-${{ hashFiles('renderer/client/vivecraft/resolve.py', 'renderer/runtime/prepare.py') }}
-      - uses: actions/cache@v4
+          key: remap-${{ matrix.number }}of5-${{ hashFiles('renderer/client/vivecraft/resolve.py', 'renderer/runtime/prepare.py', 'renderer/client/versions.sh', 'renderer/client/forge/versions.py') }}
+      - name: Make a fifth of the versions
+        env:
+          VOXY_REMAP: ${{ runner.temp }}/remap
+        run: bash renderer/client/versions.sh ${{ matrix.number }} 5
+      - uses: actions/upload-artifact@v4
         with:
-          path: ${{ runner.temp }}/tools
-          key: tools-xz-1.10
+          name: versions-${{ matrix.number }}
+          path: ${{ runner.temp }}/ready
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  app:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ABI: arm64-v8a
+      TARGET: aarch64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: versions-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/ready
       - name: Compile native bindings and package client
         env:
           VOXY_REMAP: ${{ runner.temp }}/remap
           VQ_KEYSTORE_B64: ${{ secrets.VQ_KEYSTORE_B64 }}
           VQ_STORE_PASSWORD: ${{ secrets.VQ_STORE_PASSWORD }}
         run: bash renderer/client/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoxyQuest-Alpha
+          path: build/client/VoxyQuest-Alpha.apk
+          if-no-files-found: error
+  # These test it in an emulator, all at the same time.
+  test:
+    name: test (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [launcher, game, sodium, older, newest, previous, second26, first26, essential, neoforge, neoforge20, forge, forge20, forge18, neoforge21]
+    env:
+      ABI: x86_64
+      TARGET: x86_64
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the emulator in the background
+        run: nohup bash renderer/runtime/boot.sh > emulator.log 2>&1 &
+      - uses: ./.github/actions/prepare
+      - uses: actions/cache@v4
+        if: matrix.part == 'newest' || matrix.part == 'previous' || matrix.part == 'second26' || matrix.part == 'first26'
+        with:
+          path: ${{ runner.temp }}/java25
+          key: java25-${{ env.ABI }}-${{ hashFiles('renderer/runtime/prepare.py') }}
+      - uses: actions/cache@v4
+        if: contains(matrix.part, 'forge') || matrix.part == 'older' || matrix.part == 'newest' || matrix.part == 'previous' || matrix.part == 'second26' || matrix.part == 'first26'
+        with:
+          path: ${{ runner.temp }}/ready
+          key: ready-${{ matrix.part }}-${{ hashFiles('renderer/client/**/*.java', 'renderer/client/**/*.py', 'renderer/client/named/**', 'renderer/client/forge/**', 'renderer/client/build.sh', 'renderer/client/versions.sh', 'renderer/runtime/prepare.py', '!renderer/client/ClientActivity.java', '!renderer/client/tap.py', '!renderer/client/eyes.py', '!renderer/client/ground.py') }}
+      - name: Compile native bindings and package client
+        env:
+          VOXY_REMAP: ${{ runner.temp }}/remap
+        run: bash renderer/client/build.sh
       - name: Test in the emulator
-        if: matrix.part
         run: bash renderer/runtime/emulator.sh "$PART"
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.part
+        if: always()
         with:
           name: client-screen-${{ matrix.part }}
           path: |
@@ -208,9 +155,3 @@ jobs:
             project.png
             paste.png
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: matrix.target == 'aarch64'
-        with:
-          name: VoxyQuest-Alpha
-          path: build/client/VoxyQuest-Alpha.apk
-          if-no-files-found: error

@@ -740,13 +740,21 @@ tap_label Library
 if [[ -n $loader ]]; then grep -q "text=\"$loader $version" screen.xml; fi
 adb exec-out screencap -p > library.png
 folder=app_voxyclient-$version${loader:+-${loader,,}}
-if [[ $part == previous ]]; then
-  # Nearly every mod needs Fabric API, which adds its own code to the game's list of chunks. Once
-  # that made every block invisible. 26.2 runs the same renderer without any mod.
-  curl -fsSL --retry 3 https://cdn.modrinth.com/data/P7dR8mSH/versions/uim1dISX/fabric-api-0.170.0%2B26.3.jar -o fabric-api.jar
-  echo "b09d2387498d66f1abaf68a88ad7d26e9f59d2a3eb75e6f7c4cd25b4972ce63b  fabric-api.jar" | sha256sum -c -
+if [[ $part == previous || $part == newest ]]; then
+  # Nearly every mod needs Fabric API, which adds its own code to the game's list of chunks, and from
+  # 26.4 on writes their blocks itself. Each of these once made every block invisible. 26.2 runs the
+  # same renderer without any mod.
+  if [[ $part == newest ]]; then
+    url=PBs6hru1/fabric-api-0.170.1%2B26.4.1.jar sum=f12968c58ba86ada3840f3cab59db7e695974498b7aa85f7b8c759201a1f977b
+  else
+    url=uim1dISX/fabric-api-0.170.0%2B26.3.jar sum=b09d2387498d66f1abaf68a88ad7d26e9f59d2a3eb75e6f7c4cd25b4972ce63b
+  fi
+  curl -fsSL --retry 3 "https://cdn.modrinth.com/data/P7dR8mSH/versions/$url" -o fabric-api.jar
+  echo "$sum  fabric-api.jar" | sha256sum -c -
   adb push fabric-api.jar /data/local/tmp/fabric-api.jar
   adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p $folder/demo/mods && cat > $folder/demo/mods/fabric-api.jar' < /data/local/tmp/fabric-api.jar"
+fi
+if [[ $part == previous ]]; then
   # A mod with a TrueType font. Without FreeType the game failed to load and left VR without textures.
   mkdir -p testfont/assets/testfont/font
   adb pull /system/fonts/DroidSansMono.ttf testfont/assets/testfont/font/words.ttf
@@ -824,6 +832,7 @@ else
 fi
 grep -Fxq "Starting Minecraft $version demo" $part-history.txt
 grep -q "joined the game" $part.log
+if [[ $part == newest ]]; then grep -q "[[:space:]]- fabric-api " $part.log; fi
 if [[ $part == previous ]]; then
   grep -q "[[:space:]]- fabric-api " $part.log
   grep -q "[[:space:]]- testfont " $part.log
