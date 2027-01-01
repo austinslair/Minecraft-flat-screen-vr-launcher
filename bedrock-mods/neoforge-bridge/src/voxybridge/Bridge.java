@@ -28,6 +28,9 @@ public final class Bridge {
     /** Whether this thread writes for a player without mods. */
     public static final ThreadLocal<Boolean> PLAIN = ThreadLocal.withInitial(() -> false);
     private static final Map<BlockState, BlockState> BLOCKS = new ConcurrentHashMap<>();
+    /** What a creature really is, by its number in the world. voxylan/Lan.java reads it from the properties of Java, which both have. */
+    private static final Map<Integer, String> REAL = new ConcurrentHashMap<>();
+    static { System.getProperties().put("voxybridge.real", REAL); }
 
     public Bridge(net.neoforged.api.distmarker.Dist side) {
         if (side.isClient()) {
@@ -133,7 +136,13 @@ public final class Bridge {
                 return new ClientboundBundlePacket(inside);
             }
             case ClientboundCustomPayloadPacket payload -> { return modded(payload.payload().type().id()) && !listener.hasChannel(payload.payload().type()) ? null : packet; }
-            case ClientboundAddEntityPacket add -> { return modded(BuiltInRegistries.ENTITY_TYPE.getKey(add.getType())) && !DefaultLiving.is(add.getType()) ? null : packet; }
+            case ClientboundAddEntityPacket add -> {
+                var type = BuiltInRegistries.ENTITY_TYPE.getKey(add.getType());
+                if (!modded(type)) return packet;
+                if (!DefaultLiving.is(add.getType())) return null;
+                REAL.put(add.getId(), type.toString());
+                return packet;
+            }
             case ClientboundSetEntityDataPacket data when listener instanceof ServerGamePacketListenerImpl game -> {
                 Entity entity = game.player.level().getEntity(data.id());
                 int last = !modded(entity) ? 255 : entity instanceof LivingEntity ? 14 : 7;

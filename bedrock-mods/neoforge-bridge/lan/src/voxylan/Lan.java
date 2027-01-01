@@ -47,6 +47,27 @@ public final class Lan implements Extension {
         }
     }
 
+    private static java.util.List<?> looks() {
+        return System.getProperties().get("voxybridge.looks") instanceof java.util.List<?> looks ? looks : java.util.List.of();
+    }
+
+    @Subscribe
+    public void creatures(org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent event) {
+        for (Object id : looks()) event.register(org.geysermc.geyser.api.entity.custom.CustomEntityDefinition.of((String) id));
+    }
+
+    @Subscribe
+    public void pack(org.geysermc.geyser.api.event.lifecycle.GeyserDefineResourcePacksEvent event) {
+        if (!looks().isEmpty()) event.register(org.geysermc.geyser.api.pack.ResourcePack.create(org.geysermc.geyser.api.pack.PackCodec.path(java.nio.file.Path.of(System.getProperty("voxybridge.pack")))));
+    }
+
+    /** The translator only knows the similar creature of Minecraft. The mod in the game tells what it really is. */
+    @Subscribe
+    public void spawn(org.geysermc.geyser.api.event.java.ServerSpawnEntityEvent event) {
+        if (System.getProperties().get("voxybridge.real") instanceof java.util.Map<?, ?> real && real.get(event.entityId()) instanceof String id && looks().contains(id))
+            event.definition(org.geysermc.geyser.api.entity.custom.CustomEntityDefinition.of(id));
+    }
+
     private static Object read(Object from, String name) throws ReflectiveOperationException {
         Field field = from.getClass().getDeclaredField(name);
         field.setAccessible(true);
