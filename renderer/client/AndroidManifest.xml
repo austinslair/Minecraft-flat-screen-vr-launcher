@@ -4,6 +4,8 @@
          signing keys. Reusing one stops this app installing beside them. -->
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- To hear consoles on the same network search for worlds, see RuntimeService.hear. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <!-- Voice chat mods. The player allows it in Settings. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>

@@ -754,6 +754,31 @@ if [[ $part == previous || $part == newest ]]; then
   adb push fabric-api.jar /data/local/tmp/fabric-api.jar
   adb shell "run-as dev.voxyquest.voxygles sh -c 'mkdir -p $folder/demo/mods && cat > $folder/demo/mods/fabric-api.jar' < /data/local/tmp/fabric-api.jar"
 fi
+if [[ $part == newest ]]; then
+  # Bedrock players join through Geyser, which brings its connection library only for desktop
+  # computers. Open to Bedrock lets them find the world. BedrockTest.java sends data through the library.
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/wKkoqHrH/versions/bnPtRElx/Geyser-Fabric-2.13.0-b1361.jar -o geyser.jar
+  curl -fsSL --retry 3 https://cdn.modrinth.com/data/bWrNNfkb/versions/B2A3nP6t/Floodgate-Fabric-2.2.8-b72.jar -o floodgate.jar
+  curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/fe6fb91e96d5ade6da58138613f1dfd7ef30250c/open-to-bedrock/open-to-bedrock-1.0.0.jar" -o open-to-bedrock.jar
+  sha256sum -c - <<'SUMS'
+8d7adc178a187f5177df33b29fb02a5bea79c18e7b451b7e73390970a5777d05  geyser.jar
+9b14ec94c1a49afc6e14f20709f92781b7da9eb280ee4b62a78940a161fa0794  floodgate.jar
+5da9caa43939cb7a3eb18d4e9379f86fe8e64fdad9fa75a9dafcd79b94b9c695  open-to-bedrock.jar
+SUMS
+  mkdir -p bedrock/{stub/net/fabricmc/api,stub/org/slf4j,classes,jar,library}
+  unzip -qo geyser.jar 'META-INF/jars/libdatachannel-java-0*' -d bedrock/library
+  echo 'package net.fabricmc.api;public interface ClientModInitializer{void onInitializeClient();}' > bedrock/stub/net/fabricmc/api/ClientModInitializer.java
+  echo 'package org.slf4j;public interface Logger{void error(String words);}' > bedrock/stub/org/slf4j/Logger.java
+  echo 'package org.slf4j;public class LoggerFactory{public static Logger getLogger(String name){return null;}}' > bedrock/stub/org/slf4j/LoggerFactory.java
+  javac --release 21 -proc:none -d bedrock/classes $(find bedrock/stub -name '*.java')
+  javac --release 21 -proc:none -cp "bedrock/classes:$(ls bedrock/library/META-INF/jars/*.jar)" -d bedrock/jar renderer/client/bedrock/BedrockTest.java
+  echo '{"schemaVersion":1,"id":"bedrocktest","version":"1.0.0","entrypoints":{"client":["BedrockTest"]}}' > bedrock/jar/fabric.mod.json
+  (cd bedrock/jar && zip -qr ../../bedrocktest.jar .)
+  for mod in geyser floodgate open-to-bedrock bedrocktest; do
+    adb push $mod.jar /data/local/tmp/$mod.jar
+    adb shell "run-as dev.voxyquest.voxygles sh -c 'cat > $folder/demo/mods/$mod.jar' < /data/local/tmp/$mod.jar"
+  done
+fi
 if [[ $part == previous ]]; then
   # A mod with a TrueType font. Without FreeType the game failed to load and left VR without textures.
   mkdir -p testfont/assets/testfont/font
@@ -856,6 +881,26 @@ fi
 grep -E "OpenAL initialized|Sound engine started|Error starting SoundSystem" $part.log || true
 game "cat sound.log openal.log" || true
 grep -q "Sound engine started" $part.log
+if [[ $part == newest ]]; then
+  game "touch demo/bedrock-go"
+  for wait in {1..60}; do
+    sleep 2
+    game "cat logs/latest.log" > bedrock.log
+    if grep -Eq "Bedrock test failed|Showing .* to Bedrock players|Could not show|could not be reached" bedrock.log; then break; fi
+  done
+  sleep 3
+  adb exec-out screencap -p > bedrock-world.png
+  grep -E "Bedrock|[Gg]eyser|juice" bedrock.log | cut -c1-240 | head -60
+  adb shell dumpsys wifi | grep -i -A4 "multicast" | head -20 || true
+  # The one of the app, and not one that Geyser brought.
+  grep -q "Library: /data/.*/$folder/native/libdatachannel-java.so" bedrock.log
+  grep -q "Sent 100000 bytes there and back: the same" bedrock.log
+  grep -q "World opened: true" bedrock.log
+  grep -q 'Showing .* to Bedrock players on this network' bedrock.log
+  adb logcat -d -s VoxySetup | grep "Listening for Bedrock players"
+  adb shell dumpsys wifi | grep -q "VoxyQuest Bedrock"
+  adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
+fi
 if [[ $part == older ]]; then
   # A crash in native code has to leave a note, see crash.h.
   crashed=$(adb shell pidof dev.voxyquest.voxygles:openjdk | tr -d '\r')

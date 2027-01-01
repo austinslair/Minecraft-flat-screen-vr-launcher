@@ -50,6 +50,17 @@ runs:
         mkdir -p "$RUNNER_TEMP/quic-$ABI"
         bash renderer/client/quic.sh "$RUNNER_TEMP/quic-$ABI" "$ABI"
     - uses: actions/cache@v4
+      id: webrtc
+      with:
+        path: ${{ runner.temp }}/webrtc-${{ env.ABI }}
+        key: android-webrtc-${{ env.ABI }}-${{ hashFiles('renderer/client/webrtc.sh') }}
+    - name: Build the connection library for Bedrock players
+      if: steps.webrtc.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/webrtc-$ABI"
+        bash renderer/client/webrtc.sh "$RUNNER_TEMP/webrtc-$ABI" "$ABI"
+    - uses: actions/cache@v4
       id: bindings
       with:
         path: ${{ runner.temp }}/bindings-${{ env.ABI }}

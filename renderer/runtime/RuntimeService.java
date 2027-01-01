@@ -252,6 +252,28 @@ public final class RuntimeService extends Service {
         try { ui.send(event); } catch (RemoteException ignored) {}
     }
 
+    /**
+     * Consoles search for worlds with a message to everyone on the network. Android's Wi-Fi drops those
+     * unless an app asks for them. It costs battery, so only games with Geyser do. This process lives
+     * as long as its game, and Android takes the lock back with it.
+     */
+    private android.net.wifi.WifiManager.MulticastLock hearing;
+    private void hear(Path mods){
+        java.io.File[] jars=mods.toFile().listFiles((folder,name)->name.endsWith(".jar"));
+        if(jars==null) return;
+        for(java.io.File jar:jars) try(ZipFile zip=new ZipFile(jar)){
+            if(zip.getEntry("org/geysermc/geyser/GeyserImpl.class")==null) continue;
+            hearing=getApplicationContext().getSystemService(android.net.wifi.WifiManager.class).createMulticastLock("VoxyQuest Bedrock");
+            hearing.acquire();
+            android.util.Log.i("VoxySetup","Listening for Bedrock players on this network");
+            return;
+        }catch(IOException broken){ // The mod loader tells about it.
+        }catch(RuntimeException refused){
+            android.util.Log.w("VoxySetup","Bedrock players on this network cannot find the world",refused);
+            return;
+        }
+    }
+
     private void check(Messenger ui,android.view.Surface surface,String[] session) {
         try {
             String folder=profile.isEmpty()?"voxyclient":"voxyclient-"+profile.substring(0,profile.length()-1);
@@ -284,6 +306,8 @@ public final class RuntimeService extends Service {
             displayReady=true;
             System.load(natives+"/libvoxyhost.so");
             monitor(root,ui,begin,ready);
+            Path game=session==null?root.resolve("demo"):java.nio.file.Paths.get(session[0]);
+            new Thread(()->hear(game.resolve("mods")),"bedrock-search").start();
             String outcome=startVM(root.toString(),natives,session);
             monitoring=false;
             report(ui,1,outcome);

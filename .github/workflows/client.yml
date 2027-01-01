@@ -128,6 +128,8 @@ jobs:
             world.png
             demo.png
             first-world.png
+            bedrock.log
+            bedrock-world.png
             after-vr.png
             browse.png
             instance.png
