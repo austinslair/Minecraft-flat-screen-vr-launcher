@@ -21,19 +21,21 @@ final class Looks {
     private final Map<String, ResourceLocation> large = new TreeMap<>();
     private final List<String> made = new ArrayList<>();
 
-    /** On the game's own thread. Returns the creatures that the pack has. */
+    /** Away from the game's own thread, which only gives the creatures, one at a time. Returns those that the pack has. */
     static List<String> make(Path pack) throws IOException {
         var looks = new Looks();
         var game = Minecraft.getInstance();
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
             var id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
             if (id.getNamespace().equals("minecraft") || !net.minecraft.world.entity.ai.attributes.DefaultAttributes.hasSupplier(type)) continue;
-            try {
-                Entity entity = type.create(game.level);
-                if (entity != null && looks.add(id, entity, game.getEntityRenderDispatcher().getRenderer(entity))) looks.made.add(id.toString());
-            } catch (Throwable error) { // One that cannot be read stays a creature of Minecraft.
-                System.out.println("Bedrock Bridge: no look for " + id + ", " + error);
-            }
+            game.submit(() -> {
+                try {
+                    Entity entity = type.create(game.level);
+                    if (entity != null && looks.add(id, entity, game.getEntityRenderDispatcher().getRenderer(entity))) looks.made.add(id.toString());
+                } catch (Throwable error) { // One that cannot be read stays a creature of Minecraft.
+                    System.out.println("Bedrock Bridge: no look for " + id + ", " + error);
+                }
+            }).join();
         }
         looks.sounds();
         if (looks.files.isEmpty()) return List.of();

@@ -34,9 +34,9 @@ final class Translator {
             Files.copy(own, extensions.resolve("voxylan.jar"), StandardCopyOption.REPLACE_EXISTING);
         }
         Path looks = folder.resolve("looks.zip");
-        System.getProperties().put("voxybridge.looks", net.minecraft.client.Minecraft.getInstance().submit(() -> {
-            try { return new ArrayList<>(Looks.make(looks)); } catch (Throwable error) { error.printStackTrace(); return new ArrayList<String>(); }
-        }).get());
+        var made = new ArrayList<String>();
+        try { made.addAll(Looks.make(looks)); } catch (Throwable error) { error.printStackTrace(); }
+        System.getProperties().put("voxybridge.looks", made);
         System.setProperty("voxybridge.pack", looks.toString());
         Path settings = plugins.resolve("Geyser/config.yml");
         // The game lets in who comes from this device, see Login. Geyser still checks the login of every Bedrock player.

@@ -11,6 +11,7 @@ import net.neoforged.neoforge.client.event.*;
 /** The button in the pause menu, and what follows whenever the world is opened to the network. */
 final class Opener {
     private static IntegratedServer opened;
+    private static int ticks;
 
     static void screen(ScreenEvent.Init.Post event) {
         var game = Minecraft.getInstance();
@@ -26,7 +27,7 @@ final class Opener {
         var game = Minecraft.getInstance();
         var server = game.getSingleplayerServer();
         // A file named always-open in the folder bedrock opens every world by itself.
-        if (server != null && !server.isPublished() && game.player != null && opened != server && game.player.tickCount % 40 == 39
+        if (server != null && !server.isPublished() && game.player != null && opened != server && ++ticks % 40 == 39
             && java.nio.file.Files.exists(game.gameDirectory.toPath().resolve("bedrock/always-open"))) server.publishServer(server.getDefaultGameType(), false, HttpUtil.getAvailablePort());
         if (server == null || !server.isPublished() || game.player == null) return;
         System.setProperty("voxybridge.world", game.getUser().getName() + "\n" + server.getWorldData().getLevelName() + "\n" + server.getPlayerCount() + "\n" + server.getMaxPlayers());
