@@ -100,7 +100,9 @@ net/minecraft/class_846$class_851 changed 1
 net/minecraft/class_846$class_851.<init> Gles.sectionNames 2
 net/minecraft/class_846$class_851.method_3654 Visible.mark 1
 net/minecraft/class_846$class_851.method_3656 QuestSections.note 1
+net/minecraft/class_846$class_851.method_3675 QuestLoop.meshed 1
 net/minecraft/class_846$class_851.method_3675 Visible.mark 1
+net/minecraft/class_846$class_851.method_60908 QuestLoop.meshed 1
 net/minecraft/class_846.method_22761 QuestLoop.nextUpload 1
 net/minecraft/class_846.method_3635 QuestSections.prepare 1
 net/minecraft/class_8679 changed 1

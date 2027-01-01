@@ -108,16 +108,39 @@ public final class ClientEntry {
      * on to what it cleaned up long ago, which can be more than a gigabyte. So when little is left,
      * clean up beside the game and give all of that back.
      */
+    /** Says when and why Java stopped the game for more than 50 ms to clean up. */
+    private static void stands(java.lang.management.GarbageCollectorMXBean bean){
+        if(bean.getName().endsWith("Cycles") || !(bean instanceof javax.management.NotificationEmitter out)) return;
+        try{out.addNotificationListener((said,own)->{
+            try{
+                var info=com.sun.management.GarbageCollectionNotificationInfo.from((javax.management.openmbean.CompositeData)said.getUserData());
+                long took=info.getGcInfo().getDuration();
+                if(took>50) time("Java stood still for "+took+" ms: "+info.getGcAction()+", "+info.getGcCause());
+            }catch(java.io.IOException | RuntimeException hidden){}
+        },null,null);}catch(RuntimeException without){}
+    }
     private static void guardMemory(){
         var thread=new Thread(()->{
             var vm=Runtime.getRuntime();
             long least=Long.getLong("voxy.memoryLow",450);
+            boolean own=false;
+            for(var bean:java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()){
+                own|=bean.getName().startsWith("Shenandoah");
+                stands(bean);
+            }
             for(int wait=1;;){
                 try{Thread.sleep(wait*1000L);}catch(InterruptedException stop){return;}
                 wait=1;
                 long free=free(),held=vm.totalMemory()>>20;
                 if(free<0) return;
                 if(free>=least || held<1200) continue; // It starts with 1024 and keeps those.
+                // Shenandoah gives it back by itself, see host.cpp. Asked for all at once it held on to
+                // more until it was done, and on a headset the game stood still for 0.7 seconds.
+                if(own){
+                    try{time("Memory low, "+free+" MB free, Java has "+held+" MB");}catch(java.io.IOException full){}
+                    wait=60;
+                    continue;
+                }
                 System.gc();
                 try{Thread.sleep(4000);}catch(InterruptedException stop){return;}
                 long now=vm.totalMemory()>>20;

@@ -58,6 +58,10 @@ public final class QuestLoop {
     // Twenty frames a second hold a whole step of the game. What can wait does little in those.
     private static int tickFrame=-1;
     public static void ticked(){tickFrame=frames;}
+    /** Raised when a chunk section gets another mesh, on any thread, after it is there. */
+    private static final java.util.concurrent.atomic.AtomicInteger MESHES=new java.util.concurrent.atomic.AtomicInteger();
+    public static void meshed(){MESHES.incrementAndGet();}
+    public static int meshes(){return MESHES.get();}
     /** The game made a step in this frame. */
     public static boolean stepped(){return tickFrame==frames;}
     // A tenth of a frame, however long that is. While light spreads a chunk is built again and again.

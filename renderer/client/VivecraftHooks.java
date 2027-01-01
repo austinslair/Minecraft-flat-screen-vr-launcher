@@ -253,7 +253,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
         },0);
         return found[0]?writer.toByteArray():null;
     }
-    private static byte[] marks(byte[] bytes){
+    private static byte[] marks(byte[] bytes,boolean task){
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
         boolean[] found={false}; // Until 1.21.1 a section takes its place as three numbers.
@@ -261,9 +261,17 @@ public final class VivecraftHooks implements ClassFileTransformer {
             @Override public MethodVisitor visitMethod(int flags,String own,String desc,String sig,String[] errors){
                 var out=super.visitMethod(flags,own,desc,sig,errors);
                 found[0]|=own.equals("method_3653") && desc.equals("(III)V");
-                if(!(own.equals("method_3654") && desc.equals("(Z)V")) && !(own.equals("method_3675") && desc.equals("()V"))) return out;
+                boolean marks=own.equals("method_3654") && desc.equals("(Z)V") || own.equals("method_3675") && desc.equals("()V");
                 return new MethodVisitor(Opcodes.ASM9,out){
-                    @Override public void visitCode(){super.visitCode();super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Visible","mark","()V",false);}
+                    // The mesh of a section is the only thing that is kept like this here.
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        super.visitMethodInsn(op,owner,call,args,iface);
+                        if(owner.equals("java/util/concurrent/atomic/AtomicReference") && call.equals("set")){
+                            found[0]|=task;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"meshed","()V",false);
+                        }
+                    }
+                    @Override public void visitCode(){super.visitCode();if(marks) super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Visible","mark","()V",false);}
                 };
             }
         },0);
@@ -523,7 +531,8 @@ public final class VivecraftHooks implements ClassFileTransformer {
         if(name.equals("net/minecraft/class_7196") || name.equals("net/minecraft/class_525")) return waits(bytes);
         if(name.equals(TURNS)) return turns(bytes);
         if(name.equals("net/minecraft/class_1059")) return pictures(bytes);
-        if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_846$class_851")){byte[] marked=marks(bytes);if(marked!=null) bytes=marked;}
+        if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_846$class_851")){byte[] marked=marks(bytes,false);if(marked!=null) bytes=marked;}
+        if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_846$class_851$class_4578")) return marks(bytes,true); // Until 1.20.4 it takes its mesh here.
         if(Boolean.getBoolean("voxy.classic") && (name.equals("net/minecraft/class_8679") || name.equals("net/minecraft/class_761"))){
             byte[] faster=visible(bytes,name);
             if(faster!=null) System.setProperty("voxy.visible","true"); // See Visible.empty.

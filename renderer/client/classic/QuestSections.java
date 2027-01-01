@@ -132,16 +132,22 @@ public final class QuestSections {
         try{return (class_846.class_851)INSIDE.invokeExact(entry);}
         catch(Throwable e){throw new IllegalStateException(e);}
     }
+    private static int meshes,filled; // See QuestLoop.meshed, and the list that it was.
     private static boolean same(List<?> sections){
         if(sections.size()!=size || listed!=changes) return false;
+        // Asking each of them took longer than drawing them.
+        int now=dev.voxyquest.runtime.QuestLoop.meshes();
+        if(COUNTED && now!=0 && from==sections && meshes==now && filled==VERSION) return true;
         var before=seen;
         for(int i=0,n=size;i<n;i++){
             var section=section(sections.get(i));
             if(section!=before[i*2] || section.method_3677()!=before[i*2+1]) return false;
         }
+        meshes=now;filled=VERSION;
         return true;
     }
     private static void fill(List<?> sections){
+        meshes=dev.voxyquest.runtime.QuestLoop.meshes();filled=VERSION;
         if(seen.length<sections.size()*2) seen=new Object[sections.size()*5/2];
         else if(sections.size()<size) java.util.Arrays.fill(seen,sections.size()*2,size*2,null);
         size=sections.size();

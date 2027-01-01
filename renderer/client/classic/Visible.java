@@ -203,15 +203,15 @@ public final class Visible {
         dev.voxyquest.runtime.QuestLoop.unbuilt=false;
         return sections.iterator();
     }
-    // And whether there are chests, signs and such in them. The second eye has the same.
+    // And whether there are chests, signs and such in them. That stays until one gets another mesh.
     private static final it.unimi.dsi.fastutil.objects.ObjectArrayList<Object> furnished=new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
     private static int lookedAt=-1,lookedOf;
     private static Object lookedIn;
     @SuppressWarnings({"unchecked","rawtypes"})
     public static it.unimi.dsi.fastutil.objects.ObjectListIterator<?> furnished(it.unimi.dsi.fastutil.objects.ObjectArrayList<?> sections){
-        int now=dev.voxyquest.runtime.QuestLoop.frame();
+        int now=dev.voxyquest.runtime.QuestLoop.meshes(); // Asked first. One that comes meanwhile counts next time.
         if(ready==null || !ready) return sections.iterator();
-        if(lookedAt!=now || lookedOf!=version || lookedIn!=sections){
+        if(now==0 || lookedAt!=now || lookedOf!=version || lookedIn!=sections){
             furnished.clear();
             for(int i=0,n=sections.size();i<n;i++){
                 Object one=sections.get(i);

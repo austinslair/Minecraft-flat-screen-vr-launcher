@@ -98,9 +98,12 @@ net/minecraft/class_7869.method_46710 Strongholds.all 1
 net/minecraft/class_7869.method_46710 Strongholds.one 1
 net/minecraft/class_846 changed 1
 net/minecraft/class_846$class_851 changed 1
+net/minecraft/class_846$class_851$class_4578 changed 1
+net/minecraft/class_846$class_851$class_4578.method_23619 QuestLoop.meshed 1
 net/minecraft/class_846$class_851.<init> Gles.sectionNames 2
 net/minecraft/class_846$class_851.method_3654 Visible.mark 1
 net/minecraft/class_846$class_851.method_3656 QuestSections.note 1
+net/minecraft/class_846$class_851.method_3675 QuestLoop.meshed 1
 net/minecraft/class_846$class_851.method_3675 Visible.mark 1
 net/minecraft/class_846.method_22761 QuestLoop.nextUpload 1
 net/minecraft/class_846.method_3635 QuestSections.prepare 1
