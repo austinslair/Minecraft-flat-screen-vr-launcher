@@ -27,6 +27,8 @@ import net.neoforged.neoforge.network.registration.ChannelAttributes;
 public final class Bridge {
     /** Whether this thread writes for a player without mods. */
     public static final ThreadLocal<Boolean> PLAIN = ThreadLocal.withInitial(() -> false);
+    /** Whether there ever was one. The game asks for the number of a block all the time, which has to stay quick. */
+    public static volatile boolean any;
     private static final Map<BlockState, BlockState> BLOCKS = new ConcurrentHashMap<>();
     /** What a creature really is, by its number in the world. voxylan/Lan.java reads it from the properties of Java, which both have. */
     private static final Map<Integer, String> REAL = new ConcurrentHashMap<>();

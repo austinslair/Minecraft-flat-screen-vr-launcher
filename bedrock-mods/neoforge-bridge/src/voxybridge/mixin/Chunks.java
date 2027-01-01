@@ -7,7 +7,7 @@ abstract class Chunks {
     @WrapMethod(method="sendChunk")
     private static void voxybridge$chunk(ServerGamePacketListenerImpl player,ServerLevel level,LevelChunk chunk,Operation<Void> send){
         if(!Bridge.plain(player.getConnection())){send.call(player,level,chunk);return;}
-        Bridge.PLAIN.set(true);
+        Bridge.any=true;Bridge.PLAIN.set(true);
         try{send.call(player,level,chunk);}finally{Bridge.PLAIN.set(false);}
     }
 }

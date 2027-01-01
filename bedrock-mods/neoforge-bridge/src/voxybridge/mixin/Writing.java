@@ -9,7 +9,7 @@ abstract class Writing {
     private void voxybridge$encode(ChannelHandlerContext context,Packet<?> packet,ByteBuf out,Operation<Void> encode){
         boolean plain=context.pipeline().get("packet_handler") instanceof Connection connection && Bridge.plain(connection);
         if(!plain){encode.call(context,packet,out);return;}
-        Bridge.PLAIN.set(true);
+        Bridge.any=true;Bridge.PLAIN.set(true);
         try{encode.call(context,packet,out);}finally{Bridge.PLAIN.set(false);}
     }
 }
