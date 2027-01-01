@@ -47,6 +47,7 @@ public final class Home extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         auth=new Microsoft(this);
         select(prefs.getString("version",BASE));
+        fallBack();
         vr=prefs.getBoolean("vr",false);
         if(state==null) clearLeftovers();
         look();
@@ -118,22 +119,6 @@ public final class Home extends Activity {
         if(roomy) Ui.add(brand,Ui.text(this,"VoxyQuest",19,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,10,0,0,0);
         Ui.add(side,brand,Ui.FILL,40,0,0,0,0,18);
         for(String[] item:NAV) Ui.add(side,nav(item,roomy),Ui.FILL,46,0,0,0,0,4);
-        if(roomy){
-            Ui.add(side,Ui.text(this,"INSTANCES",11.5f,Ui.DIM,true),Ui.WRAP,Ui.WRAP,0,10,18,0,8);
-            // The versions this player uses. The library has the rest.
-            List<String> recent=shown();
-            recent.sort((a,b)->Long.compare(prefs.getLong("played."+b,0),prefs.getLong("played."+a,0)));
-            for(final String v:recent.subList(0,Math.min(5,recent.size()))){
-                boolean on=page.equals("instance") && id.equals(v);
-                LinearLayout r=Ui.row(this);
-                r.setBackground(Ui.pressable(this,on?Ui.CARD:0,10));
-                Ui.pad(r,10,0);
-                Ui.add(r,face(v),24,24,0,0,0,10,0);
-                Ui.add(r,Ui.line(this,title(v),14,on?Ui.BRIGHT:Ui.TEXT,on),0,Ui.WRAP,1,0,0,0,0);
-                Ui.click(r,()->openInstance(v));
-                Ui.add(side,r,Ui.FILL,42,0,0,0,0,2);
-            }
-        }
         Ui.add(side,new View(this),Ui.FILL,0,1,0,0,0,0);
         Ui.add(side,account(roomy),Ui.FILL,52,0,0,0,0,0);
         return side;
@@ -188,21 +173,39 @@ public final class Home extends Activity {
     static final String CUSTOM="instances";
     /** Instances the player made or imported. The ids start with the time, so they sort by age. */
     private List<String> custom(){return new ArrayList<>(new TreeSet<>(prefs.getStringSet(CUSTOM,Collections.emptySet())));}
-    private List<String> all(){
+    /** The library: what the player made, and every version in use. Nothing that they did not ask for. */
+    private List<String> shown(){
         List<String> all=custom();
-        all.addAll(Arrays.asList(VERSIONS));
+        for(String v:VERSIONS) if(used(v)) all.add(v);
+        // The very first start has one to begin with.
+        if(all.isEmpty() && !prefs.getBoolean("bare",false)) all.add(BASE);
+        all.sort((a,b)->Long.compare(seen(b),seen(a)));
         return all;
     }
-    /** The library: own instances, the two newest versions and every version in use. */
-    private List<String> shown(){
-        List<String> all=all();
-        all.removeIf(v->kind(v)>1 && !v.equals(id) && !prefs.contains("played."+v) && !prefs.contains("label."+v)
-            && worlds(v).length==0 && Mods.files(new File(game(v),"mods"),".jar")==0);
-        return all;
+    /** When it was played last, or made. Its id says that, see register. */
+    private long seen(String v){
+        long made=0;
+        if(kind(v)<0) try{made=Long.parseLong(v.substring(1),36);}catch(NumberFormatException other){}
+        return Math.max(made,prefs.getLong("played."+v,0));
+    }
+    /** Its name, and the loader when the name does not say. */
+    private String full(String v){
+        String name=title(v),loader=Mods.loaderName(target(v));
+        return loader.equals("Fabric") || name.contains(loader)?name:name+" · "+loader;
+    }
+    private boolean used(String v){
+        File game=game(v);
+        return prefs.contains("played."+v) || prefs.contains("label."+v) || worlds(v).length>0 || Mods.files(new File(game,"mods"),".jar")>0
+            || Mods.files(new File(game,"resourcepacks"),".zip")>0 || new File(game,"voxyquest-loader").isFile();
+    }
+    /** The chosen one is always one that is there. */
+    private void fallBack(){
+        List<String> all=shown();
+        if(!all.contains(id)) select(all.isEmpty()?BASE:all.get(0));
     }
     private String[] titles(List<String> ids){
         String[] names=new String[ids.size()];
-        for(int i=0;i<names.length;i++) names[i]=title(ids.get(i));
+        for(int i=0;i<names.length;i++) names[i]=full(ids.get(i));
         return names;
     }
     private void select(String v){
@@ -222,10 +225,14 @@ public final class Home extends Activity {
         return made;
     }
     private static final String PART=".new";
-    /** An import the headset or the player stopped half way. */
+    /** An import or a deletion that the headset or the player stopped half way. */
     private void clearLeftovers(){
         final File part=game(PART),file=new File(getCacheDir(),"import");
-        store.submit(()->{Packs.delete(part);Packs.delete(file);});
+        store.submit(()->{
+            Packs.delete(part);Packs.delete(file);
+            File[] gone=part.getParentFile().listFiles((folder,name)->name.startsWith(".gone")); // See discard.
+            if(gone!=null) for(File one:gone) Packs.delete(one);
+        });
     }
     private String title(String v){return prefs.getString("label."+v,"Minecraft "+minecraft(v));}
     /** The instance's picture: the pack's icon or a block. */
@@ -242,8 +249,10 @@ public final class Home extends Activity {
         }
         return new Ui.Block(this,prefs.getInt("icon."+v,kind(v)>=0?block(v):(v.hashCode()&0x7fffffff)%14));
     }
-    private LinearLayout picker(String about,List<String> ids,int color){
-        return Ui.dropdown(this,about,titles(ids),ids.indexOf(id),color,i->{select(ids.get(i));update();});
+    /** The instances, for choosing where something goes. */
+    private LinearLayout picker(){
+        List<String> ids=shown();
+        return Ui.dropdown(this,"Choose instance",titles(ids),ids.indexOf(id),Ui.CARD,i->{select(ids.get(i));update();});
     }
     private File game(String v){return new File(getFilesDir(),"instances/"+v);}
     private File modFolder(){return new File(game(id),"mods");}
@@ -293,19 +302,23 @@ public final class Home extends Activity {
         front.setGravity(roomy?Gravity.BOTTOM:Gravity.BOTTOM|Gravity.START);
         Ui.pad(front,wide?24:16,wide?22:16);
         LinearLayout name=Ui.column(this);
-        Ui.add(name,Ui.text(this,prefs.contains("played."+id)?"Jump back in":"Ready to play",13,0xffd5dde4,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(name,Ui.line(this,title(id),wide?30:24,0xffffffff,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(name,Ui.line(this,Mods.loaderName(target)+" "+version+(Mods.flies(version)?"  ·  Vivecraft  ·  ":"  ·  No VR yet  ·  ")+played(id)+total(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,12);
-        Ui.add(name,picker("Choose version",all(),Ui.CARD),Ui.WRAP,40,0,0,0,0,8);
-        Ui.add(name,loaderChoice(),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
+        List<String> all=shown();
+        boolean none=all.isEmpty();
+        Ui.add(name,Ui.text(this,none?"Your library is empty":prefs.contains("played."+id)?"Jump back in":"Ready to play",13,0xffd5dde4,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
+        Ui.add(name,Ui.line(this,none?"Add a version to play":title(id),wide?30:24,0xffffffff,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
+        Ui.add(name,Ui.line(this,none?"Pick a Minecraft version and a mod loader.":Mods.loaderName(target)+" "+version+(Mods.flies(version)?"  ·  ":"  ·  No VR yet  ·  ")+played(id)+total(id),13.5f,0xffd5dde4,false),Ui.WRAP,Ui.WRAP,0,0,0,0,none?0:12);
+        if(!none && several(version)) Ui.add(name,loaderChoice(),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         if(roomy) Ui.add(front,name,0,Ui.WRAP,1,0,0,16,0);
         else Ui.add(front,name,Ui.FILL,Ui.WRAP,0,0,0,0,12);
         LinearLayout act=Ui.row(this);
-        Ui.add(act,modeChoice(),Ui.WRAP,Ui.WRAP,0,0,0,10,0);
-        Ui.add(act,playButton(true),Ui.WRAP,46,0,0,0,0,0);
+        if(none) Ui.add(act,Ui.button(this,"plus","Add version",Ui.ACCENT,Ui.ACCENT_INK,this::createSheet),Ui.WRAP,46,0,0,0,0,0);
+        else{
+            Ui.add(act,modeChoice(),Ui.WRAP,Ui.WRAP,0,0,0,10,0);
+            Ui.add(act,playButton(true),Ui.WRAP,46,0,0,0,0,0);
+        }
         Ui.add(front,act,Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         hero.addView(front,new FrameLayout.LayoutParams(-1,-1));
-        Ui.add(body,hero,Ui.FILL,wide?(roomy?290:338):328,0,0,0,0,24);
+        Ui.add(body,hero,Ui.FILL,wide?(roomy?250:298):288,0,0,0,0,24);
 
         trouble(body);
         int room=width-aside-(wide?52:28);
@@ -313,13 +326,12 @@ public final class Home extends Activity {
         LinearLayout head=Ui.row(this);
         Ui.add(head,Ui.line(this,"Instances",19,Ui.BRIGHT,true),0,Ui.WRAP,1,2,0,8,0);
         Ui.add(head,Ui.button(this,"import","Import",Ui.RAISED,Ui.BRIGHT,this::importSheet),Ui.WRAP,40,0,0,0,8,0);
-        Ui.add(head,Ui.button(this,"plus","New instance",Ui.RAISED,Ui.BRIGHT,this::createSheet),Ui.WRAP,40,0,0,0,0,0);
+        Ui.add(head,Ui.button(this,"plus","Add version",Ui.ACCENT,Ui.ACCENT_INK,this::createSheet),Ui.WRAP,40,0,0,0,0,0);
         Ui.add(body,head,Ui.FILL,Ui.WRAP,0,0,0,0,12);
         List<View> cards=new ArrayList<>();
-        for(String v:shown()) cards.add(card(v));
-        cards.add(demoCard());
-        int columns=prefs.getInt("list",0)==1?1:Math.max(1,Math.min(4,room/(wide?190:300)));
-        grid(body,cards,columns==3?2:columns);
+        for(String v:all) cards.add(card(v));
+        if(player==null && !auth.remembered()) cards.add(demoCard()); // For those without an account.
+        grid(body,cards,prefs.getInt("list",0)==1?1:Math.max(1,Math.min(3,room/(wide?270:300))));
     }
     private void grid(LinearLayout body,List<View> cards,int columns){
         for(int i=0;i<cards.size();i+=columns){
@@ -389,8 +401,12 @@ public final class Home extends Activity {
         Ui.click(c,()->openInstance(v));
         LinearLayout start=Ui.button(this,"play",null,0,Ui.ACCENT,()->{select(v);play(false,null);});
         start.setContentDescription("Start "+title(v));
-        Ui.pad(start,10,0);
+        Ui.pad(start,9,0);
         Ui.add(c,start,Ui.WRAP,42,0,4,0,0,0);
+        LinearLayout more=Ui.button(this,"more",null,0,Ui.DIM,()->{select(v);optionSheet();});
+        more.setContentDescription("Options for "+title(v));
+        Ui.pad(more,7,0);
+        Ui.add(c,more,Ui.WRAP,42,0,0,0,-6,0);
         return c;
     }
     private View demoCard(){
@@ -461,7 +477,7 @@ public final class Home extends Activity {
             option(box,d,"edit","Edit","Name and picture",this::rename);
             option(box,d,"copy","Duplicate","A second instance with the same mods, settings and worlds",this::duplicate);
             option(box,d,"export","Export","A zip that also opens in Prism Launcher",()->save(game(id),clean(title(id))+".zip"));
-            if(kind(id)<0) option(box,d,"trash","Delete","Removes its mods, settings and worlds",this::discard);
+            option(box,d,"trash","Delete","Removes it with its mods, settings, worlds and game files",this::discard);
         });
     }
     /** Files of a running game change while they are read, and it writes deleted ones again. */
@@ -551,60 +567,96 @@ public final class Home extends Activity {
     }
     private void discard(){
         if(playing()) return;
-        final String gone=id;
+        if(!installing.isEmpty() || job!=null){notifyUser("Wait until the downloads are done.");return;}
+        final String gone=id,files=target;
         int count=worlds(gone).length;
-        confirm("Delete "+title(gone)+"?","Its mods, settings and "+(count==0?"files":count==1?"1 world":count+" worlds")+" are deleted from this headset. This cannot be undone.","Delete",()->{
-            Set<String> list=new HashSet<>(prefs.getStringSet(CUSTOM,Collections.emptySet()));
-            list.remove(gone);
-            prefs.edit().putStringSet(CUSTOM,list).remove("mc."+gone).remove("label."+gone).remove("icon."+gone).remove("played."+gone).remove("time."+gone).commit();
-            final File folder=game(gone);
-            store.submit(()->Packs.delete(folder));
-            select(BASE);
-            go("library");
+        // Another instance may play with the same game files.
+        boolean shared=false;
+        for(String v:shown()) shared|=!v.equals(gone) && target(v).equals(files);
+        final boolean alone=!shared;
+        store.submit(()->{
+            long room=alone?Storage.size(this,files):0;
+            runOnUiThread(()->{
+                if(isDestroyed()) return;
+                confirm("Delete "+title(gone)+"?","Its mods, settings and "+(count==0?"files":count==1?"1 world":count+" worlds")+" are deleted from this headset. This cannot be undone."
+                    +(room>5_000_000?" The downloaded game files go as well, which frees "+Storage.words(room)+".":""),"Delete",()->{
+                    Set<String> list=new HashSet<>(prefs.getStringSet(CUSTOM,Collections.emptySet()));
+                    list.remove(gone);
+                    prefs.edit().putBoolean("bare",true).putStringSet(CUSTOM,list).remove("mc."+gone).remove("label."+gone).remove("icon."+gone).remove("played."+gone).remove("time."+gone).commit();
+                    // Out of the way at once, as the library looks at what is there.
+                    final File folder=game(gone),away=game(".gone"+System.nanoTime());
+                    final boolean moved=folder.renameTo(away);
+                    store.submit(()->{
+                        Packs.delete(moved?away:folder);
+                        if(alone) Packs.delete(Storage.folder(this,files));
+                        runOnUiThread(()->{if(!isDestroyed()){measured=null;fallBack();update();}});
+                    });
+                    fallBack();
+                    go("library");
+                });
+            });
         });
     }
     private void createSheet(){
-        final String[] pick={version,Mods.loader(target)};
-        Ui.sheet(this,"New instance",(box,d)->{
-            EditText input=field("Name");
+        final String[] pick={shown().isEmpty()?BASE:version,Mods.loader(target)};
+        Ui.sheet(this,"Add version",(box,d)->{
+            LinearLayout choice=Ui.column(this);
+            versions(choice,pick);
+            Ui.add(box,choice,Ui.FILL,Ui.WRAP,0,0,0,0,14);
+            EditText input=field("Name, if you like");
             input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
-            Ui.add(box,input,Ui.FILL,48,0,0,0,0,12);
-            Ui.add(box,versionRow(pick),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+            Ui.add(box,input,Ui.FILL,46,0,0,0,0,0);
             LinearLayout b=Ui.buttons(box);
             Ui.add(b,Ui.button(this,null,"Cancel",Ui.RAISED,Ui.BRIGHT,d::dismiss),Ui.WRAP,42,0,0,0,10,0);
-            Ui.add(b,Ui.button(this,null,"Create",Ui.ACCENT,Ui.ACCENT_INK,()->{
+            Ui.add(b,Ui.button(this,null,"Add",Ui.ACCENT,Ui.ACCENT_INK,()->{
                 String name=input.getText().toString().trim();
                 try{
-                    String made=register(name.isEmpty()?"Minecraft "+pick[0]:name,pick[0],null);
+                    String made=register(name.isEmpty()?(pick[1].equals("fabric")?"Minecraft":Mods.LOADER_NAMES[Arrays.asList(Mods.LOADERS).indexOf(pick[1])])+" "+pick[0]:name,pick[0],null);
                     Mods.loader(game(made),pick[1]);
+                    prefs.edit().putInt("icon."+made,block(pick[0])).apply();
                     d.dismiss();tab="mods";openInstance(made);
                 }catch(IOException e){notifyUser(e.getMessage()+".");}
             }),Ui.WRAP,42,0,0,0,0,0);
         });
     }
-    /** The version and, when there is a second place in pick, the mod loader. */
-    private LinearLayout versionRow(String[] pick){
-        LinearLayout holder=Ui.column(this);
-        String[] names=new String[VERSIONS.length];
-        for(int i=0;i<names.length;i++) names[i]="Minecraft "+VERSIONS[i];
-        Runnable again=()->((ViewGroup)holder.getParent()).post(()->{
-            ViewGroup box=(ViewGroup)holder.getParent();
-            if(box==null) return;
-            int at=box.indexOfChild(holder);
-            box.removeViewAt(at);
-            box.addView(versionRow(pick),at,holder.getLayoutParams());
-        });
-        Ui.add(holder,Ui.dropdown(this,"Minecraft version",names,kind(pick[0]),Ui.RAISED,i->{
-            pick[0]=VERSIONS[i];
-            if(pick.length>1 && !Mods.loads(pick[0],pick[1])) pick[1]="fabric";
-            again.run();
-        }),Ui.WRAP,40,0,0,0,0,0);
-        if(pick.length>1) Ui.add(holder,Ui.choice(this,Mods.LOADER_NAMES,Arrays.asList(Mods.LOADERS).indexOf(pick[1]),i->{
-            // Forge and NeoForge are not there for every version. Take the newest one that has them.
-            for(String v:VERSIONS) if(!Mods.loads(pick[0],Mods.LOADERS[i]) && Mods.loads(v,Mods.LOADERS[i])) pick[0]=v;
-            pick[1]=Mods.LOADERS[i];again.run();
-        }),Ui.WRAP,Ui.WRAP,0,0,10,0,0);
-        return holder;
+    /** All versions at a glance, in groups. First the mod loader, when there is a second place in pick, as it decides what there is. */
+    private void versions(LinearLayout box,String[] pick){
+        box.removeAllViews();
+        Runnable again=()->box.post(()->versions(box,pick));
+        if(pick.length>1){
+            Ui.add(box,Ui.text(this,"Mod loader",13,Ui.DIM,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
+            Ui.add(box,Ui.choice(this,Mods.LOADER_NAMES,Arrays.asList(Mods.LOADERS).indexOf(pick[1]),i->{
+                pick[1]=Mods.LOADERS[i];
+                if(!Mods.loads(pick[0],pick[1])) for(String v:VERSIONS) if(Mods.loads(v,pick[1])){pick[0]=v;break;}
+                again.run();
+            }),Ui.WRAP,Ui.WRAP,0,0,0,0,14);
+        }
+        Ui.add(box,Ui.text(this,"Minecraft version",13,Ui.DIM,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
+        LinearLayout line=null;
+        String group="";
+        int free=0;
+        for(String v:VERSIONS) if(pick.length<2 || Mods.loads(v,pick[1])){
+            String family=v.startsWith("1.")?v.split("[.]")[0]+"."+v.split("[.]")[1]:v.split("[.]")[0];
+            if(!family.equals(group) || free==0){
+                for(;free>0;free--) Ui.add(line,new Space(this),0,38,1,0,0,6,0);
+                free=4;
+                line=Ui.row(this);
+                Ui.add(line,Ui.text(this,family.equals(group)?"":family,14,Ui.DIM,true),42,Ui.WRAP,0,0,0,4,0);
+                Ui.add(box,line,Ui.FILL,Ui.WRAP,0,0,0,0,6);
+                group=family;
+            }
+            boolean on=v.equals(pick[0]);
+            TextView chip=Ui.line(this,v,14,on?Ui.ACCENT:Ui.BRIGHT,on);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(Ui.pressable(this,on?Ui.ACCENT_SOFT:Ui.RAISED,9));
+            chip.setContentDescription("Minecraft "+v);
+            chip.setSelected(on);
+            Ui.click(chip,()->{pick[0]=v;again.run();});
+            Ui.add(line,chip,0,38,1,0,0,6,0);
+            free--;
+        }
+        for(;free>0;free--) Ui.add(line,new Space(this),0,38,1,0,0,6,0);
+        if(pick.length>1) Ui.add(box,Ui.text(this,Mods.flies(pick[0])?"Plays in a window and in VR. The game files are downloaded at the first start.":"Only in a window. Vivecraft is not out for it yet.",13,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,6,0,0);
     }
 
     // ---- Import
@@ -712,7 +764,9 @@ public final class Home extends Activity {
         if(isDestroyed()) return;
         Ui.sheet(this,"Which Minecraft is this for?",(box,d)->{
             Ui.add(box,Ui.text(this,"This game folder does not say. Its mods only work with the right version.",14.5f,Ui.TEXT,false),Ui.FILL,Ui.WRAP,0,0,0,0,12);
-            Ui.add(box,versionRow(pick),Ui.FILL,Ui.WRAP,0,0,0,0,0);
+            LinearLayout choice=Ui.column(this);
+            versions(choice,pick);
+            Ui.add(box,choice,Ui.FILL,Ui.WRAP,0,0,0,0,0);
             LinearLayout b=Ui.buttons(box);
             Ui.add(b,Ui.button(this,null,"Import",Ui.ACCENT,Ui.ACCENT_INK,()->{d.dismiss();importInstance(null,file,name,pick[0]);}),Ui.WRAP,42,0,0,0,0,0);
         });
@@ -830,15 +884,13 @@ public final class Home extends Activity {
         return holder;
     }
     /** Fabric, Forge or NeoForge. Each has mods of its own, the worlds stay. */
+    private static boolean several(String version){return Mods.loads(version,"forge") || Mods.loads(version,"neoforge");}
+    /** Only the loaders that this version has. */
     private LinearLayout loaderChoice(){
-        return Ui.choice(this,Mods.LOADER_NAMES,Arrays.asList(Mods.LOADERS).indexOf(Mods.loader(target)),i->{
-            String next=Mods.LOADERS[i];
-            if(next.equals(Mods.loader(target))) return;
-            if(Mods.loads(version,next)){changeLoader(id,next);return;}
-            Ui.sheet(this,Mods.LOADER_NAMES[i]+" is not here for "+version+" yet",(box,d)->{
-                for(String v:VERSIONS) if(Mods.loads(v,next))
-                    option(box,d,"play","Minecraft "+v,"Switch to this version with "+Mods.LOADER_NAMES[i],()->changeLoader(v,next));
-            });
+        final List<String> here=new ArrayList<>(),names=new ArrayList<>();
+        for(int i=0;i<Mods.LOADERS.length;i++) if(Mods.loads(version,Mods.LOADERS[i])){here.add(Mods.LOADERS[i]);names.add(Mods.LOADER_NAMES[i]);}
+        return Ui.choice(this,names.toArray(new String[0]),here.indexOf(Mods.loader(target)),i->{
+            if(!here.get(i).equals(Mods.loader(target))) changeLoader(id,here.get(i));
         });
     }
     private void changeLoader(String v,String next){
@@ -848,6 +900,7 @@ public final class Home extends Activity {
         select(v);update();
     }
     private void loaderRow(LinearLayout body){
+        if(!several(version)) return;
         LinearLayout r=Ui.row(this);
         if(wide) Ui.add(r,Ui.text(this,"Mod loader",13.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,2,0,12,0);
         Ui.add(r,loaderChoice(),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
@@ -1277,13 +1330,14 @@ public final class Home extends Activity {
     // ---- Browse Modrinth
     private String query="",found,problem;
     private int type,topic,sort=0;
-    private boolean any=true,last; // Modpacks for every version. No more results.
+    private String packsFor; // Modpacks of this Minecraft version, or of every one.
+    private boolean last; // No more results.
     private boolean searching;
     private int searchTicket;
     private List<Mods.Project> results=new ArrayList<>();
     private final Set<String> installing=new HashSet<>();
     private final Map<String,Bitmap> icons=new ConcurrentHashMap<>();
-    private String wantedVersion(){return type==1 && any?null:type==0?target:version;}
+    private String wantedVersion(){return type==1?packsFor:type==0?target:version;}
     private String request(){return type+"/"+topic+"/"+sort+"/"+wantedVersion()+"/"+query;}
     private void search(boolean more){
         final int ticket=++searchTicket,what=type,order=sort,from=more?results.size():0;
@@ -1484,11 +1538,22 @@ public final class Home extends Activity {
         if(!request().equals(found)) search(false);
         String[] kinds={"Mods","Modpacks","Resource packs"},what={"mods","modpacks","resource packs"};
         Ui.add(body,Ui.text(this,"Discover",wide?26:22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,2);
-        Ui.add(body,Ui.text(this,type==1?"From Modrinth. Each modpack becomes its own instance.":"From Modrinth. Installs into "+title(id)+".",13.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,0,0,0,14);
+        Ui.add(body,Ui.text(this,type==1?"From Modrinth. Each modpack becomes its own instance.":"From Modrinth.",13.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,0,0,0,14);
         LinearLayout tabs=Ui.row(this);
         Ui.add(tabs,Ui.choice(this,kinds,type,i->{type=i;topic=0;update();}),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
         Ui.add(body,tabs,Ui.FILL,Ui.WRAP,0,0,0,0,10);
-        if(type==0) loaderRow(body);
+        if(type!=1){
+            // One line says where it goes.
+            LinearLayout goal=Ui.row(this);
+            if(wide) Ui.add(goal,Ui.text(this,"Install into",13.5f,Ui.TEXT,false),Ui.WRAP,Ui.WRAP,0,2,0,10,0);
+            Ui.add(goal,picker(),Ui.WRAP,40,0,0,0,10,0);
+            if(type==0 && several(version)) Ui.add(goal,loaderChoice(),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
+            else Ui.add(goal,Ui.text(this,Mods.loaderName(target)+" "+version,13.5f,Ui.DIM,false),Ui.WRAP,Ui.WRAP,0,0,0,0,0);
+            HorizontalScrollView slide=new HorizontalScrollView(this);
+            slide.setHorizontalScrollBarEnabled(false);
+            slide.addView(goal);
+            Ui.add(body,slide,Ui.FILL,Ui.WRAP,0,0,0,0,10);
+        }
         LinearLayout bar=Ui.row(this);
         EditText input=field("Search "+what[type]);
         input.setContentDescription("Search "+what[type]);
@@ -1510,11 +1575,19 @@ public final class Home extends Activity {
         Ui.add(body,bar,Ui.FILL,Ui.WRAP,0,0,0,0,10);
         LinearLayout filters=Ui.row(this);
         if(type==1){
-            String[] versions=new String[VERSIONS.length+1];
-            versions[0]="Any version";
-            for(int i=0;i<VERSIONS.length;i++) versions[i+1]="Minecraft "+VERSIONS[i];
-            Ui.add(filters,Ui.dropdown(this,"Choose version",versions,any?0:kind(version)+1,Ui.CARD,i->{any=i==0;if(i>0) select(VERSIONS[i-1]);update();}),Ui.WRAP,40,0,0,0,8,0);
-        }else Ui.add(filters,picker("Choose version",all(),Ui.CARD),Ui.WRAP,40,0,0,0,8,0);
+            LinearLayout on=Ui.button(this,null,packsFor==null?"Any version":"Minecraft "+packsFor,Ui.CARD,Ui.BRIGHT,()->{
+                final String[] pick={packsFor==null?"":packsFor};
+                Ui.sheet(this,"Modpacks for",(box,d)->{
+                    LinearLayout choice=Ui.column(this);
+                    versions(choice,pick);
+                    Ui.add(box,choice,Ui.FILL,Ui.WRAP,0,0,0,0,0);
+                    LinearLayout b=Ui.buttons(box);
+                    Ui.add(b,Ui.button(this,null,"Any version",Ui.RAISED,Ui.BRIGHT,()->{d.dismiss();packsFor=null;update();}),Ui.WRAP,42,0,0,0,10,0);
+                    Ui.add(b,Ui.button(this,null,"Show",Ui.ACCENT,Ui.ACCENT_INK,()->{d.dismiss();packsFor=pick[0].isEmpty()?null:pick[0];update();}),Ui.WRAP,42,0,0,0,0,0);
+                });
+            });
+            Ui.add(filters,on,Ui.WRAP,40,0,0,0,8,0);
+        }
         Ui.add(filters,Ui.dropdown(this,"Category",names("All categories",Mods.topics(type)),topic,Ui.CARD,i->{topic=i;update();}),Ui.WRAP,40,0,0,0,8,0);
         Ui.add(filters,Ui.dropdown(this,"Sort by",Mods.SORTS,sort,Ui.CARD,i->{sort=i;update();}),Ui.WRAP,40,0,0,0,8,0);
         if(topic!=0 || sort!=0 || !query.isEmpty()) Ui.add(filters,Ui.button(this,null,"Clear",0,Ui.ACCENT,()->{topic=0;sort=0;query="";update();}),Ui.WRAP,40,0,0,0,0,0);
@@ -1784,6 +1857,37 @@ public final class Home extends Activity {
     private void heading(LinearLayout body,String name){
         Ui.add(body,Ui.text(this,name,13,Ui.DIM,true),Ui.WRAP,Ui.WRAP,0,2,10,0,8);
     }
+    /** The game files on the headset with their size. Null until they are measured. */
+    private LinkedHashMap<String,Long> measured;
+    private boolean measuring;
+    private void storage(LinearLayout body){
+        if(measured==null){
+            if(measuring) return;
+            measuring=true;
+            store.submit(()->{
+                LinkedHashMap<String,Long> sizes=new LinkedHashMap<>();
+                for(String t:Storage.targets(this)) sizes.put(t,Storage.size(this,t));
+                runOnUiThread(()->{measuring=false;measured=sizes;if(page.equals("settings") && !sizes.isEmpty()) update();});
+            });
+            return;
+        }
+        if(measured.isEmpty()) return;
+        heading(body,"Downloaded game files");
+        List<String> used=new ArrayList<>();
+        for(String v:shown()) used.add(target(v));
+        for(Map.Entry<String,Long> one:measured.entrySet()){
+            final String t=one.getKey(),name=Mods.loaderName(t)+" "+Mods.minecraft(t);
+            LinearLayout trash=Ui.button(this,"trash",null,0,Ui.RED,()->{
+                if(!playing()) confirm("Delete the files of "+name+"?","This frees "+Storage.words(one.getValue())+". Your worlds and mods stay. The files are downloaded again when you play it.","Delete",()->store.submit(()->{
+                    Packs.delete(Storage.folder(this,t));
+                    runOnUiThread(()->{measured=null;update();});
+                }));
+            });
+            trash.setContentDescription("Delete files of "+name);
+            Ui.pad(trash,10,0);
+            setting(body,name,Storage.words(one.getValue())+(used.contains(t)?"":"  ·  Not in your library"),trash);
+        }
+    }
     private void settings(LinearLayout body){
         Ui.add(body,Ui.text(this,"Settings",wide?26:22,Ui.BRIGHT,true),Ui.WRAP,Ui.WRAP,0,0,0,0,6);
         heading(body,"Game");
@@ -1807,6 +1911,7 @@ public final class Home extends Activity {
             "Sign in with the account that owns Minecraft: Java Edition.",
             Ui.button(this,null,busy?"Cancel":player!=null?"Sign out":auth.remembered()?"Reconnect":"Sign in",
                 player==null&&!busy?Ui.ACCENT:Ui.RAISED,player==null&&!busy?Ui.ACCENT_INK:Ui.BRIGHT,this::accountAction));
+        storage(body);
         heading(body,"Help");
         setting(body,"Session log","Loading times, VR frame rate and errors from the last game.",
             Ui.button(this,"log","Export log",Ui.RAISED,Ui.BRIGHT,this::export));
@@ -1927,7 +2032,7 @@ public final class Home extends Activity {
         update();
         ClientActivity.play(this,new String[]{dir.getPath(),target,player.name,player.id,player.token,"false"},vr);
     }
-    @Override protected void onResume(){super.onResume();opening=false;diagnose();update();}
+    @Override protected void onResume(){super.onResume();opening=false;measured=null;diagnose();update();}
     @Override protected void onDestroy(){
         generation++;
         if(prompt!=null)prompt.dismiss();

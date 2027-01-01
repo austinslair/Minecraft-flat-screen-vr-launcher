@@ -261,17 +261,44 @@ sleep 1; snapshot
 for turn in 1 2 3; do adb shell input swipe 700 200 700 700; done
 sleep 1; snapshot
 test "$(colour)" = "$dark"
-# A new instance with a loader of its own. 1.21.11 has no NeoForge, so the version follows.
+# A new one with a loader of its own. 1.21.11 has no NeoForge, so the version follows.
 tap_label Library
-tap_label "New instance"
+tap_label "Add version"
 tap_label NeoForge
 sleep 1; snapshot
 adb exec-out screencap -p > custom-new.png
-grep -q 'text="Minecraft 1.21.5"' screen.xml
-tap_label Create
+chosen() { python3 - "$1" <<'PY'
+import sys
+from xml.etree import ElementTree
+sys.exit(not any(t.get('content-desc')==sys.argv[1] and t.get('selected')=='true' for t in ElementTree.parse('screen.xml').iter('node')))
+PY
+}
+chosen "Minecraft 1.21.5"
+if grep -q 'content-desc="Minecraft 1.21.11"' screen.xml; then exit 1; fi
+tap_label "Minecraft 1.21.4"
+chosen "Minecraft 1.21.4"
+adb shell input swipe 640 600 640 300 300; sleep 1; snapshot
+tap_label Add
 sleep 1; snapshot
-grep -q 'text="NeoForge 1.21.5' screen.xml
+grep -q 'text="NeoForge 1.21.4' screen.xml
 adb exec-out screencap -p > custom-made.png
+# It can go again, also from its card, and the one that the player uses stays.
+tap_label Library
+grep -q 'content-desc="Open NeoForge 1.21.4"' screen.xml
+adb exec-out screencap -p > custom-cards.png
+tap_label "Options for NeoForge 1.21.4"
+adb exec-out screencap -p > custom-options.png
+tap_label Delete
+sleep 2; snapshot
+grep -q 'text="Delete NeoForge 1.21.4?"' screen.xml
+adb exec-out screencap -p > custom-delete.png
+tap_label Delete
+sleep 2; snapshot
+if grep -q 'NeoForge 1.21.4' screen.xml; then exit 1; fi
+grep -q 'content-desc="Open Minecraft 1.21.11"' screen.xml
+adb shell run-as dev.voxyquest.voxygles ls -A files/instances
+if adb shell run-as dev.voxyquest.voxygles ls -A files/instances | grep -q "^[.]gone"; then exit 1; fi
+adb exec-out screencap -p > custom-after.png
 echo "Launcher verified."
 exit 0
 fi
@@ -694,18 +721,15 @@ case $part in
   forge18) version=1.18.2; loader=Forge;;
   neoforge21) version=1.21.5; loader=NeoForge;;
 esac
-tap_label Discover
-tap_label "Choose version"
-adb exec-out screencap -p > dropdown.png
-# The menu is longer than the screen, so scroll down to what is not in it yet.
-for more in 1 2 3 4 5 6; do
-  if grep -q "text=\"Minecraft $version\"" screen.xml; then break; fi
-  adb shell input swipe 350 650 350 330 400
-  sleep 1
-  snapshot
-done
+# Its loader can be picked with the version, in the library or where the mods are.
+tap_label "Add version"
+if [[ $part == forge18 || $part == neoforge21 ]]; then tap_label "$loader"; fi
 tap_label "Minecraft $version"
-if [[ $part == *forge20 ]]; then tap_label Library; fi # The same buttons are there.
+adb exec-out screencap -p > dropdown.png
+adb shell input swipe 640 600 640 300 300; sleep 1; snapshot
+tap_label Add
+sleep 1; snapshot
+if [[ $part == *forge20 ]]; then tap_label Library; else tap_label Discover; fi # The same buttons are there.
 if [[ -n $loader ]]; then
   # The button for the mod loader. The mods on offer change with it.
   tap_label "$loader"
