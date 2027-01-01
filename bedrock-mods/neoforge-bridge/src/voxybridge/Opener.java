@@ -25,6 +25,9 @@ final class Opener {
     static void tick(ClientTickEvent.Post event) {
         var game = Minecraft.getInstance();
         var server = game.getSingleplayerServer();
+        // A file named always-open in the folder bedrock opens every world by itself.
+        if (server != null && !server.isPublished() && game.player != null && opened != server && game.player.tickCount % 40 == 39
+            && java.nio.file.Files.exists(game.gameDirectory.toPath().resolve("bedrock/always-open"))) server.publishServer(server.getDefaultGameType(), false, HttpUtil.getAvailablePort());
         if (server == null || !server.isPublished() || game.player == null) return;
         System.setProperty("voxybridge.world", game.getUser().getName() + "\n" + server.getWorldData().getLevelName() + "\n" + server.getPlayerCount() + "\n" + server.getMaxPlayers());
         if (opened == server) return;

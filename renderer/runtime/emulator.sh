@@ -952,27 +952,14 @@ SUMS
   adb shell pidof dev.voxyquest.voxygles:openjdk >/dev/null
 fi
 if [[ $part == neoforge ]]; then
-  # The button is in the corner of the pause menu, whatever the size of the menus is.
-  snapshot
-  read -r right top < <(python3 -c "import re
-from xml.etree import ElementTree
-view=ElementTree.parse('screen.xml').find(\".//node[@content-desc='Minecraft desktop']\")
-x,y,r,b=map(int,re.findall(r'\d+',view.get('bounds')));print(r,y)")
-  adb shell input keyevent KEYCODE_ESCAPE
-  sleep 3
-  adb exec-out screencap -p > bridge-pause.png
-  for scale in 1 2 3 4; do
-    adb shell input tap $((right-64*scale)) $((top+14*scale))
-    sleep 3
-    game "cat logs/latest.log" > bridge.log
-    if grep -q "Published\|Bedrock Bridge\|Starting the translator" bridge.log; then break; fi
-  done
+  game "mkdir -p demo/bedrock && touch demo/bedrock/always-open"
   for wait in {1..120}; do
     sleep 2
     game "cat logs/latest.log" > bridge.log
     if grep -q "Bedrock players" bridge.log; then break; fi
   done
   adb exec-out screencap -p > bridge-world.png
+  adb shell dumpsys meminfo dev.voxyquest.voxygles:openjdk | grep -E "TOTAL" | head -2 || true
   grep -E "Bedrock|Geyser|ViaProxy|translator" bridge.log | cut -c1-220 | head -60 || true
   game "ls -la demo/bedrock demo/bedrock/plugins/Geyser" || true
   game "cat demo/bedrock/logs/latest.log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-220 | head -80 || true

@@ -1,6 +1,6 @@
 # Bedrock Bridge
 
-Lets Bedrock players into a NeoForge 1.21.1 world with mods. `../bedrock-bridge-neoforge-1.21.1.jar` goes into the mods folder. Then **Open to Bedrock** is in the pause menu, and the world is in the worlds list of Bedrock players on the same network. Opening a world to the network in another way does the same.
+Lets Bedrock players into a NeoForge 1.21.1 world with mods. `../bedrock-bridge-neoforge-1.21.1.jar` goes into the mods folder. Then **Open to Bedrock** is in the pause menu, and the world is in the worlds list of Bedrock players on the same network. Opening a world to the network in another way does the same. With an empty file `bedrock/always-open` in the folder of the game, every world opens by itself.
 
 The first time it gets Geyser and ViaProxy from their makers, about 100 MB. Both run inside the game. ViaProxy translates between the newest Minecraft, which Geyser speaks, and 1.21.1.
 
