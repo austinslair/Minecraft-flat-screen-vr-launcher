@@ -683,10 +683,12 @@ struct Kept{
     }
 };
 std::vector<Kept> kept;
+int rendererNote(char* out,int room); // gpu.cpp
 /** For crash.h: what Minecraft last asked of the driver. It may have crashed in the middle of that. */
 extern "C" JNIEXPORT int voxyGraphics(char* out,int room){
     int n=0;
     auto say=[&](const char* format,auto... args){if(n<room) n+=std::snprintf(out+n,size_t(room-n),format,args...);};
+    n=std::min(room,rendererNote(out,room));
     say("Last graphics call %s, before it %s\n",calls::name(voxyCalls.last),calls::name(voxyCalls.before));
     const auto& d=shadow.draw;
     say("Last draw: mode %u, count %d, type 0x%x, at %ld\n",d.mode,d.count,d.type,long(d.at));

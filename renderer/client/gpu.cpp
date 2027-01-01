@@ -153,7 +153,11 @@ struct DrawState {
         }
         src=s;dst=d;srcA=sa;dstA=da;
     }
+    // A shader reads its blocks in steps of 16 bytes, and Minecraft's often end in between, like the
+    // 8 bytes for the sky in 26.4. Reading more than it was given may crash a driver. See GPU(buffer).
+    static constexpr GLsizeiptr whole(GLsizeiptr bytes){return (bytes+15)/16*16;}
     void uniform(GLuint block,GLuint id,GLintptr offset,GLsizeiptr bytes){
+        bytes=whole(bytes);
         if(block<24){
             auto& r=ranges[block];
             if(r.buffer==id && r.offset==offset && r.bytes==bytes) return;
@@ -445,6 +449,21 @@ bool testIndirect(Context& c){
 }
 }
 // For mods that hand over a whole list of draws, such as Sodium. See glbridge.cpp.
+// For the note of a crash in the driver. It works on a frame long after the calls for it.
+namespace {
+struct Trace {int width=0,height=0;double swap=0;bool swapping=false;} trace;
+}
+int rendererNote(char* out,int room){
+    if(!current) return 0;
+    auto& t=current->terrain;
+    int arenas=0;
+    for(auto& a:t.arenas) arenas+=a && a->memory.id;
+    const int n=std::snprintf(out,size_t(room),"Frame %llu, %d not finished, %s, window %dx%d, last one took %.1f ms to hand over\n"
+        "%d shared buffers, %d lists, %zu sections, %llu land draws since the last look, program %d\n",
+        (unsigned long long)current->clock.now,int(current->clock.fences.size()),trace.swapping?"handing over":"drawing",trace.width,trace.height,trace.swap,
+        arenas,int(current->packs.packs.size()),t.sections.size(),(unsigned long long)t.calls,current->state.program);
+    return n<0?0:n;
+}
 bool drawBatch(GLenum mode,const GLsizei* count,GLenum type,const void* const* first,GLsizei n,const GLint* base){
     if(!current || !current->terrain.indirect || current->terrain.method==0) return false;
     int bytes=type==GL_UNSIGNED_INT?4:type==GL_UNSIGNED_SHORT?2:1;
@@ -946,8 +965,18 @@ JNIEXPORT jboolean JNICALL Java_dev_voxyquest_runtime_RuntimeService_bindDisplay
 }
 // ART and OpenJDK share native state only. Never use a JNI object across VMs.
 JNIEXPORT void JNICALL Java_dev_voxyquest_runtime_RuntimeService_enqueuePointer(JNIEnv*,jclass,jint action,jint x,jint y){
+    // Android hands over the mouse and the keyboard on this thread. While a world loads, a dozen
+    // others want the processor, and a move that waits for them comes frames too late.
+    static const bool first=!setpriority(PRIO_PROCESS,gettid(),-8);
+    (void)first;
     std::lock_guard<std::mutex> guard(inputLock);
     if(action==2 && !events.empty() && (events.back()>>24)==2) events.pop_back();
+    // A locked mouse sends steps. Together they are one longer step. A hundred a second, while the
+    // game stands still, would push out the release of a key, and the player would go on walking.
+    if(action==11 && !events.empty() && (events.back()>>24)==11){
+        const int dx=x+(events.back()>>12&4095)-4096,dy=y+(events.back()&4095)-4096;
+        if(std::abs(dx)<2048 && std::abs(dy)<2048){events.back()=(11<<24)|((dx+2048)<<12)|(dy+2048);return;}
+    }
     // The game stops reading while it loads. Shed movement and key repeats
     // first, because a lost release would leave a key or button held down.
     if(events.size()>=256 && (action==2 || action==5)) return;
@@ -1021,7 +1050,12 @@ JNIEXPORT jboolean JNICALL GPU(present)(JNIEnv*,jclass,jint texture,jint w,jint 
         current->interval=interval;
     }
     flatPower.finish(output,width,height,interval>0);
-    if(!eglSwapBuffers(display,surface)){flatPower.pause();return windowLost();}
+    trace.width=width;trace.height=height;trace.swapping=true;
+    const auto handed=std::chrono::steady_clock::now();
+    const bool shown=eglSwapBuffers(display,surface);
+    trace.swap=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-handed).count();
+    trace.swapping=false;
+    if(!shown){flatPower.pause();return windowLost();}
     missed=0;
     current->endFrame();
     flatPower.begin();
@@ -1064,7 +1098,9 @@ JNIEXPORT jint JNICALL GPU(buffer)(JNIEnv* env,jclass,jlong bytes,jobject data){
     Context::drain();
     glGenBuffers(1,&id);
     glBindBuffer(GL_COPY_WRITE_BUFFER,id);
-    glBufferData(GL_COPY_WRITE_BUFFER,bytes,src,GL_DYNAMIC_DRAW);
+    const GLsizeiptr room=DrawState::whole(bytes);
+    glBufferData(GL_COPY_WRITE_BUFFER,room,room==bytes?src:nullptr,GL_DYNAMIC_DRAW);
+    if(room!=bytes && src) glBufferSubData(GL_COPY_WRITE_BUFFER,0,bytes,src);
     glBindBuffer(GL_COPY_WRITE_BUFFER,0);
     if(glGetError()==GL_NO_ERROR) return id;
     glDeleteBuffers(1,&id);

@@ -474,12 +474,13 @@ public final class ClientPlatform implements ClassFileTransformer {
         }
     }
     private static void moveCursor(int x,int y,boolean touch){
-        boolean look=lastX>=0 && looking();
+        boolean look=looking(),first=lastX<0;
         int dx=x-lastX,dy=y-lastY;
         lastX=x;lastY=y;
-        if(look && touch) return;
-        if(look) cursor(cursorX+dx,cursorY+dy);
-        else cursor(x,y);
+        if(!look) cursor(x,y);
+        // A place on the window says nothing about the camera, only the way from one to the next does.
+        // The first one turned it by the whole distance, often straight up or down.
+        else if(!first && !touch) cursor(cursorX+dx,cursorY+dy);
     }
     // A controller ray cannot be locked in place like a mouse. Keep turning while
     // it rests against the window border, so the player can look all the way round.
