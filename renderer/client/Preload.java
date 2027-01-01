@@ -89,21 +89,32 @@ public final class Preload {
     static byte[] patchForge(byte[] bytes){
         ClassReader reader=new ClassReader(bytes);
         ClassWriter writer=new ClassWriter(reader,ClassWriter.COMPUTE_MAXS);
-        int[] found={0};
+        int[] found={0,0};
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] errors){
                 var out=super.visitMethod(flags,method,desc,sig,errors);
-                if(!method.equals("processClass") || !desc.endsWith("Lorg/objectweb/asm/Type;Ljava/lang/String;)Z")) return out;
-                found[0]++;
+                // First the game asks whether Mixin wants a class at all, and then hands it over. Both take
+                // Mixin's lock, while the thread has the lock of that class. Another thread in Mixin may
+                // wait for just that one, such as a class of MixinExtras. So both are answered before.
+                boolean asks=method.equals("handlesClass") && desc.startsWith("(Lorg/objectweb/asm/Type;") && desc.endsWith(")Ljava/util/EnumSet;");
+                boolean gives=method.equals("processClass") && desc.endsWith("Lorg/objectweb/asm/Type;Ljava/lang/String;)Z");
+                if(!asks && !gives) return out;
+                found[asks?1:0]++;
                 return new MethodVisitor(Opcodes.ASM9,out){
                     @Override public void visitCode(){
                         super.visitCode();
                         var look=new Label();
-                        super.visitVarInsn(Opcodes.ALOAD,3);
+                        super.visitVarInsn(Opcodes.ALOAD,asks?1:3);
                         super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/runtime/Preload","aside","(Ljava/lang/Object;)Z",false);
                         super.visitJumpInsn(Opcodes.IFEQ,look);
-                        super.visitInsn(Opcodes.ICONST_0);
-                        super.visitInsn(Opcodes.IRETURN);
+                        if(asks){
+                            super.visitLdcInsn(Type.getObjectType("cpw/mods/modlauncher/serviceapi/ILaunchPluginService$Phase"));
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"java/util/EnumSet","noneOf","(Ljava/lang/Class;)Ljava/util/EnumSet;",false);
+                            super.visitInsn(Opcodes.ARETURN);
+                        }else{
+                            super.visitInsn(Opcodes.ICONST_0);
+                            super.visitInsn(Opcodes.IRETURN);
+                        }
                         super.visitLabel(look);
                         super.visitFrame(Opcodes.F_SAME,0,null,0,null);
                         super.visitInsn(Opcodes.NOP);
@@ -111,7 +122,7 @@ public final class Preload {
                 };
             }
         },0);
-        if(found[0]!=1) return null; // Another Mixin. Start without this.
+        if(found[0]!=1 || found[1]<1) return null; // Another Mixin. Start without this.
         patched=true;
         return writer.toByteArray();
     }

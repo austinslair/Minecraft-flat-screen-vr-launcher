@@ -113,13 +113,28 @@ final class ForgeSetup {
             }finally{Thread.currentThread().setContextClassLoader(before);}
         }
     }
-    /** Its loading window belongs to a desktop. There is one window here, and the game makes it. */
-    private static void withoutWindow(Path game) throws IOException {
+    /**
+     * Its settings, complete and without the loading window, which belongs to a desktop. There is one
+     * window here, and the game makes it. See settings.py for why nothing may be missing.
+     */
+    private static void settle(Path game) throws IOException {
         Path file=Files.createDirectories(game.resolve("config")).resolve("fml.toml");
-        var all=new ArrayList<String>(Files.isRegularFile(file)?Files.readAllLines(file):List.of());
-        all.removeIf(line->line.trim().startsWith("earlyWindowControl"));
-        all.add(0,"earlyWindowControl = false"); // Before the first section.
-        Files.write(file,all);
+        var known=new LinkedHashMap<String,String>();
+        for(String line:lines("/fml.txt")) known.put(line.substring(0,line.indexOf(" = ")),line);
+        var top=new ArrayList<String>();
+        var rest=new ArrayList<String>();
+        for(String line:Files.isRegularFile(file)?Files.readAllLines(file):List.<String>of()){
+            if(!rest.isEmpty() || line.startsWith("[")){rest.add(line);continue;}
+            int at=line.indexOf('=');
+            String key=at<0 || line.trim().startsWith("#")?"":line.substring(0,at).trim();
+            // What the player set stays. Earlier versions of this app also wrote the window where it is not known.
+            if(key.equals("earlyWindowControl")) continue;
+            known.remove(key);
+            top.add(line);
+        }
+        top.addAll(known.values());
+        top.addAll(rest); // The sections come last.
+        Files.write(file,top);
     }
     /** Files that the loader takes as mods beside those of the player. */
     private static void manage(Path root,String name) throws IOException {
@@ -133,7 +148,7 @@ final class ForgeSetup {
     }
     static Method prepare(Path root,Path game,Properties names,List<String> args) throws Exception {
         install(root,names.getProperty("loader"),names.getProperty("patched"));
-        withoutWindow(game);
+        settle(game);
         Files.copy(root.resolve("bootstrap.jar"),root.resolve("voxyquest-runtime.jar"),StandardCopyOption.REPLACE_EXISTING);
         manage(root,"vivecraft");manage(root,"voxyxr");
         System.setProperty("voxy.managed",root.resolve("managed/mods").toString());

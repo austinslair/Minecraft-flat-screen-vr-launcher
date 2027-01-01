@@ -9,6 +9,7 @@ sys.path[:0]=[str(Path(__file__).parent),str(Path(__file__).parent.parent)]
 from install import Install,fetch
 from names import Names
 from hooks import real
+from settings import settings
 from versions import INTERMEDIARY,TARGETS
 
 ASM={'asm':'6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd',
@@ -202,6 +203,7 @@ class Forge:
         extra.mkdir()
         (extra/'install.txt').write_text('\n'.join(self.steps)+'\n')
         (extra/'classpath.txt').write_text('\n'.join([*wanted,'voxyquest-runtime.jar'])+'\n')
+        (extra/'fml.txt').write_text(settings(sorted((self.root/'libraries').rglob('*loader*.jar'))))
         ahead=Path(__file__).parent/f'classes-{self.target}.txt' # What a start without mods loads. See Preload.
         shutil.copyfile(ahead,extra/'classes.txt') if ahead.is_file() else (extra/'classes.txt').write_text('')
         finder=self.loader=='forge' and self.number>=(1,20,4) # It no longer looks in a Maven folder.
@@ -223,4 +225,4 @@ class Forge:
         manifest=dst/'client.mf'
         lines=['Premain-Class: dev.voxyquest.runtime.ClientPlatform','Can-Redefine-Classes: true','Can-Retransform-Classes: true','Automatic-Module-Name: voxyquest.runtime']
         manifest.write_text('\n'.join(lines)+'\nClass-Path: '+' \n '.join(wanted)+'\n')
-        run('jar','cfm',assets/'bootstrap.jar',manifest,'-C',runtime,'dev','-C',self.asm(run),'jdk','-C',dst,'client.properties','-C',extra,'install.txt','-C',extra,'classpath.txt','-C',extra,'classes.txt',*(('-C',extra,'META-INF/services') if finder else ()))
+        run('jar','cfm',assets/'bootstrap.jar',manifest,'-C',runtime,'dev','-C',self.asm(run),'jdk','-C',dst,'client.properties','-C',extra,'install.txt','-C',extra,'classpath.txt','-C',extra,'classes.txt','-C',extra,'fml.txt',*(('-C',extra,'META-INF/services') if finder else ()))
