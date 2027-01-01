@@ -206,6 +206,22 @@ public final class VoxyDevice implements GpuDevice {
     private static final boolean SECTIONS=!Boolean.getBoolean("voxy.separateSections") && VoxyDevice.class.getResource("/net/irisshaders/iris/Iris.class")==null;
     /** The renderer's own texture, or a view of the one a mod brought. */
     Texture own(GpuTexture texture){return texture instanceof Texture known?known:new Texture(texture);}
+    /** Minecraft names a section's buffer after its place. Neighbours share a buffer, and then draw together. */
+    private static int area(String name){
+        int from=name.indexOf("cords: ");
+        if(from<0) return 0;
+        String[] at=name.substring(from+7).split(", ");
+        try{return at.length<3?0:Gles.area(Integer.parseInt(at[0].trim()),Integer.parseInt(at[1].trim()),Integer.parseInt(at[2].trim()),Gles.plants(name));}
+        catch(NumberFormatException other){return 0;}
+    }
+    private static int addSection(ByteBuffer data,int kind,String name){
+        if(!SECTIONS) return addSection(data,kind);
+        int area=area(name);
+        if(area==0) return addSection(data,kind); // 26.1 and newer, see QuestHeap.
+        Gles.sectionArea(area);
+        try{return addSection(data,kind);}
+        finally{Gles.sectionArea(0);}
+    }
     private static int addSection(ByteBuffer data,int kind){
         SectionDraws.changes++;
         if(kind==HOLES && SECTIONS && atlas!=null){
@@ -223,11 +239,11 @@ public final class VoxyDevice implements GpuDevice {
         String name=SECTIONS && (usage==SECTION_USAGE || usage==INDEX_USAGE) && label!=null?label.get():null;
         if(name!=null && name.startsWith("Section vertex buffer")){
             int kind=name.contains("translucent")?1:name.contains("cutout")?HOLES:0;
-            int section=addSection(data,kind);
+            int section=addSection(data,kind,name);
             if(section>=0) return new Buffer(section,kind,usage,data.remaining());
         }
         if(name!=null && name.startsWith("Section index buffer")){
-            int section=addSection(data,INDICES);
+            int section=addSection(data,INDICES,name);
             if(section>=0) return new Buffer(section,INDICES,usage,data.remaining());
         }
         return new Buffer(usage,data.remaining(),data);

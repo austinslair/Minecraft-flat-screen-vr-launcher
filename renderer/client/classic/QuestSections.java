@@ -15,16 +15,18 @@ import net.minecraft.*;
  */
 public final class QuestSections {
     // VivecraftHooks adds these to a vertex buffer: what it holds, and where that is.
-    private static final VarHandle KIND=field("voxyKind"),MESH=field("voxyMesh"),INDEX=field("voxyIndex");
+    private static final VarHandle KIND=field("voxyKind"),MESH=field("voxyMesh"),INDEX=field("voxyIndex"),AREA=field("voxyArea");
     private static final float PIXELS=Float.parseFloat(System.getProperty("voxy.leafPixels","11"))*(Boolean.getBoolean("voxy.allDetail")?-1:1);
     private static boolean on=KIND!=null && !Boolean.getBoolean("voxy.separateSections") && class_290.field_1590.method_1362()==32
         && QuestSections.class.getResource("/net/irisshaders/iris/Iris.class")==null && QuestSections.class.getResource("/net/coderbot/iris/Iris.class")==null;
     private static final class_1921[] LAYERS=class_1921.method_22720().toArray(new class_1921[0]);
     private static final int HOLES=4;
     private static final int[] KINDS=new int[LAYERS.length];
+    private static final boolean[] PLANTS=new boolean[LAYERS.length];
     static{
         for(int i=0;i<LAYERS.length;i++){
             String name=LAYERS[i].toString();
+            PLANTS[i]=Gles.plants(name);
             KINDS[i]=LAYERS[i]==class_1921.method_23583()?2:name.contains("cutout")?HOLES:1;
         }
     }
@@ -50,35 +52,64 @@ public final class QuestSections {
         if(HAS!=null) HAS.set(built,known+1);
         return known;
     }
-    private static int[] holds=new int[0];
+    // And all that is asked of a section in each frame, kept in the section itself: there are thousands,
+    // and each way to its mesh and on goes through other places in the memory. Its count of meshes
+    // says whether that still holds.
+    private static final VarHandle STAMP=COUNTED?own("voxyStamp"):null,STOOD=COUNTED?own("voxyStood"):null,HOLDS=COUNTED?own("voxyHolds"):null;
+    private static VarHandle own(String name){
+        try{return MethodHandles.publicLookup().findVarHandle(class_846.class_851.class,name,int.class);}
+        catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
+    }
+    private static final int FURNISHED=1<<30;
+    /** The layers with something in them, and whether there are chests and the like. */
+    static int holds(class_846.class_851 section){
+        int stamp=0;
+        if(STAMP!=null){
+            stamp=(int)STAMP.getVolatile(section)+1; // Before the mesh. One that comes meanwhile counts next time.
+            if((int)STOOD.get(section)==stamp) return (int)HOLDS.get(section);
+        }
+        var built=(class_846.class_849)(Object)section.method_3677();
+        int holds=layers(built)|(built.method_3642().isEmpty()?0:FURNISHED);
+        if(STAMP!=null){HOLDS.set(section,holds);STOOD.set(section,stamp);}
+        return holds;
+    }
+    static boolean furnished(Object entry){return (holds(section(entry))&FURNISHED)!=0;}
+    private static int[] holds=new int[0],stamps=new int[0];
     private static int layer(Object type){
         for(int i=0;i<LAYERS.length;i++) if(LAYERS[i]==type) return i;
         return -1;
     }
     /** A section hands out the buffer of one of its layers. */
-    public static void note(class_291 buffer,class_1921 type){
+    public static void note(class_291 buffer,class_846.class_851 section,class_1921 type){
         int layer=layer(type);
-        if(on && buffer!=null && layer>=0) KIND.set(buffer,KINDS[layer]);
+        if(!on || buffer==null || layer<0) return;
+        KIND.set(buffer,KINDS[layer]);
+        AREA.set(buffer,area(section,layer));
+    }
+    private static int area(class_846.class_851 section,int layer){
+        var at=section.method_3670();
+        return Gles.area(at.method_10263(),at.method_10264(),at.method_10260(),PLANTS[layer]);
     }
     private static class_291 filling;
     public static void begin(class_291 buffer){
         filling=buffer;
         if(!on) return;
-        start((int)KIND.get(buffer));
+        start((int)KIND.get(buffer),(int)AREA.get(buffer));
     }
     /** 1.21.5 knows the layer when it uploads. */
-    static void start(class_1921 type){
+    static void start(class_846.class_851 section,class_1921 type){
         int layer=layer(type);
-        if(on && layer>=0) start(KINDS[layer]);
+        if(on && layer>=0) start(KINDS[layer],area(section,layer));
         else if(!on) Gles.sectionUpload(1); // Its buffers may have to grow. See Classic::begin.
     }
-    private static void start(int kind){
+    private static void start(int kind,int area){
         if(kind==0) return;
         if(kind==HOLES && atlas){
             atlas=false;
             int id=class_310.method_1551().method_1531().method_4619(class_1059.field_5275).method_4624();
             Gles.blockAtlas(id);
         }
+        Gles.sectionArea(area); // Neighbours share a buffer, and then draw together.
         Gles.sectionUpload(kind);
     }
     public static void end(){
@@ -90,6 +121,7 @@ public final class QuestSections {
         if(LATE && buffer==null) return;
         if(!LATE && (!on || (int)KIND.get(buffer)==0)) return;
         long made=Gles.sectionUpload(0);
+        Gles.sectionArea(0);
         int mesh=(int)made,index=(int)(made>>>32);
         if(mesh==-1 || index==-1) MESH.set(buffer,0); // No room. Then all go back to their own buffers.
         else if(mesh!=0) MESH.set(buffer,mesh);
@@ -156,7 +188,7 @@ public final class QuestSections {
         var before=seen;
         for(int i=0,n=size;i<n;i++){
             var section=section(sections.get(i));
-            if(section!=before[i*2] || section.method_3677()!=before[i*2+1]) return false;
+            if(section!=before[i*2] || (STAMP!=null?(int)STAMP.getVolatile(section)!=stamps[i]:section.method_3677()!=before[i*2+1])) return false;
         }
         meshes=now;filled=VERSION;
         return true;
@@ -168,13 +200,14 @@ public final class QuestSections {
         size=sections.size();
         listed=changes;
         complete=true;
-        if(full.length<size){full=new int[size*5/4];holds=new int[size*5/4];}
+        if(full.length<size){full=new int[size*5/4];holds=new int[size*5/4];stamps=new int[size*5/4];}
         int some=0;
         for(int i=0;i<size;i++){
             var section=section(sections.get(i));
-            var built=section.method_3677();
-            seen[i*2]=section;seen[i*2+1]=built;
-            int has=layers((class_846.class_849)(Object)built);
+            seen[i*2]=section;
+            if(STAMP!=null) stamps[i]=(int)STAMP.getVolatile(section);
+            else seen[i*2+1]=section.method_3677();
+            int has=holds(section)&~FURNISHED;
             if(has!=0){full[some++]=i;holds[i]=has;} // Most hold only air, or nothing but stone.
         }
         for(int l=0;l<LAYERS.length;l++){

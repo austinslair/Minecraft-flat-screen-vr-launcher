@@ -11,13 +11,15 @@ namespace {
 struct Packs {
     static constexpr GLsizeiptr BLOCK=8<<20;
     static constexpr GLuint ROOM=BLOCK/4,UNIT=384; // In indices.
-    static constexpr int AREA=7,TALL=6;             // 128 blocks wide and 64 high.
+    static constexpr int AREA=8,TALL=7;             // 256 blocks wide and 128 high. See Gles.area.
     static constexpr float EXTRA=8;                 // Walking this far leaves a list usable.
     using Section=Terrain::Section;
     using State=Terrain::State;
     // What a list holds: everything of its sections, the two parts of drawSections, or water
     // that is only a surface. From above such water covers none of itself, so it needs no order.
     enum Kind {WHOLE,PARTS,WATER};
+    static constexpr int SETS=8; // Of each kind and layer. Lists of one are never in another.
+    static int set(uint64_t key){return int(key>>62)*2+int(key>>49&1);}
     struct Range {int block=-1;GLuint first=0,room=0;};
     struct Block {Mapped memory;std::map<GLuint,GLuint> free;};
     struct Pack {
@@ -26,6 +28,7 @@ struct Packs {
         Range range;
         uint64_t built=0,used=0,asked=0;
         GLuint debt=0;
+        uint32_t listed=0; // Like the one of its sections.
     };
     struct Old {uint64_t frame;Range range;};
     std::vector<std::unique_ptr<Block>> blocks;
@@ -35,8 +38,20 @@ struct Packs {
     std::deque<Old> old;
     std::vector<GLuint> indices;
     uint32_t search=0; // One for each time the sections of a frame were looked through.
-    uint64_t epoch=0; // Goes up when any list was made again.
+    uint64_t epoch[SETS]{}; // Goes up when a list of that set was made again.
     bool on=true;
+    // What fits a little further around the player as well need not be asked again at every step.
+    static constexpr float STEP=1;
+    struct Stand {double x=0,y=0,z=0;float margin=0,far=0;bool facing=false,detail=false;} stood;
+    uint32_t stands=0,turns=0;
+    void stand(double x,double y,double z,float margin,float far,bool facing,bool detail){
+        auto& s=stood;
+        const double a=x-s.x,b=y-s.y,c=z-s.z;
+        // The eyes of one head are closer together than this allows, and see things the same size.
+        if(stands && a*a+b*b+c*c<STEP*STEP && margin<=s.margin && margin>s.margin-1 && std::abs(far-s.far)<=s.far*.01f && facing==s.facing && detail==s.detail) return;
+        s={x,y,z,margin+.25f,far,facing,detail}; // View bobbing changes it a little all the time.
+        stands++;
+    }
 
     // The state a section draws in from here. Extra widens what counts as visible.
     static State state(const Section& s,const float (&eye)[3],float margin,float far,bool facing,bool detail,float extra=0){
@@ -127,9 +142,9 @@ struct Packs {
             for(int m:p.members) if(sections[m].pack==int(i)){sections[m].pack=-1;sections[m].packed=false;}
             drop(p,clock);
             places.erase(p.key);
+            epoch[set(p.key)]++;
             p=Pack{};
             spare.push_back(int(i));
-            epoch++;
         }
         // An unused block goes back, but keep one ready.
         int empty=0;
@@ -155,8 +170,8 @@ struct Packs {
     }
     // Neighbours next to each other, so that the edge of the view cuts a list into few pieces.
     static uint32_t order(const Section& s){
-        uint32_t out=uint32_t(s.y>>4&3)<<6; // What is under the ground is mostly out of view together.
-        for(int b=0;b<3;b++) out|=(s.x>>(4+b)&1u)<<(2*b)|(s.z>>(4+b)&1u)<<(2*b+1);
+        uint32_t out=uint32_t(s.y>>4&7)<<8; // What is under the ground is mostly out of view together.
+        for(int b=0;b<4;b++) out|=(s.x>>(4+b)&1u)<<(2*b)|(s.z>>(4+b)&1u)<<(2*b+1);
         return out;
     }
     // Finds the list of a section, and notes what a new one would save.
@@ -165,7 +180,7 @@ struct Packs {
         s.shown=clock.now;s.fit=good;s.checked=search;
         if(s.pack<0){
             const uint64_t key=uint64_t(uint32_t(s.x>>AREA)&0x1fffff)|uint64_t(uint32_t(s.z>>AREA)&0x1fffff)<<21|
-                uint64_t(uint32_t(s.y>>TALL)&0xff)<<42|uint64_t(s.arena&0xfff)<<50|uint64_t(kind)<<62;
+                uint64_t(uint32_t(s.y>>TALL)&0x7f)<<42|uint64_t(s.layer)<<49|uint64_t(s.arena&0xfff)<<50|uint64_t(kind)<<62;
             auto [it,fresh]=places.try_emplace(key,-1);
             if(fresh){
                 if(spare.empty()){it->second=int(packs.size());packs.emplace_back();}
@@ -201,7 +216,7 @@ struct Packs {
         p.members.erase(std::remove_if(p.members.begin(),p.members.end(),[&](int m){return !keep(m);}),p.members.end());
         std::sort(p.members.begin(),p.members.end(),[&](int a,int b){return order(sections[a])<order(sections[b]);});
         drop(p,clock);
-        epoch++;
+        epoch[set(p.key)]++;
         p.built=clock.now;p.debt=0;
         indices.clear();
         for(int part=0;part<(kind==PARTS?2:1);part++) for(int m:p.members){
@@ -231,7 +246,7 @@ struct Packs {
         for(int m:p.members){
             auto& s=sections[m];
             s.packed=ok;s.order=place++;
-            if(s.checked==search) s.fit=ok;
+            s.fit=ok;s.stood=stands;
             for(auto& f:s.first) f+=p.range.first;
         }
         if(!ok) on=false; // No memory left. Everything goes on drawing by itself.

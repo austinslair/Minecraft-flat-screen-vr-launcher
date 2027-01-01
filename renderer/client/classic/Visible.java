@@ -249,7 +249,7 @@ public final class Visible {
             furnished.clear();
             for(int i=0,n=sections.size();i<n;i++){
                 Object one=sections.get(i);
-                if(!QuestSections.section(one).method_3677().method_3642().isEmpty()) furnished.add(one);
+                if(QuestSections.furnished(one)) furnished.add(one);
             }
             lookedAt=now;lookedOf=version;lookedIn=sections;
         }

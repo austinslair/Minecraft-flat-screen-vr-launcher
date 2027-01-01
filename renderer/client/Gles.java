@@ -227,6 +227,10 @@ public final class Gles implements AutoCloseable {
     public static native void removeSection(int id);
     /** Where the sections added next are, as one number, or zero. */
     public static native void sectionArea(int area);
+    /** Sections with the same number go to the same buffer and then draw together, see packs.h. Never zero.
+     *  Plants are a layer besides the leaves, drawn by itself, but in the same kind of buffer. */
+    public static int area(int x,int y,int z,boolean plants){return 1|(x>>8&0x7ff)<<1|(z>>8&0x7ff)<<12|(y>>7&0xff)<<23|(plants?1<<31:0);}
+    public static boolean plants(String layer){return layer.contains("cutout") && !layer.contains("mipped");}
     public static native int copySection(int id,long size);
     public static native boolean drawSections(int[] draws,int size,int id,int mode,int stride,int block,boolean ordered,
         double x,double y,double z,float margin,boolean relative,int part,float far,float[] view);

@@ -20,7 +20,7 @@ public final class LateSections {
         if(layer>=0) QuestSections.drawn(layer,x,y,z);
     }
     /** The lambdas of a section that run when its new data goes to the GPU. */
-    public static void begin(net.minecraft.class_846.class_851 section,class_1921 type){now=section;of=type;QuestSections.start(type);}
+    public static void begin(net.minecraft.class_846.class_851 section,class_1921 type){now=section;of=type;QuestSections.start(section,type);}
     // Forge's own code no longer has either of them at hand by then.
     private static net.minecraft.class_846.class_851 now;
     private static class_1921 of;

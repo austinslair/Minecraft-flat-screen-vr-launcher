@@ -474,7 +474,8 @@ struct Ready {
     // Sections that draw from a list of packs.h, ordered by the buffers and the place in them.
     struct Packed {int arena,block;GLuint first,n;float x,y,z;int id=-1;bool filler=false;};
     std::vector<Packed> packed;
-    uint64_t epoch=0;
+    unsigned sets=0; // Whose lists it uses, and how those were.
+    uint64_t epoch[Packs::SETS]{};
     int left=0; // Lists that had to wait.
     uint64_t frame=0;
 };
@@ -556,8 +557,12 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
         if(r.part==1) t.triangles[1]+=triangles;
         return true;
     };
+    auto valid=[&](const Ready& r){
+        for(int i=0;i<Packs::SETS;i++) if((r.sets>>i&1) && r.epoch[i]!=packs.epoch[i]) return false;
+        return true;
+    };
     if(id && !ordered) for(auto& r:lists)
-        if(r.id==id && r.part==part && r.facing==facing && r.epoch==packs.epoch && (!r.left || part==1 || r.frame==current->clock.now) && std::abs(r.far-far)<=far*.15f && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
+        if(r.id==id && r.part==part && r.facing==facing && valid(r) && (!r.left || part==1 || r.frame==current->clock.now) && std::abs(r.far-far)<=far*.15f && (!facing || (!relative && std::abs(x-r.x)<.5 && std::abs(y-r.y)<.5 && std::abs(z-r.z)<.5))) return draw(r);
     static std::vector<jint> kept;
     kept.resize(size);
     if(!read(kept.data())) return false;
@@ -565,20 +570,28 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
     for(auto& a:t.arenas){a->commands.clear();a->places.clear();}
     // Part 1 has to use the same lists as part 0, so only the call before it makes new ones.
     const bool group=packs.on && !ordered && !relative && facing;
-    static std::vector<Ready::Packed> packed;
-    packed.clear();
+    static std::vector<int> used; // The lists of packs.h that are in this one.
+    used.clear();
+    const uint32_t turn=++packs.turns;
     int left=0;
+    unsigned sets=0;
     auto whole=[&](const Terrain::Section& s,const jint* d){return s.sides.split && !d[3] && GLuint(d[4])==s.sides.first[Terrain::GROUPS]*6;};
     if(group && part!=1){
         packs.search++;
+        packs.stand(x,y,z,margin,far,facing,detail);
         for(int i=0;i<size;i+=N){
             const jint* d=all+i;
             if(d[0]<0 || d[0]>=int(t.sections.size()) || t.sections[d[0]].arena<0) return false;
             auto& s=t.sections[d[0]];
             if(!whole(s,d)) continue;
             s.x=d[5];s.y=d[6];s.z=d[7];
-            const float eye[3]={float(x-s.x),float(y-s.y),float(z-s.z)};
-            packs.ask(current->clock,t.sections,d[0],part==0?Packs::PARTS:Packs::WHOLE,s.packed && Packs::fits(s,s.made,eye,margin,far,facing,detail));
+            bool good=s.packed && s.fit && s.stood==packs.stands;
+            if(s.packed && s.stood!=packs.stands){
+                const float eye[3]={float(x-s.x),float(y-s.y),float(z-s.z)};
+                good=Packs::fits(s,s.made,eye,packs.stood.margin+Packs::STEP,far,facing,detail);
+                s.stood=packs.stands;
+            }
+            packs.ask(current->clock,t.sections,d[0],part==0?Packs::PARTS:Packs::WHOLE,good);
         }
         left=packs.work(caps,current->clock,t,part==0?Packs::PARTS:Packs::WHOLE,x,y,z,margin,far,facing,detail);
     }
@@ -612,8 +625,10 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
             for(auto& v:eye) v=-v;
         }else{eye[0]=float(x-next.v[0]);eye[1]=float(y-next.v[1]);eye[2]=float(z-next.v[2]);}
         if(group && s.packed && (s.checked==packs.search?s.fit:Packs::fits(s,s.made,eye,margin,far,facing,detail))){
-            const int which=part==1;
-            if(s.count[which]) packed.push_back({s.arena,packs.packs[s.pack].range.block,s.first[which],s.count[which],float(where[0]),float(where[1]),float(where[2]),d[0]});
+            auto& p=packs.packs[s.pack];
+            sets|=1u<<Packs::set(p.key);
+            s.listed=turn;
+            if(p.listed!=turn){p.listed=turn;used.push_back(s.pack);}
             continue;
         }
         Packs::runs(s,Packs::state(s,eye,margin,far,facing,detail),part,[&](GLuint first,GLuint n,bool simple){
@@ -749,34 +764,40 @@ template<class Read> bool drawSections(Read read,jint size,jint id,jint mode,jin
     r.id=id;r.part=part;r.far=far;r.facing=facing;r.x=x;r.y=y;r.z=z;
     r.index=GLuint(all[1]);r.bytes=all[2];
     r.parts.clear();r.commands.clear();r.places.clear();
-    r.epoch=packs.epoch;r.left=left;r.frame=current->clock.now;
-    std::sort(packed.begin(),packed.end(),[](auto& a,auto& b){return a.arena!=b.arena?a.arena<b.arena:a.block!=b.block?a.block<b.block:a.first<b.first;});
+    std::copy(std::begin(packs.epoch),std::end(packs.epoch),r.epoch);r.left=left;r.sets=sets;r.frame=current->clock.now;
+    const int which=part==1;
+    auto arenaOf=[&](int p){return int(packs.packs[p].key>>50&0xfff);};
+    std::sort(used.begin(),used.end(),[&](int a,int b){
+        const auto &p=packs.packs[a].range,&q=packs.packs[b].range;
+        const int m=arenaOf(a),n=arenaOf(b);
+        return m!=n?m<n:p.block!=q.block?p.block<q.block:p.first<q.first;
+    });
     r.packed.clear();
-    for(size_t i=0;i<packed.size();i++){
-        const auto& to=packed[i];
-        if(i && packed[i-1].arena==to.arena && packed[i-1].block==to.block && packed[i-1].first+packed[i-1].n!=to.first){
-            // The sections in between that the game did not list. Not when one of them is drawn by
-            // itself in another shape, or is gone and its place taken.
-            const auto& from=t.sections[packed[i-1].id];
-            const auto& last=t.sections[to.id];
-            const size_t before=r.packed.size();
-            if(from.pack==last.pack && last.order-from.order<=256){
-                const auto& members=packs.packs[last.pack].members;
-                for(int k=from.order+1;k<last.order;k++){
-                    const int id=members[k];
-                    const auto& s=t.sections[id];
-                    if(s.arena<0 || s.pack!=last.pack || !s.packed || (s.checked==packs.search && !s.fit)){r.packed.resize(before);break;}
-                    if(s.count[part==1]) r.packed.push_back({to.arena,to.block,s.first[part==1],s.count[part==1],0,0,0,id,true});
-                }
-            }
+    for(int u:used){
+        // Its sections are in order. Those in between that the game did not list go in as well, so that
+        // a call can go on over them. Not when one of them is drawn by itself in another shape, or is
+        // gone and its place taken.
+        const auto& p=packs.packs[u];
+        size_t sure=r.packed.size(); // Up to the last section that is listed.
+        bool any=false,known=true;
+        for(int id:p.members){
+            const auto& s=t.sections[id];
+            const bool mine=s.arena>=0 && s.pack==u && s.packed;
+            if(mine && s.listed==turn){
+                if(!known || !any) r.packed.resize(sure);
+                any=known=true;
+                if(s.count[which]) r.packed.push_back({s.arena,p.range.block,s.first[which],s.count[which],float(s.x),float(s.y),float(s.z),id});
+                sure=r.packed.size();
+            }else if(!mine || (s.checked==packs.search && !s.fit)) known=false;
+            else if(any && known && s.count[which]) r.packed.push_back({s.arena,p.range.block,s.first[which],s.count[which],0,0,0,id,true});
         }
-        r.packed.push_back(to);
+        r.packed.resize(sure);
     }
     size_t pack=0;
     for(size_t i=0;i<t.arenas.size();i++){
         auto& list=t.arenas[i]->commands;
-        const bool some=pack<packed.size() && packed[pack].arena==int(i);
-        while(pack<packed.size() && packed[pack].arena==int(i)) pack++;
+        const bool some=pack<r.packed.size() && r.packed[pack].arena==int(i);
+        while(pack<r.packed.size() && r.packed[pack].arena==int(i)) pack++;
         if(list.empty() && !some) continue;
         r.parts.push_back({int(i),int(r.commands.size()),int(list.size())});
         r.commands.insert(r.commands.end(),list.begin(),list.end());

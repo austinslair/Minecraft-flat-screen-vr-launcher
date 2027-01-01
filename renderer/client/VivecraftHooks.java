@@ -257,7 +257,16 @@ public final class VivecraftHooks implements ClassFileTransformer {
         var reader=new ClassReader(bytes);
         var writer=new ClassWriter(reader,0);
         boolean[] found={false}; // Until 1.21.1 a section takes its place as three numbers.
+        String[] outer={null}; // Where a task has its section.
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public FieldVisitor visitField(int flags,String own,String desc,String sig,Object value){
+                if(desc.equals("Lnet/minecraft/class_846$class_851;")) outer[0]=own;
+                return super.visitField(flags,own,desc,sig,value);
+            }
+            @Override public void visitEnd(){
+                if(!task) for(String field:new String[]{"voxyStamp","voxyStood","voxyHolds"}) super.visitField(Opcodes.ACC_PUBLIC,field,"I",null,null);
+                super.visitEnd();
+            }
             @Override public MethodVisitor visitMethod(int flags,String own,String desc,String sig,String[] errors){
                 var out=super.visitMethod(flags,own,desc,sig,errors);
                 found[0]|=own.equals("method_3653") && desc.equals("(III)V");
@@ -268,7 +277,9 @@ public final class VivecraftHooks implements ClassFileTransformer {
                         super.visitMethodInsn(op,owner,call,args,iface);
                         if(owner.equals("java/util/concurrent/atomic/AtomicReference") && call.equals("set")){
                             found[0]|=task;
-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"meshed","()V",false);
+                            super.visitVarInsn(Opcodes.ALOAD,0);
+                            if(task) super.visitFieldInsn(Opcodes.GETFIELD,reader.getClassName(),outer[0],"Lnet/minecraft/class_846$class_851;");
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"meshed","(Ljava/lang/Object;)V",false);
                         }
                     }
                     @Override public void visitCode(){
@@ -604,7 +615,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
         reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
             @Override public void visitEnd(){
                 if(view && planes[0]) super.visitField(Opcodes.ACC_PUBLIC,"voxyMatrix","Ljava/lang/Object;",null,null);
-                if(buffer) for(String field:new String[]{"voxyKind","voxyMesh","voxyIndex","voxyUsed"}) super.visitField(Opcodes.ACC_PUBLIC,field,"I",null,null);
+                if(buffer) for(String field:new String[]{"voxyKind","voxyMesh","voxyIndex","voxyUsed","voxyArea"}) super.visitField(Opcodes.ACC_PUBLIC,field,"I",null,null);
                 super.visitEnd();
             }
             @Override public MethodVisitor visitMethod(int flags,String method,String desc,String sig,String[] exceptions){
@@ -697,8 +708,9 @@ public final class VivecraftHooks implements ClassFileTransformer {
                         }
                         if(op==Opcodes.ARETURN && classic && section && method.equals("method_3656") && desc.endsWith(")Lnet/minecraft/class_291;")){
                             super.visitInsn(Opcodes.DUP);
+                            super.visitVarInsn(Opcodes.ALOAD,0);
                             super.visitVarInsn(Opcodes.ALOAD,1);
-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,PARTS,"note","(Lnet/minecraft/class_291;Lnet/minecraft/class_1921;)V",false);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,PARTS,"note","(Lnet/minecraft/class_291;Lnet/minecraft/class_846$class_851;Lnet/minecraft/class_1921;)V",false);
                         }
                         super.visitInsn(op);
                     }

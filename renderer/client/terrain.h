@@ -302,8 +302,10 @@ struct Terrain {
         GLuint vertex=0; // The first one, in the shared buffer.
         // Its part of a list in packs.h.
         int x=0,y=0,z=0,pack=-1;
-        bool packed=false,fit=false;
+        bool packed=false,fit=false,layer=false;
         uint32_t checked=0; // The search that found out whether it fits.
+        uint32_t stood=0;   // And where the player stood then, see Packs::stand.
+        uint32_t listed=0;  // The last list of drawSections that has it.
         int order=0;        // Place in the list.
         State made;
         uint64_t shown=0;
@@ -718,6 +720,7 @@ struct Terrain {
         Section s;
         if(kind==2 || light<12 || bytes%(stride*4)) scratch.assign(data,data+bytes);
         else if(!prepared(data,bytes,kind,s.sides)) shape(data,bytes,stride,kind,s.sides);
+        s.layer=area>>31;
         if(kind==3) kind=0; // It may share buffers with other opaque sections.
         bytes=GLsizeiptr(scratch.size());
         // Draws name their first vertex, so the vertices must fit in evenly.

@@ -60,7 +60,17 @@ public final class QuestLoop {
     public static void ticked(){tickFrame=frames;}
     /** Raised when a chunk section gets another mesh, on any thread, after it is there. */
     private static final java.util.concurrent.atomic.AtomicInteger MESHES=new java.util.concurrent.atomic.AtomicInteger();
-    public static void meshed(){MESHES.incrementAndGet();}
+    private static java.lang.invoke.VarHandle stamp;
+    private static boolean plain; // Since 1.21.2 sections have no count of their own.
+    public static void meshed(Object section){
+        // Theirs first, see QuestSections.holds. VivecraftHooks adds the field. Several threads build.
+        if(stamp==null && !plain) try{
+            stamp=java.lang.invoke.MethodHandles.publicLookup().findVarHandle(section.getClass(),"voxyStamp",int.class);
+        }catch(ReflectiveOperationException without){plain=true;}
+        var own=stamp;
+        if(own!=null){int before=(int)own.getAndAdd(section,1);}
+        MESHES.incrementAndGet();
+    }
     public static int meshes(){return MESHES.get();}
     /** The game made a step in this frame. */
     public static boolean stepped(){return tickFrame==frames;}
