@@ -17,6 +17,8 @@ import net.minecraft.world.entity.*;
 final class Looks {
     private static final Gson GSON = new Gson();
     private final Map<String, byte[]> files = new TreeMap<>();
+    /** Sounds are many and large, so they go from file to file. */
+    private final Map<String, ResourceLocation> large = new TreeMap<>();
     private final List<String> made = new ArrayList<>();
 
     /** On the game's own thread. Returns the creatures that the pack has. */
@@ -33,8 +35,9 @@ final class Looks {
                 System.out.println("Bedrock Bridge: no look for " + id + ", " + error);
             }
         }
-        if (looks.made.isEmpty()) return List.of();
-        var random = UUID.nameUUIDFromBytes((Arrays.hashCode(looks.files.values().stream().mapToInt(Arrays::hashCode).toArray()) + "a").getBytes()).toString();
+        looks.sounds();
+        if (looks.files.isEmpty()) return List.of();
+        var random = UUID.nameUUIDFromBytes((Arrays.hashCode(looks.files.values().stream().mapToInt(Arrays::hashCode).toArray()) + " " + looks.large.keySet().hashCode()).getBytes()).toString();
         looks.json("manifest.json", Map.of("format_version", 2,
             "header", Map.of("name", "Creatures of the mods", "description", "Made by Bedrock Bridge", "uuid", random, "version", List.of(1, 0, 0), "min_engine_version", List.of(1, 21, 0)),
             "modules", List.of(Map.of("type", "resources", "uuid", UUID.nameUUIDFromBytes(random.getBytes()).toString(), "version", List.of(1, 0, 0)))));
@@ -44,8 +47,51 @@ final class Looks {
                 out.putNextEntry(new ZipEntry(file.getKey()));
                 out.write(file.getValue());
             }
+            out.setLevel(Deflater.NO_COMPRESSION);
+            for (var file : looks.large.entrySet()) try (InputStream in = game.getResourceManager().open(file.getValue())) {
+                out.putNextEntry(new ZipEntry(file.getKey()));
+                in.transferTo(out);
+            }
         }
         return looks.made;
+    }
+
+    /** Under the names that the game asks for, see Bridge.packet. */
+    private void sounds() {
+        var all = new JsonObject();
+        var manager = Minecraft.getInstance().getResourceManager();
+        for (String mod : manager.getNamespaces()) {
+            if (mod.equals("minecraft")) continue;
+            for (var resource : manager.getResourceStack(ResourceLocation.fromNamespaceAndPath(mod, "sounds.json"))) try (Reader in = resource.openAsReader()) {
+                for (var event : JsonParser.parseReader(in).getAsJsonObject().entrySet()) {
+                    var kept = new JsonArray();
+                    for (var one : event.getValue().getAsJsonObject().getAsJsonArray("sounds")) {
+                        JsonObject sound = one.isJsonObject() ? one.getAsJsonObject() : new JsonObject();
+                        if (sound.has("type") && sound.get("type").getAsString().equals("event")) continue;
+                        var name = ResourceLocation.parse(one.isJsonObject() ? sound.get("name").getAsString() : one.getAsString());
+                        String path = "sounds/voxy/" + name.getNamespace() + "/" + name.getPath();
+                        if (!name.getNamespace().equals("minecraft")) try {
+                            var file = name.withPath("sounds/" + name.getPath() + ".ogg");
+                            if (!large.containsKey(path + ".ogg")) { manager.getResourceOrThrow(file); large.put(path + ".ogg", file); }
+                            var entry = new JsonObject();
+                            entry.addProperty("name", path);
+                            entry.addProperty("stream", sound.has("stream") && sound.get("stream").getAsBoolean());
+                            if (sound.has("volume") && sound.get("volume").isJsonPrimitive()) entry.add("volume", sound.get("volume"));
+                            if (sound.has("pitch") && sound.get("pitch").isJsonPrimitive()) entry.add("pitch", sound.get("pitch"));
+                            kept.add(entry);
+                        } catch (IOException missing) { }
+                    }
+                    if (kept.isEmpty()) continue;
+                    var definition = new JsonObject();
+                    definition.addProperty("category", "neutral");
+                    definition.add("sounds", kept);
+                    all.add(mod + ":" + event.getKey(), definition);
+                }
+            } catch (IOException | RuntimeException unreadable) {
+                System.out.println("Bedrock Bridge: no sounds of " + mod + ", " + unreadable);
+            }
+        }
+        if (all.size() > 0) json("sounds/sound_definitions.json", Map.of("format_version", "1.14.0", "sound_definitions", all));
     }
 
     private boolean add(ResourceLocation id, Entity entity, EntityRenderer<?> renderer) throws IOException {

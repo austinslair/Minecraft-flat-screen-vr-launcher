@@ -1,12 +1,13 @@
 # Bedrock Bridge
 
-Lets players without mods, as Bedrock players are, into a NeoForge 1.21.1 world with mods. Blocks, items and creatures of a mod are sent to them as the most similar ones of Minecraft. Everyone else gets everything as it is.
+Lets Bedrock players into a NeoForge 1.21.1 world with mods. `../bedrock-bridge-neoforge-1.21.1.jar` goes into the mods folder. Then **Open to Bedrock** is in the pause menu, and the world is in the worlds list of Bedrock players on the same network. Opening a world to the network in another way does the same.
 
-It is one of three parts. The others are not in the launcher yet:
+The first time it gets Geyser and ViaProxy from their makers, about 100 MB. Both run inside the game. ViaProxy translates between the newest Minecraft, which Geyser speaks, and 1.21.1.
 
-1. Geyser, for today's Bedrock version
-2. ViaProxy, which translates between Minecraft 26.4.1, which that Geyser speaks, and 1.21.1
+What Bedrock players get of a mod:
 
-Tried on a PC with The Broken Script 2.0.5: a Bedrock test player joins, and gets the land and the mod's creatures. Not tried with a real Bedrock client, nor on a headset.
+- Creatures with their own shape, picture, one animation for standing and one for walking, and all sounds
+- Blocks and items as the most similar ones of Minecraft
+- Not its screens, effects on the picture, or particles
 
-Not shown: a mod's own looks, sounds, effects and screens.
+Tried on a PC with The Broken Script 2.0.5 and a Bedrock test player. `build.sh` builds it.

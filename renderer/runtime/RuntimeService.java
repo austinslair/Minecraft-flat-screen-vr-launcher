@@ -262,7 +262,7 @@ public final class RuntimeService extends Service {
         java.io.File[] jars=mods.toFile().listFiles((folder,name)->name.endsWith(".jar"));
         if(jars==null) return;
         for(java.io.File jar:jars) try(ZipFile zip=new ZipFile(jar)){
-            if(zip.getEntry("org/geysermc/geyser/GeyserImpl.class")==null) continue;
+            if(zip.getEntry("org/geysermc/geyser/GeyserImpl.class")==null && zip.getEntry("voxybridge/Bridge.class")==null) continue;
             hearing=getApplicationContext().getSystemService(android.net.wifi.WifiManager.class).createMulticastLock("VoxyQuest Bedrock");
             hearing.acquire();
             android.util.Log.i("VoxySetup","Listening for Bedrock players on this network");

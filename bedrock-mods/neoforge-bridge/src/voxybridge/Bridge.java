@@ -39,6 +39,16 @@ public final class Bridge {
         }
     }
 
+    /** The words of a mod, for players who do not have its languages. */
+    public static String words(String key, String fallback) {
+        if (fallback != null || !System.getProperties().containsKey("voxybridge.looks")) return fallback;
+        for (String part : key.split("\\.", 4)) if (!part.equals("minecraft") && !part.equals("neoforge") && net.neoforged.fml.ModList.get().isLoaded(part)) {
+            var language = net.minecraft.locale.Language.getInstance();
+            return language.has(key) ? language.getOrDefault(key) : null;
+        }
+        return null;
+    }
+
     public static boolean plain(Connection connection) {
         return connection != null && !connection.isMemoryConnection() && ChannelAttributes.getConnectionType(connection) == ConnectionType.OTHER;
     }
@@ -151,6 +161,10 @@ public final class Bridge {
             }
             case ClientboundUpdateRecipesPacket recipes -> {
                 return new ClientboundUpdateRecipesPacket(recipes.getRecipes().stream().filter(one -> !modded(one.id()) && !modded(BuiltInRegistries.RECIPE_SERIALIZER.getKey(one.value().getSerializer()))).toList());
+            }
+            case ClientboundSoundPacket sound when modded(sound.getSound().value().getLocation()) -> { return new ClientboundSoundPacket(Holder.direct(sound.getSound().value()), sound.getSource(), sound.getX(), sound.getY(), sound.getZ(), sound.getVolume(), sound.getPitch(), sound.getSeed()); }
+            case ClientboundSoundEntityPacket sound when modded(sound.getSound().value().getLocation()) && listener instanceof ServerGamePacketListenerImpl game && game.player.level().getEntity(sound.getId()) instanceof Entity source -> {
+                return new ClientboundSoundEntityPacket(Holder.direct(sound.getSound().value()), sound.getSource(), source, sound.getVolume(), sound.getPitch(), sound.getSeed());
             }
             case ClientboundLevelParticlesPacket particles -> { return modded(BuiltInRegistries.PARTICLE_TYPE.getKey(particles.getParticle().getType())) ? null : packet; }
             case ClientboundUpdateMobEffectPacket effect -> { return modded(effect.getEffect().unwrapKey().map(key -> key.location()).orElse(null)) ? null : packet; }
