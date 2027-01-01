@@ -128,9 +128,44 @@ public final class ClientPlatform implements ClassFileTransformer {
         },0);
         return writer.toByteArray();
     }
+    /** Leaves a method of a mod at once if Extras says that nobody would see what it does. See there. */
+    private static byte[] unseen(byte[] bytes,String method,String question){
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        boolean[] found={false};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String name,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,name,desc,sig,errors);
+                if(!name.endsWith(method) || !desc.endsWith(")V")) return out;
+                int slot=(flags&Opcodes.ACC_STATIC)!=0?0:1,glyph=-1;
+                for(var part:Type.getArgumentTypes(desc)){
+                    if(part.getDescriptor().equals("Lnet/minecraft/class_382;")) glyph=slot;
+                    slot+=part.getSize();
+                }
+                if(question.equals("boxed") && glyph<0) return out;
+                found[0]=true;
+                int asked=glyph;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        var seen=new Label();
+                        if(question.equals("boxed")) visitVarInsn(Opcodes.ALOAD,asked);
+                        visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Extras",question,question.equals("boxed")?"(Ljava/lang/Object;)Z":"()Z",false);
+                        visitJumpInsn(Opcodes.IFNE,seen);
+                        visitInsn(Opcodes.RETURN);
+                        visitLabel(seen);
+                        visitFrame(Opcodes.F_SAME,0,null,0,null);
+                    }
+                };
+            }
+        },0);
+        return found[0]?writer.toByteArray():null;
+    }
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,
                                       ProtectionDomain domain,byte[] bytes) {
         if(FORGE && "net/thebrokenscript/brokencore/api/alert/AlertWindow".equals(name)) return messages(name,bytes);
+        if(FORGE && "net/minecraft/class_327$class_5232".equals(name)) return unseen(bytes,"tbs$drawBox","boxed");
+        if(FORGE && "net/thebrokenscript/client/renderer/world/WindowRenderer".equals(name)) return unseen(bytes,"render","windows");
         if(FORGE && "com/mojang/blaze3d/platform/GLX".equals(name)) return first(bytes);
         if(FORGE && "org/spongepowered/asm/launch/MixinLaunchPluginLegacy".equals(name)) return Preload.patchForge(bytes);
         if(FORGE && name!=null && name.endsWith("/client/loading/NoVizFallback")) return handed(bytes);

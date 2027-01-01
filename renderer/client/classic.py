@@ -95,7 +95,7 @@ if sections:
     sections[0].write_text(text)
 minecraft=':'.join(map(str,forge.jars)) if forge else f'{vr}/mc.jar'
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{minecraft}:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
-    *take([*(src/'vivecraft'/(n+'.java') for n in (*(['QuestStartup'] if not forge else []),'QuestFrame','QuestProvider','TouchInput','ModKeys')),*([src/'vivecraft/Messages.java'] if forge and version!='1.18.2' else []),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
+    *take([*(src/'vivecraft'/(n+'.java') for n in (*(['QuestStartup'] if not forge else []),'QuestFrame','QuestProvider','TouchInput','ModKeys')),*([src/'vivecraft/Messages.java',src/'vivecraft/Extras.java'] if forge and version!='1.18.2' else []),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
     *([src/'classic/Strongholds.java',src/'classic/OpenSky.java'] if sky else []),
     src/'classic/Steady.java',
     *([src/'classic/Visible.java'] if tuple(map(int,version.split('.')))<(1,21,2) else []),

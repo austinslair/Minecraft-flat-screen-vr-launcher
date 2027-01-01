@@ -244,6 +244,12 @@ public final class QuestSections {
         }
         return complete;
     }
+    /** Whether any section in view has this layer. Without an answer, yes. */
+    static boolean shown(String name){
+        if(!on || !complete) return true;
+        for(int l=0;l<LAYERS.length;l++) if(sizes[l]!=0 && LAYERS[l].toString().contains(name)) return true;
+        return false;
+    }
     private static boolean draw(List<?> sections,int layer,double x,double y,double z){
         return ready(sections,x,y,z) && draw(layer,x,y,z);
     }
