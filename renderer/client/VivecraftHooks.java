@@ -298,6 +298,70 @@ public final class VivecraftHooks implements ClassFileTransformer {
         },0);
         return found[0]==1?writer.toByteArray():null;
     }
+    private static final String STEADY="dev/voxyquest/vivecraft/Steady",TARGET="net/minecraft/class_276",COLOURS="net/minecraft/class_6491";
+    /** See Steady. */
+    private static byte[] steady(byte[] bytes,String name){
+        boolean target=name.equals(TARGET),draws=name.equals("net/minecraft/class_757");
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        int[] found={0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String own,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,own,desc,sig,errors);
+                boolean leaves=target && own.equals("method_1230") && desc.endsWith(")V") || draws && own.equals("method_3192") && desc.endsWith("Z)V");
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        if(!leaves) return;
+                        found[0]++;
+                        var goes=new Label();
+                        if(target) super.visitVarInsn(Opcodes.ALOAD,0);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,STEADY,target?"stays":"drawn",target?"(L"+TARGET+";)Z":"()Z",false);
+                        super.visitJumpInsn(Opcodes.IFEQ,goes);
+                        super.visitInsn(Opcodes.RETURN);
+                        super.visitLabel(goes);
+                        super.visitFrame(Opcodes.F_SAME,0,null,0,null);
+                        super.visitInsn(Opcodes.NOP); // There may be a frame right behind.
+                    }
+                    @Override public void visitMethodInsn(int op,String owner,String call,String args,boolean iface){
+                        if(!target && !draws && op==Opcodes.INVOKESTATIC && owner.equals(COLOURS) && call.equals("method_24895")){
+                            found[0]++;
+                            super.visitMethodInsn(op,STEADY,name.equals("net/minecraft/class_638")?"sky":"fog",args,false);
+                        }else super.visitMethodInsn(op,owner,call,args,iface);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(Math.max(stack,1),locals);}
+                };
+            }
+        },0);
+        return found[0]==0?null:writer.toByteArray();
+    }
+    /** The search gives its result to Visible as well, on its own thread. */
+    private static byte[] searched(byte[] bytes,String name){
+        boolean inside=name.equals("net/minecraft/class_8679");
+        String storage="net/minecraft/class_8679$class_6600",method=inside?"method_52825":"method_34808",first=inside?"(L"+storage+";":"(Ljava/util/LinkedHashSet;";
+        var reader=new ClassReader(bytes);
+        var writer=new ClassWriter(reader,0);
+        int[] found={0};
+        reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+            @Override public MethodVisitor visitMethod(int flags,String own,String desc,String sig,String[] errors){
+                var out=super.visitMethod(flags,own,desc,sig,errors);
+                if(!own.equals(method) || !desc.startsWith(first) || !desc.endsWith(")V") || (flags&Opcodes.ACC_STATIC)!=0) return out;
+                return new MethodVisitor(Opcodes.ASM9,out){
+                    @Override public void visitInsn(int op){
+                        if(op==Opcodes.RETURN){
+                            found[0]++;
+                            super.visitVarInsn(Opcodes.ALOAD,1);
+                            if(inside) super.visitFieldInsn(Opcodes.GETFIELD,storage,"field_34819","Ljava/util/LinkedHashSet;");
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Visible","searched","(Ljava/util/LinkedHashSet;)V",false);
+                        }
+                        super.visitInsn(op);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(stack+1,locals);}
+                };
+            }
+        },0);
+        return found[0]==0?null:writer.toByteArray();
+    }
     /** See Visible. */
     private static byte[] visible(byte[] bytes,String name){
         String method=name.equals("net/minecraft/class_8679")?"method_52828":"method_38551",near="dev/voxyquest/vivecraft/Visible";
@@ -463,6 +527,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
         if(Boolean.getBoolean("voxy.classic") && (name.equals("net/minecraft/class_8679") || name.equals("net/minecraft/class_761"))){
             byte[] faster=visible(bytes,name);
             if(faster!=null) System.setProperty("voxy.visible","true"); // See Visible.empty.
+            if(faster!=null){byte[] told=searched(faster,name);if(told!=null) faster=told;}
             // Since 1.21.2 a frame is a graph of steps, and Visible is not needed.
             if(name.equals("net/minecraft/class_761") && !new String(bytes,java.nio.charset.StandardCharsets.ISO_8859_1).contains("net/minecraft/class_9909")){
                 byte[] keeps=keeps(faster==null?bytes:faster);
@@ -471,6 +536,8 @@ public final class VivecraftHooks implements ClassFileTransformer {
             if(name.equals("net/minecraft/class_8679")) return faster;
             if(faster!=null) bytes=faster;
         }
+        if(Boolean.getBoolean("voxy.classic") && (name.equals(TARGET) || name.equals("net/minecraft/class_757") || name.equals("net/minecraft/class_758"))) return steady(bytes,name);
+        if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_638")){byte[] calmer=steady(bytes,name);if(calmer!=null) bytes=calmer;}
         if(name.equals(WATER) && Boolean.getBoolean("voxy.classic") && !Boolean.getBoolean("voxy.allSky")) return sky(bytes);
         if(name.equals("net/minecraft/class_7869") && Boolean.getBoolean("voxy.classic") && !Boolean.getBoolean("voxy.allStrongholds")) return strongholds(bytes);
         if(Boolean.getBoolean("voxy.classic") && (name.equals(PICTURE) || name.equals(MIXER))) return flips(bytes,!name.equals(PICTURE));

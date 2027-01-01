@@ -17,6 +17,7 @@ net/minecraft/class_1297.method_5692 QuestTicks.dry 1
 net/minecraft/class_156$class_158 changed 1
 net/minecraft/class_156$class_158.method_671 ClientPlatform.exec 1
 net/minecraft/class_276 changed 1
+net/minecraft/class_276.method_1230 Steady.stays 1
 net/minecraft/class_276.method_1237 Classic.show 1
 net/minecraft/class_291 changed 1
 net/minecraft/class_291.<init> Gles.sectionName 3
@@ -56,6 +57,7 @@ net/minecraft/class_6350$class_5832.method_38317 OpenSky.at 1
 net/minecraft/class_638 changed 1
 net/minecraft/class_638.method_16109 QuestLoop.blockLooks 1
 net/minecraft/class_638.method_18646 QuestTicks.later 1
+net/minecraft/class_638.method_23777 Steady.sky 1
 net/minecraft/class_638.method_38534 QuestLoop.nextLight 1
 net/minecraft/class_638.method_8413 QuestLoop.blockChanged 1
 net/minecraft/class_702 changed 1
@@ -64,6 +66,10 @@ net/minecraft/class_702.method_3049 QuestShapes.particlesDone 1
 net/minecraft/class_702.method_3049 QuestTicks.particlePart 1
 net/minecraft/class_7196 changed 1
 net/minecraft/class_7196.method_45694 QuestLoop.hold 1
+net/minecraft/class_757 changed 1
+net/minecraft/class_757.method_3192 Steady.drawn 1
+net/minecraft/class_758 changed 1
+net/minecraft/class_758.method_3210 Steady.fog 1
 net/minecraft/class_761 changed 1
 net/minecraft/class_761.method_22710 QuestLoop.light 1
 net/minecraft/class_761.method_22710 QuestShapes.chest 2
@@ -98,6 +104,7 @@ net/minecraft/class_846$class_851.method_3675 Visible.mark 1
 net/minecraft/class_846.method_22761 QuestLoop.nextUpload 1
 net/minecraft/class_846.method_3635 QuestSections.prepare 1
 net/minecraft/class_8679 changed 1
+net/minecraft/class_8679.method_52825 Visible.searched 1
 net/minecraft/class_8679.method_52828 Visible.iterator 1
 net/minecraft/class_8679.method_52828 Visible.test 1
 net/minecraft/class_8760 changed 1

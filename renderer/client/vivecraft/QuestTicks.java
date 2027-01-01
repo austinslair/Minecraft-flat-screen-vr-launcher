@@ -204,18 +204,20 @@ public final class QuestTicks {
         lastMobs=mobs;mobs=0;
         if(herdSpent>0) herdTime=herdSpent;
         herdSpent=0;
-        lastTurns=turns;turns=0;
+        // The last turn was in the frame of this step, which has enough to do. Its share goes to the others.
+        lastTurns=Math.max(1,turns-1);turns=0;
     }
     public static void catchUp(long budget){
         if(budget!=Long.MAX_VALUE && step()) return;
-        turns++;
+        if(budget!=Long.MAX_VALUE) turns++;
         // In a frame of its own when something else waits as well.
         if(surroundingsOf!=null && budget!=Long.MAX_VALUE && particlesDue==null && waiting.isEmpty()){surroundings();return;}
         if(particlesDue!=null) move(particlesDue);
         if(waiting.isEmpty()) return;
         long start=System.nanoTime();
-        // The same share for each frame until the next step, so that all of them take about as long.
-        if(herd && budget!=Long.MAX_VALUE) budget=Math.min(budget,Math.max(300_000L,herdTime/Math.max(1,Math.min(6,lastTurns))));
+        // The same share for each frame until the one with the next step, so that all of them take about
+        // as long. A little more, as nothing may be left by then.
+        if(herd && budget!=Long.MAX_VALUE) budget=Math.min(budget,Math.max(300_000L,herdTime*5/4/Math.min(5,lastTurns)));
         int check=herd?1:15;
         if(class_310.method_1551().field_1687!=waitingIn) waiting.clear();
         catchingUp=true;

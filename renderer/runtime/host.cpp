@@ -123,7 +123,10 @@ string launch(const string& root,const string& home,const string& natives,std::v
         "-XX:-UseNUMA",
         // Five collections ran before the menu: one for class data, four to learn how
         // the game allocates. The heap is nearly empty then.
-        "-XX:MetaspaceSize=192m",smooth?"-XX:ShenandoahInitFreeThreshold=30":"-XX:+UseTLAB"};
+        "-XX:MetaspaceSize=192m",smooth?"-XX:ShenandoahInitFreeThreshold=30":"-XX:+UseTLAB",
+        // It kept what it had cleaned up for five minutes before the headset got it back. That was up
+        // to a gigabyte, and the headset ran low on memory again and again.
+        smooth?"-XX:ShenandoahUncommitDelay=10000":"-XX:+UseTLAB"};
     for(auto& option:collector) flags.push_back({option.data(),nullptr});
     // Most of what the game makes is garbage a moment later. Since Java 25 the collector can clean
     // up only the new part, and does its work in less than half the time, on cores the game needs.

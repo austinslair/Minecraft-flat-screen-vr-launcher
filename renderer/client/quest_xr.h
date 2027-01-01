@@ -58,10 +58,11 @@ struct LiveSession : Session<LiveSession> {
     XrTime displayTime=0,boostUntil=0;
     void worldBoost(bool begin){
         if(!setLevel || !active || (begin && (!focused || boostUntil))) return;
-        if(!begin && !boostUntil) return;
+        if(!begin && !boostUntil && !governor.push.on) return;
         auto hint=begin?XR_PERF_SETTINGS_LEVEL_BOOST_EXT:XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
         auto result=setLevel(session,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,hint);
         boostUntil=(begin && result==XR_SUCCESS)?displayTime+30000000000LL:0;
+        governor.push={};governor.cpu={};
         INFO("World CPU hint %d result %d",int(hint),result);
     }
     bool pending=false,called=false,loadingFailed=false;
@@ -293,7 +294,8 @@ struct LiveSession : Session<LiveSession> {
         trackedFrame=false;
         displayTime=state.predictedDisplayTime;
         // Java has the most to compile just after joining. A warm headset gets less of it.
-        if(boostUntil && (displayTime>=boostUntil || heat.status()>0)) worldBoost(false);
+        // When frames still come late after that, it stays. See judge.
+        if(boostUntil && heat.status()>0) worldBoost(false);
         bool ok=true,pair=false;
         if(state.shouldRender){
             XrViewLocateInfo query{XR_TYPE_VIEW_LOCATE_INFO};
@@ -335,12 +337,23 @@ struct LiveSession : Session<LiveSession> {
         bool late=lateFrames>frames*.02;
         lateFrames=0;
         governor.foveate(gpuMs/refresh,heat.status()>=2);
-        if(!setLevel || boostUntil) return;
+        if(!setLevel) return;
+        bool boosted=boostUntil || governor.push.on;
+        if(!boostUntil || displayTime>=boostUntil){
+            if(boostUntil){boostUntil=0;governor.push.on=true;} // Just joined. Whether it stays is decided now.
+            if(governor.push.step(cpu,late && focused,heat.status(),heat.headroom()) || boosted!=governor.push.on){
+                auto hint=governor.push.on?XR_PERF_SETTINGS_LEVEL_BOOST_EXT:XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
+                auto result=setLevel(session,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,hint);
+                INFO("CPU hint %d at heat %.2f, result %d",int(hint),heat.headroom(),int(result));
+                if(!governor.push.on) governor.cpu={}; // It has the high level now.
+            }
+            boosted=governor.push.on;
+        }
         auto ask=[&](XrPerfSettingsDomainEXT domain,const char* name,bool high){
             auto result=setLevel(session,domain,high?XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT:XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT);
             INFO("%s level %s, result %d",name,high?"high":"low",int(result));
         };
-        if(governor.cpu.step(cpu,late)) ask(XR_PERF_SETTINGS_DOMAIN_CPU_EXT,"CPU",governor.cpu.high);
+        if(!boosted && governor.cpu.step(cpu,late)) ask(XR_PERF_SETTINGS_DOMAIN_CPU_EXT,"CPU",governor.cpu.high);
         if(governor.gpu.step(gpuMs/refresh,late)) ask(XR_PERF_SETTINGS_DOMAIN_GPU_EXT,"GPU",governor.gpu.high);
     }
     double reportedCpu=0,reportedFrames=0;
@@ -358,7 +371,7 @@ struct LiveSession : Session<LiveSession> {
              "foveation %d, heat %d (%.2f), Super Resolution %s, %.0fk triangles, %.0fk with holes, %.0f terrain draws, memory %ld MB, %ld MB free, core %d at %ld MHz",
              currentHz(),stats.pairs/seconds,w,h,stats.p95,stats.maximum,
              frames>0?(cpuTotal-reportedCpu)/frames:0.,frames>0?(worked-reportedWork)/frames:0.,frames>0?(waited-reportedWait)/frames:0.,
-             frames>0?missed*100/frames:0.,gpuMs,governor.cpu.high?"high":"low",governor.gpu.high?"high":"low",
+             frames>0?missed*100/frames:0.,gpuMs,boostUntil || governor.push.on?"boost":governor.cpu.high?"high":"low",governor.gpu.high?"high":"low",
              foveation.level(),heat.status(),heat.headroom(),filterActive?"on":"off",
              frames>0?(current->terrain.triangles[0]-drawn[0])/frames/1000:0.,frames>0?(current->terrain.triangles[1]-drawn[1])/frames/1000:0.,
              frames>0?(current->terrain.calls-drawCalls)/frames:0.,
@@ -461,7 +474,7 @@ struct LiveSession : Session<LiveSession> {
             auto state=reinterpret_cast<XrEventDataSessionStateChanged*>(&event)->state;
             focused=state==XR_SESSION_STATE_FOCUSED;
             if(!focused) lastPairTime=0;
-            if(!focused && boostUntil) worldBoost(false);
+            if(!focused) worldBoost(false);
             if(state==XR_SESSION_STATE_READY && !active){
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
                 begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;

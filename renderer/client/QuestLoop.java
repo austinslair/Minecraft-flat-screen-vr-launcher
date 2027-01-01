@@ -58,6 +58,8 @@ public final class QuestLoop {
     // Twenty frames a second hold a whole step of the game. What can wait does little in those.
     private static int tickFrame=-1;
     public static void ticked(){tickFrame=frames;}
+    /** The game made a step in this frame. */
+    public static boolean stepped(){return tickFrame==frames;}
     // A tenth of a frame, however long that is. While light spreads a chunk is built again and again.
     // With less than that at a low frame rate none of its versions was ever shown.
     private static long uploadTime(){return (tickFrame==frames && frameTime<25_000_000L?300_000L:900_000L)*Math.max(8_333_333L,frameTime)/8_333_333L;}
@@ -751,13 +753,13 @@ public final class QuestLoop {
     // free. But what the game holds on to can be more than that. Then Java cleaned up without a pause,
     // on a core that the game and its chunks needed. So look at what is left after it did, and leave
     // it half as much again, as long as the headset has it.
-    private static final long NEAR=1536L<<20,LEFT=750L<<20;
+    private static final long NEAR=1536L<<20,LEFT=850L<<20;
     private static final long[] held=new long[15]; // One for each second.
     private static long allowed=NEAR;
     private static int looks;
     private static void memory(int distance,long now){
         var vm=Runtime.getRuntime();
-        long most=vm.maxMemory(),want=NEAR;
+        long most=vm.maxMemory(),want=NEAR,less=192L<<20;
         if(most<=NEAR) return;
         held[looks++%held.length]=vm.totalMemory()-vm.freeMemory();
         if(distance>16) want=most;
@@ -767,10 +769,12 @@ public final class QuestLoop {
                 long least=Long.MAX_VALUE;
                 for(int i=0;i<Math.min(looks,held.length);i++) least=Math.min(least,held[i]);
                 long room=(ClientEntry.free()<<20)+vm.totalMemory()-LEFT;
-                want=Math.max(NEAR,Math.min(most,Math.min(room,arriving?most:least*3/2)))>>25<<25;
+                long good=arriving?most:least*3/2;
+                want=Math.max(NEAR,Math.min(most,Math.min(room,good)))>>25<<25;
+                if(room<good) less=64L<<20; // The headset needs it back.
             }
         }
-        if(want>allowed?want-allowed<96L<<20 && want<most:allowed-want<192L<<20 && want>NEAR || want==allowed) return;
+        if(want>allowed?want-allowed<96L<<20 && want<most:allowed-want<less && want>NEAR || want==allowed) return;
         allowed=want;
         try{
             java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class)

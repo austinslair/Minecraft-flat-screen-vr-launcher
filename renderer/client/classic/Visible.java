@@ -23,16 +23,79 @@ import org.joml.FrustumIntersection;
 public final class Visible {
     private static final boolean EACH=Boolean.getBoolean("voxy.eachSection");
     private static final int OUTSIDE=0,EDGE=1,INSIDE=2;
-    private static LinkedHashSet<?> known; // The game makes a new one for each search, and may add to it.
-    private static int size,groups;
-    private static Object[] entries=new Object[0];
-    private static int[] at=new int[0],group=new int[0],corners=new int[0]; // x, y and z of each section, and of each group.
+    /** What is known of the sections that one search found. */
+    private static final class Found {
+        LinkedHashSet<?> all; // The game makes a new one for each search, and may add to it.
+        int size,groups;
+        Object[] entries=new Object[0];
+        int[] at=new int[0],group=new int[0],corners=new int[0]; // x, y and z of each section, and of each group.
+        final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap numbers=new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+        void forget(LinkedHashSet<?> all){
+            java.util.Arrays.fill(entries,0,size,null);
+            this.all=all;size=groups=0;
+            numbers.clear();
+        }
+        /** What came since the last time is at the end. */
+        void learn(LinkedHashSet<?> all) throws Throwable {
+            int total=all.size(),more=total-size;
+            if(entries.length<total){
+                int room=Math.max(4096,total*3/2);
+                entries=java.util.Arrays.copyOf(entries,room);
+                at=java.util.Arrays.copyOf(at,room*3);
+                group=java.util.Arrays.copyOf(group,room);
+            }
+            if(size==0) for(Object one:all) add(one,size++);
+            else{
+                var last=all.reversed().iterator();
+                for(int i=total-1;i>=total-more;i--) add(last.next(),i);
+                size=total;
+            }
+        }
+        void add(Object entry,int i) throws Throwable {
+            var kind=sort;
+            if(kind==null || kind.type!=entry.getClass()) sort=kind=new Kind(entry.getClass());
+            var place=((class_846.class_851)kind.section.invokeExact(entry)).method_3670();
+            int x=place.method_10263(),y=place.method_10264(),z=place.method_10260();
+            entries[i]=entry;
+            at[i*3]=x;at[i*3+1]=y;at[i*3+2]=z;
+            long key=(long)(x>>6)&0x3fffffL|((long)(z>>6)&0x3fffffL)<<22|((long)(y>>6)&0xfffffL)<<44;
+            int number=numbers.getOrDefault(key,-1);
+            if(number<0){
+                numbers.put(key,number=groups++);
+                if(corners.length<groups*3) corners=java.util.Arrays.copyOf(corners,Math.max(1536,groups*6));
+                corners[number*3]=x>>6<<6;corners[number*3+1]=y>>6<<6;corners[number*3+2]=z>>6<<6;
+            }
+            group[i]=number;
+        }
+    }
+    private static final class Kind {
+        final Class<?> type;
+        final MethodHandle section;
+        Kind(Class<?> type) throws Throwable {
+            this.type=type;
+            MethodHandle found=null;
+            for(var field:type.getDeclaredFields()) if(field.getType()==class_846.class_851.class)
+                found=MethodHandles.privateLookupIn(type,MethodHandles.lookup()).unreflectGetter(field).asType(MethodType.methodType(class_846.class_851.class,Object.class));
+            section=found;
+        }
+    }
+    private static volatile Kind sort;
+    private static Found now=new Found();
+    private static final java.util.concurrent.atomic.AtomicReference<Found> coming=new java.util.concurrent.atomic.AtomicReference<>(),spare=new java.util.concurrent.atomic.AtomicReference<>();
     private static byte[] state=new byte[0];
-    private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap numbers=new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+    /**
+     * After a search, on the thread that did it and before the game gets the result. Going through
+     * all of these took the game's own thread a millisecond or more, several times a second.
+     */
+    public static void searched(LinkedHashSet<?> all){
+        if(EACH || net.minecraft.class_310.method_1551().method_18854()) return;
+        var one=spare.getAndSet(null);
+        if(one==null) one=new Found();
+        try{one.forget(all);one.learn(all);}catch(Throwable unknown){return;}
+        coming.set(one);
+    }
     private static final FrustumIntersection view=new FrustumIntersection();
     private static final double[] eye=new double[3];
-    private static MethodHandle section;
-    private static Class<?> holder;
     private Visible(){}
 
     private static final boolean AGAIN=Boolean.getBoolean("voxy.searchEachFrame");
@@ -51,7 +114,7 @@ public final class Visible {
         else{sections.clear();version++;}
     }
     private static boolean stays(LinkedHashSet<?> all,class_4604 frustum){
-        if(list!=pending || all!=known || all.size()!=size || pending.size()!=listed || margin==0) return false;
+        if(list!=pending || all!=now.all || all.size()!=now.size || pending.size()!=listed || margin==0) return false;
         for(int i=0;i<3;i++) if(Math.abs(eye[i]-from[i])>margin) return false;
         return QuestCull.holds(kept,frustum);
     }
@@ -66,8 +129,16 @@ public final class Visible {
             if(sections!=null){sections.clear();version++;}
             list=null;margin=0;
             if(!usable) return all.iterator();
-            if(all!=known || all.size()<size) forget(all);
-            if(all.size()!=size) learn(all);
+            if(all!=now.all){
+                var next=coming.getAndSet(null);
+                if(next!=null){
+                    // One that is not the game's yet, or no longer, is of no use here.
+                    if(next.all==all){var old=now;now=next;old.forget(null);spare.set(old);}
+                    else if(!coming.compareAndSet(null,next)) spare.set(next);
+                }
+            }
+            if(all!=now.all || all.size()<now.size) now.forget(all);
+            if(all.size()!=now.size) now.learn(all);
             if(sections!=null && dev.voxyquest.runtime.QuestLoop.smooth() && QuestCull.wide(frustum,kept)){
                 view.set(kept);
                 System.arraycopy(eye,0,from,0,3);
@@ -76,18 +147,20 @@ public final class Visible {
             }
         }catch(Throwable unknown){
             if(sections!=null) sections.clear();
-            known=null;list=null;margin=0;
+            now.forget(null);list=null;margin=0;
             return all.iterator();
         }finally{pending=null;}
+        var of=now;
+        int groups=of.groups,size=of.size;
         if(state.length<groups) state=new byte[groups*2];
         for(int g=0;g<groups;g++){
-            float x=(float)(corners[g*3]-eye[0]),y=(float)(corners[g*3+1]-eye[1]),z=(float)(corners[g*3+2]-eye[2]);
+            float x=(float)(of.corners[g*3]-eye[0]),y=(float)(of.corners[g*3+1]-eye[1]),z=(float)(of.corners[g*3+2]-eye[2]);
             int found=view.intersectAab(x-margin,y-margin,z-margin,x+64+margin,y+64+margin,z+64+margin);
             state[g]=(byte)(found==FrustumIntersection.INSIDE?INSIDE:found==FrustumIntersection.INTERSECT?EDGE:OUTSIDE);
         }
         sure=true;
         return new Iterator<Object>(){
-            private int next=find(0),count;
+            private int next=find(of,0),count;
             public boolean hasNext(){
                 if(next<size) return true;
                 listed=count;
@@ -95,14 +168,16 @@ public final class Visible {
             }
             public Object next(){
                 if(next>=size) throw new java.util.NoSuchElementException();
-                Object one=entries[next];
-                next=find(next+1);
+                Object one=of.entries[next];
+                next=find(of,next+1);
                 count++;
                 return one;
             }
         };
     }
-    private static int find(int i){
+    private static int find(Found of,int i){
+        int size=of.size;
+        int[] at=of.at,group=of.group;
         for(;i<size;i++){
             int s=state[group[i]];
             if(s==INSIDE) return i;
@@ -145,46 +220,5 @@ public final class Visible {
             lookedAt=now;lookedOf=version;lookedIn=sections;
         }
         return furnished.iterator();
-    }
-    private static void forget(LinkedHashSet<?> all){
-        java.util.Arrays.fill(entries,0,size,null);
-        known=all;size=groups=0;
-        numbers.clear();
-    }
-    /** What came since the last time is at the end. */
-    private static void learn(LinkedHashSet<?> all) throws Throwable {
-        int total=all.size(),more=total-size;
-        if(entries.length<total){
-            int room=Math.max(4096,total*3/2);
-            entries=java.util.Arrays.copyOf(entries,room);
-            at=java.util.Arrays.copyOf(at,room*3);
-            group=java.util.Arrays.copyOf(group,room);
-        }
-        if(size==0) for(Object one:all) add(one,size++);
-        else{
-            var last=all.reversed().iterator();
-            for(int i=total-1;i>=total-more;i--) add(last.next(),i);
-            size=total;
-        }
-    }
-    private static void add(Object entry,int i) throws Throwable {
-        if(entry.getClass()!=holder){
-            section=null;
-            for(var field:entry.getClass().getDeclaredFields()) if(field.getType()==class_846.class_851.class)
-                section=MethodHandles.privateLookupIn(entry.getClass(),MethodHandles.lookup()).unreflectGetter(field).asType(MethodType.methodType(class_846.class_851.class,Object.class));
-            holder=entry.getClass();
-        }
-        var place=((class_846.class_851)section.invokeExact(entry)).method_3670();
-        int x=place.method_10263(),y=place.method_10264(),z=place.method_10260();
-        entries[i]=entry;
-        at[i*3]=x;at[i*3+1]=y;at[i*3+2]=z;
-        long key=(long)(x>>6)&0x3fffffL|((long)(z>>6)&0x3fffffL)<<22|((long)(y>>6)&0xfffffL)<<44;
-        int number=numbers.getOrDefault(key,-1);
-        if(number<0){
-            numbers.put(key,number=groups++);
-            if(corners.length<groups*3) corners=java.util.Arrays.copyOf(corners,Math.max(1536,groups*6));
-            corners[number*3]=x>>6<<6;corners[number*3+1]=y>>6<<6;corners[number*3+2]=z>>6<<6;
-        }
-        group[i]=number;
     }
 }

@@ -160,9 +160,27 @@ class Governor {
     };
     int calm=0;
 public:
+    // Above its lasting level the processor runs up to a quarter faster, and warms the headset. So
+    // only while frames come late because of it, and only as long as there is a good distance to
+    // the heat at which Android slows everything down (headroom 1).
+    struct Push {
+        bool on=false;
+        int late=0,quiet=0;
+        // Returns whether it changed.
+        bool step(double load,bool missed,int status,float headroom){
+            bool cool=status==0 && headroom>=0;
+            bool needed=missed && load>.8;
+            late=needed?late+1:0;
+            quiet=!missed && load<.6?quiet+1:0; // Enough room to do without.
+            bool want=on?cool && headroom<.78f && quiet<10:cool && headroom<.68f && late>=2;
+            if(want==on) return false;
+            on=want;late=quiet=0;
+            return true;
+        }
+    } push;
     Domain cpu,gpu;
     int foveation=1;
-    void reset(){cpu={};gpu={};calm=0;foveation=1;}
+    void reset(){push={};cpu={};gpu={};calm=0;foveation=1;}
     void foveate(double load,bool hot){
         // Only heat may blur the edges further. A busy GPU keeps the picture as sharp as it is.
         if(hot && foveation<3){foveation++;calm=0;}
