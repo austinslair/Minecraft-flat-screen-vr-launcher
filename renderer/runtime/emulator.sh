@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise the same app on a clean CI emulator, including service isolation.
-# emulator.sh launcher|game|sodium|older|newest|previous|second26|first26|essential|neoforge|neoforge20|forge|forge20: parts that run side by side, each on its own machine.
+# emulator.sh launcher|game|sodium|older|newest|previous|second26|first26|essential|neoforge|neoforge20|forge|forge20|forge18|neoforge21: parts that run side by side, each on its own machine.
 # boot.sh has started the emulator.
 set -eEuo pipefail
 # A crashed emulator never answers, so say what it printed last instead of waiting for it.
@@ -691,12 +691,14 @@ case $part in
   neoforge20) loader=NeoForge;;
   forge) version=1.21.1; loader=Forge;;
   forge20) loader=Forge;;
+  forge18) version=1.18.2; loader=Forge;;
+  neoforge21) version=1.21.5; loader=NeoForge;;
 esac
 tap_label Discover
 tap_label "Choose version"
 adb exec-out screencap -p > dropdown.png
 # The menu is longer than the screen, so scroll down to what is not in it yet.
-for more in 1 2 3; do
+for more in 1 2 3 4 5 6; do
   if grep -q "text=\"Minecraft $version\"" screen.xml; then break; fi
   adb shell input swipe 350 650 350 330 400
   sleep 1

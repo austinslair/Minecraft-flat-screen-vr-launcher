@@ -174,7 +174,8 @@ public final class QuestSections {
             var section=section(sections.get(i));
             var built=section.method_3677();
             seen[i*2]=section;seen[i*2+1]=built;
-            if(!built.NOTHING()){full[some++]=i;holds[i]=layers((class_846.class_849)(Object)built);} // Most hold only air, or nothing but stone.
+            int has=layers((class_846.class_849)(Object)built);
+            if(has!=0){full[some++]=i;holds[i]=has;} // Most hold only air, or nothing but stone.
         }
         for(int l=0;l<LAYERS.length;l++){
             boolean back=KINDS[l]==2;

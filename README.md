@@ -52,7 +52,7 @@ To update, install the new APK over the old one. Your worlds and sign-in stay.
 ## Good to know
 
 - VoxyQuest is an **alpha**. It is mostly tested on a Quest 3S, and you may run into bugs.
-- Mods are for one mod loader. Every version here has **Fabric**. Minecraft 1.20.1 and 1.21.1 also have **Forge** and **NeoForge**: pick one with the buttons above an instance's mods. Each loader keeps mods of its own, and the worlds stay. A world with blocks from a mod needs that mod wherever you open it.
+- Mods are for one mod loader. Every version here has **Fabric**. Minecraft 1.18.2 to 1.21.5 also have **Forge**, and from 1.20.1 on **NeoForge**: pick one with the buttons above an instance's mods. Each loader keeps mods of its own, and the worlds stay. A world with blocks from a mod needs that mod wherever you open it.
 - Iris shaders and, from Minecraft 1.21.8 on, the Physics Mod do not work here.
 - **Sodium** rests on 1.21.8 and newer, because Voxy GLES draws the world faster. You can switch in the instance's mod list, except on 26.1.2 and newer, where Sodium and mods that need it always rest for now.
 - For more FPS in a window, turn VSync off and raise Max Framerate in Minecraft's video settings. VR follows the headset's refresh rate.

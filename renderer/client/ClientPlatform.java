@@ -33,6 +33,7 @@ public final class ClientPlatform implements ClassFileTransformer {
             names.load(in);
         }
         if(Boolean.parseBoolean(names.getProperty("classic"))) System.setProperty(CLASSIC,"true");
+        if(Boolean.parseBoolean(names.getProperty("openSky"))) System.setProperty("voxy.openSky","true"); // Not every version has it.
         FORGE=Preload.forge=names.getProperty("loader")!=null;
         Preload.vm=vm;
         Warmup.begin();

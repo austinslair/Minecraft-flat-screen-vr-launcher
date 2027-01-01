@@ -60,6 +60,12 @@ jobs:
           - abi: x86_64
             target: x86_64
             part: forge20
+          - abi: x86_64
+            target: x86_64
+            part: forge18
+          - abi: x86_64
+            target: x86_64
+            part: neoforge21
     env:
       ABI: ${{ matrix.abi }}
       TARGET: ${{ matrix.target }}

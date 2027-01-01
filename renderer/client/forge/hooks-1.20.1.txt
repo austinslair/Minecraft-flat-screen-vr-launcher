@@ -97,6 +97,7 @@ net/minecraft/class_7869 changed 1
 net/minecraft/class_7869.method_46710 Strongholds.all 1
 net/minecraft/class_7869.method_46710 Strongholds.one 1
 net/minecraft/class_846 changed 1
+net/minecraft/class_846$class_849 changed 1
 net/minecraft/class_846$class_851 changed 1
 net/minecraft/class_846$class_851$class_4578 changed 1
 net/minecraft/class_846$class_851$class_4578.method_23619 QuestLoop.meshed 1

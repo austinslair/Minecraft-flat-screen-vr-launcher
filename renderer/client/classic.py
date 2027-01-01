@@ -3,6 +3,7 @@ The game, Vivecraft and mods call desktop OpenGL. glbridge.cpp runs it on GLES 3
 Only generated files in the build directory are changed. No game code is shipped.
 """
 import json,subprocess,sys,zipfile
+import hooks
 from older import ticks
 from pathlib import Path
 
@@ -38,7 +39,10 @@ def cut(name,start,end):
     a=text.index(start)
     return text[a:text.index(end,a)]
 
-run(sys.executable,'renderer/runtime/prepare.py',dst,abi,'client',version,*(['newer'] if loader and target!='1.20.1-neoforge' else []))
+run(sys.executable,'renderer/runtime/prepare.py',dst,abi,'client',version,*(['newer'] if loader and target!='1.20.1-neoforge' and not version.startswith(('1.18','1.19')) else []))
+# It counts on something that the game does since 1.19.3.
+sky=version not in('1.18.2','1.19.2')
+if sky: (dst/'client.properties').write_text((dst/'client.properties').read_text()+'openSky=true\n')
 forge=None
 if loader:
     sys.path.insert(0,str(src/'forge'))
@@ -83,7 +87,7 @@ sections=[gen/'QuestSections.java']+([src/'classic/LateSections.java'] if versio
 if sections:
     text=(src/'classic/QuestSections.java').read_text()
     built,bytes_={'1.18.2':('class_287','(java.nio.ByteBuffer)null')}.get(version,('class_9801','data.method_60818()') if version.startswith('1.21') else ('class_287.class_7433','data.method_43581()'))
-    for word,value in (('BUILT ',built+' '),('=VERTICES;','='+bytes_+';'),('IS_LATE',str(version=='1.21.5').lower()),('COUNTED',str(tuple(map(int,version.split('.')))<(1,21,2)).lower()),('VERSION','Visible.version' if tuple(map(int,version.split('.')))<(1,21,2) else 'sections.size()'),('NOTHING()','method_62972()' if version in('1.21.3','1.21.4','1.21.5') else 'method_3645()'),('LATE_CALL','LateSections.wait(layer,x,y,z)' if version=='1.21.5' else ''),
+    for word,value in (('BUILT ',built+' '),('=VERTICES;','='+bytes_+';'),('IS_LATE',str(version=='1.21.5').lower()),('COUNTED',str(tuple(map(int,version.split('.')))<(1,21,2)).lower()),('VERSION','Visible.version' if tuple(map(int,version.split('.')))<(1,21,2) else 'sections.size()'),('LATE_CALL','LateSections.wait(layer,x,y,z)' if version=='1.21.5' else ''),
             *([('class_291','class_846.class_10896'),('field_1590.method_1362()','field_1590.getVertexSize()'),
                 ('method_4619(class_1059.field_5275).method_4624()','method_4619(class_1059.field_5275).method_68004() instanceof class_10868 t?t.method_68427():0')] if version=='1.21.5' else [])):
         if word not in text: raise ValueError('QuestSections has changed near '+word)
@@ -91,8 +95,8 @@ if sections:
     sections[0].write_text(text)
 minecraft=':'.join(map(str,forge.jars)) if forge else f'{vr}/mc.jar'
 run('javac','--release','21','-proc:none','-cp',f'{classes}:{minecraft}:{vr}/vivecraft.jar:{vr}/loader/*:{nested}/*:{dst}/libraries/*','-d',vr/'classes',
-    *take([*(src/'vivecraft'/(n+'.java') for n in (*(['QuestStartup'] if not forge else []),'QuestFrame','QuestProvider','TouchInput','ModKeys')),*([src/'vivecraft/Messages.java'] if forge else []),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
-    *([src/'classic/Strongholds.java',src/'classic/OpenSky.java'] if version not in('1.18.2','1.19.2') else []),
+    *take([*(src/'vivecraft'/(n+'.java') for n in (*(['QuestStartup'] if not forge else []),'QuestFrame','QuestProvider','TouchInput','ModKeys')),*([src/'vivecraft/Messages.java'] if forge and version!='1.18.2' else []),src/'older/QuestShapes.java',src/'classic/Shapes.java',cull,items,renderer,
+    *([src/'classic/Strongholds.java',src/'classic/OpenSky.java'] if sky else []),
     src/'classic/Steady.java',
     *([src/'classic/Visible.java'] if tuple(map(int,version.split('.')))<(1,21,2) else []),
     # 1.18.2 and 1.19.2 keep these pictures in another way, and 1.21.5 has textures of its own.
@@ -115,4 +119,9 @@ run('javac',agent,'-proc:none','-cp',f'{vr}/loader/*','-d',vr/'check',src/'Fabri
 run('jar','cfm',vr/'check.jar',vr/'check.mf','-C',vr/'check','.')
 run('java','-Dvoxy.checkOnly=true','-Dvoxy.classic=true',agent,'-javaagent:check.jar','-cp','check.jar:loader/*:../client.jar:../libraries/*',
     'dev.voxyquest.runtime.FabricCheck',(vr/'vivecraft.jar').resolve(),(dst/'assets/voxyxr.jar').resolve(),version,cwd=vr)
+run('javac',agent,'-proc:none','-cp',f'{classes}:{dst}/libraries/*','-d',vr/'check',src/'forge/HookCheck.java')
+with (dst/'hooks.txt').open('w') as said:
+    run('java',agent,f'-Dvoxy.openSky={str(sky).lower()}','-cp',f'{vr}/check:{classes}:{dst}/libraries/*','dev.voxyquest.runtime.HookCheck','net/minecraft/class_1041','fabric',vr/'mc.jar',vr/'vivecraft.jar',stdout=said)
+hooks.real((dst/'hooks.txt').read_text(),classes,vr/'classes')
+hooks.same((dst/'hooks.txt').read_text(),src/f'forge/hooks-{version}.txt')
 print('Classic profile',version,flush=True)

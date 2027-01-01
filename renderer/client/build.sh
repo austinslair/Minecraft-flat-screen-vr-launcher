@@ -15,6 +15,9 @@ case "${PART:-}" in
     neoforge20) classic=(1.20.1-neoforge);;
     forge) classic=(1.21.1-forge);;
     forge20) classic=(1.20.1-forge);;
+    # The oldest and the newest of them.
+    forge18) classic=(1.18.2-forge);;
+    neoforge21) classic=(1.21.5-neoforge);;
 esac
 if [[ "${PART:-}" == newest ]]; then newest=(26.4.1); fi
 if [[ "${PART:-}" == previous ]]; then newest=(26.3); fi
@@ -24,7 +27,7 @@ if [[ "$TARGET" == aarch64 ]]; then
     newest=(26.1.2 26.2 26.3 26.4.1)
     modern=(1.21.8 1.21.10)
     classic=(1.18.2 1.19.2 1.19.4 1.20.1 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5
-        1.20.1-forge 1.20.1-neoforge 1.21.1-forge 1.21.1-neoforge)
+        $(python3 -I -c 'exec(open("renderer/client/forge/versions.py").read());print(*TARGETS)'))
 fi
 # Several versions bring the same file at the same time. Each writes its own copy and puts it there in one go.
 share() {

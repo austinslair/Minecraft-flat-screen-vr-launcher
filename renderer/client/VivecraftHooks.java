@@ -562,7 +562,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
         }
         if(Boolean.getBoolean("voxy.classic") && (name.equals(TARGET) || name.equals("net/minecraft/class_757") || name.equals("net/minecraft/class_758"))) return steady(bytes,name);
         if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_638")){byte[] calmer=steady(bytes,name);if(calmer!=null) bytes=calmer;}
-        if(name.equals(WATER) && Boolean.getBoolean("voxy.classic") && !Boolean.getBoolean("voxy.allSky")) return sky(bytes);
+        if(name.equals(WATER) && Boolean.getBoolean("voxy.openSky") && !Boolean.getBoolean("voxy.allSky")) return sky(bytes);
         if(name.equals("net/minecraft/class_7869") && Boolean.getBoolean("voxy.classic") && !Boolean.getBoolean("voxy.allStrongholds")) return strongholds(bytes);
         if(Boolean.getBoolean("voxy.classic") && (name.equals(PICTURE) || name.equals(MIXER))) return flips(bytes,!name.equals(PICTURE));
         boolean toggle=name.startsWith(VR+"settings/VRSettings$VrOptions$");
@@ -689,9 +689,7 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,PARTS,"shared","(Z)V",false);
                         }
                         if(op==Opcodes.RETURN && late){
-                            super.visitVarInsn(Opcodes.ALOAD,0);
-                            super.visitVarInsn(Opcodes.ALOAD,1);
-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LATE,"end","(L"+name+";Lnet/minecraft/class_1921;)V",false);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LATE,"end","()V",false);
                         }
                         if(op==Opcodes.RETURN && filled){
                             // Minecraft's code no longer has the buffer at hand here. PARTS remembers it.
@@ -721,8 +719,9 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,PARTS,"shared","(Z)V",false);
                         }
                         if(late){
+                            super.visitVarInsn(Opcodes.ALOAD,0);
                             super.visitVarInsn(Opcodes.ALOAD,1);
-                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LATE,"begin","(Lnet/minecraft/class_1921;)V",false);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,LATE,"begin","(L"+name+";Lnet/minecraft/class_1921;)V",false);
                         }
                         if(classic && section && method.equals("method_68533")){
                             super.visitVarInsn(Opcodes.ALOAD,1);

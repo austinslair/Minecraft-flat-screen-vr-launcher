@@ -29,10 +29,23 @@ final class Packs {
     /** The builds of the loaders that this launcher brings, as in renderer/client/forge/install.py. */
     private static String build(String target){
         switch(target){
-            case "1.21.1-neoforge": return "21.1.269";
-            case "1.20.1-neoforge": return "47.1.106";
-            case "1.21.1-forge": return "52.1.24";
+            case "1.18.2-forge": return "40.3.12";
+            case "1.19.2-forge": return "43.5.2";
+            case "1.19.4-forge": return "45.4.5";
             case "1.20.1-forge": return "47.4.32";
+            case "1.20.1-neoforge": return "47.1.106";
+            case "1.20.4-forge": return "49.2.13";
+            case "1.20.4-neoforge": return "20.4.253";
+            case "1.20.6-forge": return "50.2.17";
+            case "1.20.6-neoforge": return "20.6.144";
+            case "1.21.1-forge": return "52.1.24";
+            case "1.21.1-neoforge": return "21.1.269";
+            case "1.21.3-forge": return "53.1.16";
+            case "1.21.3-neoforge": return "21.3.100";
+            case "1.21.4-forge": return "54.1.22";
+            case "1.21.4-neoforge": return "21.4.161";
+            case "1.21.5-forge": return "55.1.18";
+            case "1.21.5-neoforge": return "21.5.101";
             default: return "0.20.1";
         }
     }
@@ -275,7 +288,7 @@ final class Packs {
         if(Home.kind(version)<0) throw new IOException("It needs Minecraft "+version+", which VoxyQuest doesn't have");
     }
     private static String foreign(String version){
-        return "This is not for "+(Mods.loads(version,"forge")?"Fabric, Forge or NeoForge":"Fabric. VoxyQuest has Forge and NeoForge for Minecraft 1.20.1 and 1.21.1");
+        return "This is not for "+(Mods.loads(version,"forge")?"Fabric, Forge or NeoForge":"Fabric. VoxyQuest has Forge for Minecraft 1.18.2 to 1.21.5");
     }
     /** Unpack a .mrpack, a Prism or MultiMC export or a zipped game folder into an empty folder. */
     static Pack open(File archive,String title,File target,String version,Consumer<String> progress) throws Exception {

@@ -330,8 +330,8 @@ public final class RuntimeService extends Service {
         }
         Path home = root.resolve("jre");
         // Minecraft 26 needs Java 25. With Forge and NeoForge it cleans up its memory with less work.
-        // Fabric's older versions do not start with it, and NeoForge 1.20.1 cannot read its classes.
-        boolean newer = profile.startsWith("26.") || profile.contains("forge") && !profile.startsWith("1.20.1-neoforge") && modern(root);
+        // Fabric's older versions do not start with it. NeoForge 1.20.1 and Forge before that cannot read its classes.
+        boolean newer = profile.startsWith("26.") || profile.contains("forge") && !profile.startsWith("1.20.1-neoforge") && !profile.startsWith("1.18.") && !profile.startsWith("1.19.") && modern(root);
         Path marker = home.resolve(newer?".ready-25-8b4ce446":".ready-21-51ad6fb6");
         if (Files.isRegularFile(marker)) return;
         clear(home.toFile()); // Never a mix of two.

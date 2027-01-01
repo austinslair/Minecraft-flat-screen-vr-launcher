@@ -7,22 +7,10 @@ import hashlib,json,time,zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.request import Request,urlopen
+from versions import TARGETS
 
-NEO='https://maven.neoforged.net/releases/net/neoforged/'
-FORGE='https://maven.minecraftforge.net/net/minecraftforge/forge/'
-# The installers, with the SHA-256 of each.
-BUILDS={
-    '1.21.1-neoforge':('21.1.269',NEO+'neoforge/21.1.269/neoforge-21.1.269-installer.jar',
-        '055acc0e97ab089923f47359a3d1395e11a5e571fe152ace0af1f27745d3696c'),
-    '1.20.1-neoforge':('47.1.106',NEO+'forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar',
-        'c1ea1c3be532c4444004efd7f9cc71e1590d010ff44845b93effba61e3bd1526'),
-    '1.21.1-forge':('52.1.24',FORGE+'1.21.1-52.1.24/forge-1.21.1-52.1.24-installer.jar',
-        'ba8c148bfec57347e03f797fd1c3ef26402f0dff9ae5f290ec8800ba84e88a5f'),
-    '1.20.1-forge':('47.4.32',FORGE+'1.20.1-47.4.32/forge-1.20.1-47.4.32-installer.jar',
-        'bb9c8b89d6ec14ada5b9c7bd46c9465f6cda655e6dac5a9dd4ebf0d53d0c88c3'),
-}
 def fetch(url):
-    for wait in (3,10,30,None):
+    for wait in (3,10,30,60,None):
         try:
             with urlopen(Request(url,headers={'User-Agent':'VoxyQuest build'}),timeout=60) as response: return response.read()
         except OSError:
@@ -38,7 +26,7 @@ class Install:
     def __init__(self,target,root):
         """root is a folder laid out like the one on the headset."""
         self.target,self.root=target,root
-        self.build,url,expected=BUILDS[target]
+        self.build,url,expected=TARGETS[target][:3]
         self.files={} # Path below the root: address and SHA-256.
         kept=root/'installer.jar'
         data=kept.read_bytes() if kept.is_file() else b''

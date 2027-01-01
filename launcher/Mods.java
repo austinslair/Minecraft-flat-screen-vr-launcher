@@ -26,12 +26,17 @@ final class Mods {
         final Set<String> loaders=new HashSet<>(); // What the file can be loaded with.
         boolean enabled;
         boolean old; // Has only the list of mods that NeoForge read up to 1.20.1.
-        boolean fits(String target){return loaders.contains(loader(target)) && !(old && loader(target).equals("neoforge") && !target.startsWith("1.20.1-"));}
+        // One that is made for NeoForge 1.20.4 has the same list, and does not fit Forge.
+        boolean fits(String target){
+            return loaders.contains(loader(target)) && !(old && loader(target).equals("neoforge") && !target.startsWith(loaders.contains("forge")?"1.20.1-":"1.20.4-"));
+        }
     }
     // ---- Mod loaders. A target is a Minecraft version, and which loader unless that is Fabric: 1.21.1-neoforge.
     static final String[] LOADERS={"fabric","forge","neoforge"},LOADER_NAMES={"Fabric","Forge","NeoForge"};
-    private static final Set<String> WITH_FORGE=new HashSet<>(Arrays.asList("1.21.1","1.20.1"));
-    static boolean loads(String version,String loader){return loader.equals("fabric") || WITH_FORGE.contains(version);}
+    // As in renderer/client/forge/versions.py. NeoForge began with 1.20.1.
+    private static final Set<String> WITH_FORGE=new HashSet<>(Arrays.asList("1.18.2","1.19.2","1.19.4","1.20.1","1.20.4","1.20.6","1.21.1","1.21.3","1.21.4","1.21.5")),
+        WITH_NEOFORGE=new HashSet<>(Arrays.asList("1.20.1","1.20.4","1.20.6","1.21.1","1.21.3","1.21.4","1.21.5"));
+    static boolean loads(String version,String loader){return loader.equals("fabric") || (loader.equals("neoforge")?WITH_NEOFORGE:WITH_FORGE).contains(version);}
     static String target(String version,String loader){return loader.equals("fabric") || !loads(version,loader)?version:version+"-"+loader;}
     static String minecraft(String target){int end=target.indexOf('-');return end<0?target:target.substring(0,end);}
     static String loader(String target){int end=target.indexOf('-');return end<0?"fabric":target.substring(end+1);}
@@ -474,8 +479,11 @@ final class Mods {
             // NeoForge started to use a name of its own after 1.20.1.
             if(neo!=null || forge!=null || library) m.loaders.add("neoforge");
             m.old=neo==null && forge!=null;
-            if(entry==null && (neo!=null || forge!=null) && (neo!=null?neo:forge).getSize()<500_000)
-                toml(m,new String(bytes(zip,neo!=null?neo:forge),"UTF-8"),jar);
+            if(entry==null && (neo!=null || forge!=null) && (neo!=null?neo:forge).getSize()<500_000){
+                String list=new String(bytes(zip,neo!=null?neo:forge),"UTF-8");
+                toml(m,list,jar);
+                if(m.old && java.util.regex.Pattern.compile("(?m)^\\s*modId\\s*=\\s*[\"']neoforge[\"']").matcher(list).find()) m.loaders.remove("forge");
+            }
             if(entry!=null && entry.getSize()<500_000){
                 JSONObject info=new JSONObject(new String(bytes(zip,entry),"UTF-8"));
                 m.id=info.optString("id",null);
