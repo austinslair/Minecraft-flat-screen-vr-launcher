@@ -50,6 +50,7 @@ final class ReliableMessages extends ChannelInboundHandlerAdapter {
     public void channelRead(ChannelHandlerContext context, Object message) throws Exception {
         if (message instanceof DatagramPacket packet) {
             ByteBuf data = decrypt(packet);
+            heard(packet, data);
             if (data != null) {
                 try {
                     if (data.readableBytes() >= 2 && data.getUnsignedShortLE(data.readerIndex()) == RELIABLE_MESSAGE) {
@@ -66,6 +67,18 @@ final class ReliableMessages extends ChannelInboundHandlerAdapter {
             }
         }
         super.channelRead(context, message);
+    }
+
+    private final Map<String, Integer> told = new java.util.HashMap<>();
+
+    /** For the log: what came from whom, a few times each. Searches come every second. */
+    private void heard(DatagramPacket packet, ByteBuf data) {
+        int kind = data == null || data.readableBytes() < 2 ? -1 : data.getUnsignedShortLE(data.readerIndex());
+        String words = kind == 0 ? "search" : kind < 0 ? "message that cannot be read" : "message of kind " + kind;
+        int times = told.merge(packet.sender().getAddress().getHostAddress() + words, 1, Integer::sum);
+        if (times <= (kind == 0 ? 1 : 12) && told.size() < 200) {
+            org.slf4j.LoggerFactory.getLogger("Open to Bedrock").info("Bedrock {} of {} bytes from {}", words, packet.content().readableBytes(), packet.sender().getAddress().getHostAddress());
+        }
     }
 
     /** Leaves the packet itself unread, for the library to read if it is not a reliable message. */

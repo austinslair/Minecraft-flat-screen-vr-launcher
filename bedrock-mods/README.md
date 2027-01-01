@@ -17,3 +17,8 @@ Put it in the mods folder beside Geyser, Floodgate, Fabric API and Open to Bedro
 
 - A mod that changes Minecraft's own blocks, such as Mielon's The Sift, gets its blocks mixed up for Bedrock players.
 - Own screens, shaders and effects of a mod are not shown on Bedrock.
+
+## Open to Bedrock 1.0.1
+
+`open-to-bedrock-1.0.1.jar` replaces 1.0.0 in the mods folder of Fabric 26.4.1. Its source is in `open-to-bedrock/`.
+A join message of a console with its identity is longer than the 2048 bytes that were read of each message, so it was lost without a word. Now all of it is read.

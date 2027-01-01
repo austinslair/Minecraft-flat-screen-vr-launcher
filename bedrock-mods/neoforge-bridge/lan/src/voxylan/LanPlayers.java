@@ -7,7 +7,6 @@ import java.net.InetSocketAddress;
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.network.bedrock.nethernet.NetherNetChannelInitialiser;
 import org.geysermc.geyser.shaded.org.cloudburstmc.netty.channel.nethernet.NetherNetChannel;
-import org.geysermc.geyser.shaded.org.cloudburstmc.netty.channel.nethernet.NetherNetChildChannel;
 import org.geysermc.geyser.shaded.org.cloudburstmc.netty.util.nethernet.IdentityKeyVerifier;
 import org.geysermc.geyser.shaded.org.cloudburstmc.netty.util.nethernet.TransportIdentityBinding;
 
@@ -28,9 +27,10 @@ final class LanPlayers extends NetherNetChannelInitialiser {
     protected void preInitChannel(Channel channel) {
         super.preInitChannel(channel);
         if (channel instanceof NetherNetChannel player
-            && channel.attr(NetherNetChildChannel.PLAYER_INFO).get() == null
             && isLocal(player.signaledAddress().address())) {
             TransportIdentityBinding.install(channel, new NoIdentity());
+            org.slf4j.LoggerFactory.getLogger("Open to Bedrock").info("A Bedrock player is connecting");
+            channel.closeFuture().addListener(closed -> org.slf4j.LoggerFactory.getLogger("Open to Bedrock").info("The connection of a Bedrock player ended"));
         }
     }
 

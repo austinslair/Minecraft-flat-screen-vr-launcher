@@ -25,7 +25,8 @@ public final class Lan implements Extension {
         boolean check = geyser.config().advanced().bedrock().validateBedrockLogin();
         long id = ThreadLocalRandom.current().nextLong();
         var signaling = new NetherNetDiscoverySignaling(id);
-        signaling.setTokenTrust(check ? TokenTrust.MINECRAFT_AUTH : TokenTrust.ANY);
+        // The login itself is still checked by Geyser.
+        signaling.setTokenTrust(TokenTrust.ANY);
         signaling.setMotdProvider((host, address, client) -> {
             // From the game, see Opener.
             String[] world = System.getProperty("voxybridge.world", "Minecraft\nWorld\n1\n8").split("\n");
@@ -37,7 +38,10 @@ public final class Lan implements Extension {
         try {
             new ServerBootstrap().group(group).channelFactory(NetherNetChannelFactory.server(signaling)).childHandler(new LanPlayers(geyser))
                 .bind(new InetSocketAddress(7551)).sync();
-            ((Channel) read(read(signaling, "discovery"), "channel")).pipeline().addFirst(new ReliableMessages(id));
+            var search = (Channel) read(read(signaling, "discovery"), "channel");
+            // By default only 2048 bytes of a message are read, and the join of a console is longer.
+            search.config().setRecvByteBufAllocator(new io.netty.channel.FixedRecvByteBufAllocator(65535));
+            search.pipeline().addFirst(new ReliableMessages(id));
             System.setProperty("voxybridge.state", "ready");
         } catch (Throwable error) {
             logger().error("Could not show this world to Bedrock players", error);

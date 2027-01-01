@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "open_to_bedrock",
+  "version": "${version}",
+  "name": "Open to Bedrock",
+  "description": "Lets Bedrock players on your network join your singleplayer world from their normal worlds list.",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["opentobedrock.OpenToBedrock"]
+  },
+  "mixins": ["open_to_bedrock.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4.1",
+    "java": ">=25",
+    "fabric-api": "*",
+    "geyser-fabric": ">=2.13.0-",
+    "floodgate": "*"
+  }
+}
