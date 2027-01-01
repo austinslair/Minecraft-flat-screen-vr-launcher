@@ -1,0 +1,6 @@
+id: voxylan
+name: VoxyLan
+main: voxylan.Lan
+api: "2.13.0"
+version: "1.0.0"
+authors: [VoxyQuest]

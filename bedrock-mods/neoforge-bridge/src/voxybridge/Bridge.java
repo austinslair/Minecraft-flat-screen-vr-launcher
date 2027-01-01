@@ -29,6 +29,13 @@ public final class Bridge {
     public static final ThreadLocal<Boolean> PLAIN = ThreadLocal.withInitial(() -> false);
     private static final Map<BlockState, BlockState> BLOCKS = new ConcurrentHashMap<>();
 
+    public Bridge(net.neoforged.api.distmarker.Dist side) {
+        if (side.isClient()) {
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(Opener::screen);
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(Opener::tick);
+        }
+    }
+
     public static boolean plain(Connection connection) {
         return connection != null && !connection.isMemoryConnection() && ChannelAttributes.getConnectionType(connection) == ConnectionType.OTHER;
     }
