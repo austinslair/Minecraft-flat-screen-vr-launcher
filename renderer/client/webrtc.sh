@@ -56,6 +56,8 @@ mkdir -p "ssl-$abi"
 (cd "ssl-$abi" && ../openssl/Configure "$ssl" "${options[@]}" --libdir=lib --prefix="$work/home-$abi" --openssldir=/system/etc/security \
     && make -j"$(nproc)" build_libs && make install_dev) > ssl.log 2>&1 || { tail -30 ssl.log; exit 1; }
 home="$work/home-$abi"
+# CMake also asks pkg-config, which would tell about the OpenSSL of the machine that builds.
+export PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$home/lib/pkgconfig"
 cmake -S java/jni -B "out-$abi" -G Ninja "${target[@]}" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DPROJECT_VERSION=0.24.6.0-SNAPSHOT -DSTATIC_LIBSTDCXX=ON -DOPENSSL_USE_STATIC_LIBS=TRUE \
     -DOPENSSL_INCLUDE_DIR="$home/include" -DOPENSSL_SSL_LIBRARY="$home/lib/libssl.a" -DOPENSSL_CRYPTO_LIBRARY="$home/lib/libcrypto.a" \
