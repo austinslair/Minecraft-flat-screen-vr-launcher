@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "opentobedrock.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["DiscoveryAccessor", "DiscoverySignalingAccessor"],
+  "injectors": { "defaultRequire": 1 }
+}

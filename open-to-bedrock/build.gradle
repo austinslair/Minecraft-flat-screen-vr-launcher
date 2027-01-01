@@ -1,0 +1,39 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.20.2'
+}
+
+version = project.mod_version
+group = 'opentobedrock'
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+configurations { geyser { transitive = false } }
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    // Geyser's own classes are used directly: its public API has no LAN support.
+    implementation "maven.modrinth:geyser:${project.geyser_version}"
+    // The libraries that Geyser's classes mention are packed inside its jar, where the compiler does not look.
+    geyser "maven.modrinth:geyser:${project.geyser_version}"
+    compileOnly files(provider { zipTree(configurations.geyser.singleFile).matching { include 'META-INF/jars/*.jar' } })
+    runtimeOnly "maven.modrinth:floodgate:${project.floodgate_version}"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 25 }
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand version: project.version }
+}

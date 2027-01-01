@@ -1,0 +1,12 @@
+{
+  "open_to_bedrock.button.open": "Open to Bedrock",
+  "open_to_bedrock.button.close": "Close to Bedrock",
+  "open_to_bedrock.button.open.tooltip": "Let Bedrock players on your network join this world. This also opens it to Java players on your network.",
+  "open_to_bedrock.button.close.tooltip": "Close this world to everyone else. Players who joined are disconnected.",
+  "open_to_bedrock.started": "Bedrock players on your network can now join. This world is in their worlds list as \"%s\".",
+  "open_to_bedrock.stopped": "Bedrock players can no longer join.",
+  "open_to_bedrock.failed.publish": "Could not open this world to your network.",
+  "open_to_bedrock.failed.geyser": "Geyser did not start, so Bedrock players cannot join. See the game log.",
+  "open_to_bedrock.failed.login": "Minecraft's login service could not be reached, so Bedrock players cannot join. Check your internet connection, then restart the game.",
+  "open_to_bedrock.failed.port": "Could not show this world to Bedrock players. Close Minecraft: Bedrock Edition on this computer if it is open, then try again."
+}
