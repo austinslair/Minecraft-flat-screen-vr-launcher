@@ -128,13 +128,15 @@ public final class QuestLoop {
         Thread seen=renderer;
         var log=java.nio.file.Path.of(FRAME.valid()?"openxr.log":"window.log"); // Both are in the exported log.
         var thread=new Thread(()->{
-            var own=new java.util.HashMap<String,Integer>();
-            var all=new java.util.HashMap<String,Integer>();
-            int looks=0,idle=0;
-            try{
-                for(int i=0;i<800 || looks<200 && i<4000;i++){
+            // The second time only while frames come late, once Java knows the code. That is what is left to do.
+            for(boolean late:new boolean[]{false,true}) try{
+                var own=new java.util.HashMap<String,Integer>();
+                var all=new java.util.HashMap<String,Integer>();
+                int looks=0,idle=0;
+                for(int i=0;late?looks<600 && i<40000:i<800 || looks<200 && i<4000;i++){
                     Thread.sleep(33+i%15);
-                    if(!smoothing) continue;
+                    if(late && !smoothing && looks>=150) break; // The player may be about to quit.
+                    if(!smoothing || late && (frameTime<9_500_000 || System.nanoTime()-joined<90_000_000_000L)) continue;
                     var stack=seen.getStackTrace();
                     if(stack.length==0) continue;
                     if(stack[0].getMethodName().matches("xrFrame|present|park|sleep.*")){idle++;continue;} // Waiting for the next frame, or handing one over.
@@ -144,7 +146,7 @@ public final class QuestLoop {
                     for(var at:stack) if(!at.getClassName().startsWith("java.") && !at.getClassName().startsWith("jdk.") && once.add(name(at))) all.merge(name(at),1,Integer::sum);
                 }
                 if(looks<50) return;
-                var text=new StringBuilder("Looks at the game's thread: "+looks+" at work, "+idle+" between frames\nIn the method itself:\n");
+                var text=new StringBuilder("Looks at the game's thread"+(late?" while frames came late":"")+": "+looks+" at work, "+idle+" between frames\nIn the method itself:\n");
                 list(text,own,looks,30);
                 text.append("With all it calls:\n");
                 list(text,all,looks,90);
@@ -501,6 +503,8 @@ public final class QuestLoop {
         if(scheduleFrame!=frames){scheduleFrame=frames;scheduled=0;}
         return scheduled++<share(6);
     }
+    /** Nothing more will be wanted in this frame, other than what the player touched. */
+    public static boolean enough(){return smoothing && scheduleFrame==frames && scheduled>=share(6);}
     // Only a user change requests the Android activity. A remembered setting
     // must never force an immersive launch while Minecraft is still starting.
     public static void requestFromSettings(boolean enabled){

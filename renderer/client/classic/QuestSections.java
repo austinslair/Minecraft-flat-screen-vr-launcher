@@ -36,6 +36,21 @@ public final class QuestSections {
         try{return MethodHandles.publicLookup().findVarHandle(class_291.class,name,int.class);}
         catch(ReflectiveOperationException e){return null;}
     }
+    // Which layers a finished section has, plus one. The game looks each up in a set, for every
+    // section in view and every layer, whenever something changes.
+    private static final VarHandle HAS=has();
+    private static VarHandle has(){
+        try{return MethodHandles.publicLookup().findVarHandle(class_846.class_849.class,"voxyLayers",int.class);}
+        catch(ReflectiveOperationException e){return null;}
+    }
+    private static int layers(class_846.class_849 built){
+        int known=HAS==null?0:(int)HAS.get(built);
+        if(known!=0) return known-1;
+        for(int l=0;l<LAYERS.length;l++) if(!built.method_3641(LAYERS[l])) known|=1<<l;
+        if(HAS!=null) HAS.set(built,known+1);
+        return known;
+    }
+    private static int[] holds=new int[0];
     private static int layer(Object type){
         for(int i=0;i<LAYERS.length;i++) if(LAYERS[i]==type) return i;
         return -1;
@@ -153,13 +168,13 @@ public final class QuestSections {
         size=sections.size();
         listed=changes;
         complete=true;
-        if(full.length<size) full=new int[size*5/4];
+        if(full.length<size){full=new int[size*5/4];holds=new int[size*5/4];}
         int some=0;
         for(int i=0;i<size;i++){
             var section=section(sections.get(i));
             var built=section.method_3677();
             seen[i*2]=section;seen[i*2+1]=built;
-            if(!built.NOTHING()) full[some++]=i; // Most hold only air, or nothing but stone.
+            if(!built.NOTHING()){full[some++]=i;holds[i]=layers((class_846.class_849)(Object)built);} // Most hold only air, or nothing but stone.
         }
         for(int l=0;l<LAYERS.length;l++){
             boolean back=KINDS[l]==2;
@@ -169,7 +184,7 @@ public final class QuestSections {
             var type=LAYERS[l];
             for(int k=0;k<some;k++){
                 int i=full[back?some-1-k:k];
-                if(((class_846.class_849)seen[i*2+1]).method_3641(type)) continue;
+                if((holds[i]&1<<l)==0) continue;
                 var section=(class_846.class_851)seen[i*2];
                 var buffer=section.method_3656(type);
                 if(LATE && buffer==null) continue; // Not there yet.

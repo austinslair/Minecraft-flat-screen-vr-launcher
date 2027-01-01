@@ -271,7 +271,14 @@ public final class VivecraftHooks implements ClassFileTransformer {
                             super.visitMethodInsn(Opcodes.INVOKESTATIC,LOOP,"meshed","()V",false);
                         }
                     }
-                    @Override public void visitCode(){super.visitCode();if(marks) super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Visible","mark","()V",false);}
+                    @Override public void visitCode(){
+                        super.visitCode();
+                        if(!marks) return;
+                        if(own.equals("method_3654")) super.visitVarInsn(Opcodes.ILOAD,1);
+                        else super.visitInsn(Opcodes.ICONST_0);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC,"dev/voxyquest/vivecraft/Visible","mark","(Z)V",false);
+                    }
+                    @Override public void visitMaxs(int stack,int locals){super.visitMaxs(Math.max(stack,1),locals);}
                 };
             }
         },0);
@@ -532,6 +539,14 @@ public final class VivecraftHooks implements ClassFileTransformer {
         if(name.equals(TURNS)) return turns(bytes);
         if(name.equals("net/minecraft/class_1059")) return pictures(bytes);
         if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_846$class_851")){byte[] marked=marks(bytes,false);if(marked!=null) bytes=marked;}
+        if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_846$class_849")){
+            var reader=new ClassReader(bytes);
+            var writer=new ClassWriter(reader,0);
+            reader.accept(new ClassVisitor(Opcodes.ASM9,writer){
+                @Override public void visitEnd(){super.visitField(Opcodes.ACC_PUBLIC,"voxyLayers","I",null,null);super.visitEnd();}
+            },0);
+            return writer.toByteArray(); // See QuestSections.layers.
+        }
         if(Boolean.getBoolean("voxy.classic") && name.equals("net/minecraft/class_846$class_851$class_4578")) return marks(bytes,true); // Until 1.20.4 it takes its mesh here.
         if(Boolean.getBoolean("voxy.classic") && (name.equals("net/minecraft/class_8679") || name.equals("net/minecraft/class_761"))){
             byte[] faster=visible(bytes,name);

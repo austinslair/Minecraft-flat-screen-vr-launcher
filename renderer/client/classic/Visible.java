@@ -195,13 +195,47 @@ public final class Visible {
     // built again. That is so once one of them was marked, or another one came into view.
     private static int marks,asked=-1,askedOf=-1;
     private static Object askedFrom;
-    public static void mark(){marks++;}
+    private static boolean touched; // By the player. That does not wait.
+    public static void mark(boolean byPlayer){marks++;touched|=byPlayer;}
+    /**
+     * Only the sections that have to be built, until there is enough for this frame. The game went
+     * through all of them, and noted the place of each, while new land came in.
+     */
+    private static final class Unbuilt implements it.unimi.dsi.fastutil.objects.ObjectListIterator<Object> {
+        private final it.unimi.dsi.fastutil.objects.ObjectArrayList<?> sections;
+        private int at;
+        private Object next;
+        Unbuilt(it.unimi.dsi.fastutil.objects.ObjectArrayList<?> sections){this.sections=sections;}
+        @Override public boolean hasNext(){
+            if(next!=null) return true;
+            for(int n=sections.size();at<n;){
+                if(!touched && dev.voxyquest.runtime.QuestLoop.enough()){
+                    dev.voxyquest.runtime.QuestLoop.unbuilt=true; // Go on in the next frame.
+                    return false;
+                }
+                Object one=sections.get(at++);
+                if(QuestSections.section(one).method_3672()){next=one;return true;}
+            }
+            touched=false;
+            return false;
+        }
+        @Override public Object next(){
+            if(!hasNext()) throw new java.util.NoSuchElementException();
+            Object one=next;
+            next=null;
+            return one;
+        }
+        @Override public boolean hasPrevious(){return false;}
+        @Override public Object previous(){throw new java.util.NoSuchElementException();}
+        @Override public int nextIndex(){return at;}
+        @Override public int previousIndex(){return at-1;}
+    }
     public static it.unimi.dsi.fastutil.objects.ObjectListIterator<?> unbuilt(it.unimi.dsi.fastutil.objects.ObjectArrayList<?> sections){
         if(ready!=null && ready && askedFrom==sections && asked==marks && askedOf==version && !dev.voxyquest.runtime.QuestLoop.unbuilt)
             return it.unimi.dsi.fastutil.objects.ObjectIterators.EMPTY_ITERATOR;
         askedFrom=sections;asked=marks;askedOf=version;
         dev.voxyquest.runtime.QuestLoop.unbuilt=false;
-        return sections.iterator();
+        return ready!=null && ready?new Unbuilt(sections):sections.iterator();
     }
     // And whether there are chests, signs and such in them. That stays until one gets another mesh.
     private static final it.unimi.dsi.fastutil.objects.ObjectArrayList<Object> furnished=new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
